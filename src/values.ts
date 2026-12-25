@@ -43,7 +43,12 @@ type Formula =
   | { type: 'each'; kind: Kind; who?: Side; among?: Target }
   | { type: 'spaces_moved'; who: Side | 'initiator' }
   | {
-      type: 'max_cooldown' | 'cooldown' | 'damage_taken' | 'strikes'
+      type:
+        | 'max_cooldown'
+        | 'cooldown'
+        | 'damage_taken'
+        | 'strikes'
+        | 'dragonflowers'
       who: Side
     }
   /** By the Assist just used. */
@@ -213,6 +218,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     'cooldown',
     'damage_taken',
     'strikes',
+    'dragonflowers',
   ] as const) {
     if (!(type in node)) continue
     const who = side(node[type])
@@ -283,6 +289,7 @@ export interface ValueContext {
   damageTaken(who: Side): number
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
+  dragonflowers(who: Side): number
   hpRestored(): number
   check(condition: Condition): boolean | undefined
 }
@@ -362,6 +369,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.damageTaken(node.who) * 100
     case 'strikes':
       return ctx.strikes(node.who) * 100
+    case 'dragonflowers':
+      return ctx.dragonflowers(node.who) * 100
   }
 }
 

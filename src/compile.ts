@@ -1982,6 +1982,7 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
       .flat()
       .some((who) => !['foe', 'changed', 'ally', 'unit_or_ally'].includes(who))
   if (node.max_cooldown || node.cooldown || node.damage_taken) return true
+  if (node.dragonflowers) return true
   if (node.spaces_moved) return node.spaces_moved !== 'initiator'
   if (node.great_talent && node.of === undefined) return true
   return [
@@ -2041,6 +2042,8 @@ const READ_NOTES = [
   /^(max|min):? \d+%?$/,
   /^(once|twice) per (combat|turn)$/i,
   /, (then the )?(value|[XYZ]) is treated as \d+$/,
+  // "five or more times grants +7, four times grants +6"
+  /^((and )?\w+ (or (more|fewer) )?times? grants \+\d+(, max)?(, |$))+$/i,
 ]
 
 /** The parts of a note the engine does not know, or null. */
@@ -2139,6 +2142,15 @@ function condition(
         ? { type: 'value', value, op: node.op, than: node.value }
         : unknown
     }
+    case 'dragonflowers':
+      return isSide(who)
+        ? {
+            type: 'value',
+            value: { formula: { type: 'dragonflowers', who } },
+            op: node.op,
+            than: node.value,
+          }
+        : unknown
     case 'stat_sum_compare':
       if (!isSide(who) || !isSide(node.other)) return unknown
       return {

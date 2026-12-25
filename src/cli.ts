@@ -7,7 +7,9 @@ import { loadDatabase } from './node.js'
 import {
   COMBAT_STATS,
   KIT_NAMES,
+  STATS,
   type BattleState,
+  type Build,
   type CombatForecast,
   type CombatSide,
   type KitName,
@@ -16,19 +18,21 @@ import {
 const USAGE = `feh-battle units <words>
     List the heroes with words starting like these in their name.
 
-feh-battle kit <hero> [--kit weapon|prfs|base]
+feh-battle kit <hero> [--kit weapon|prfs|base] [--build <build>]
     Show the skills of a kit (default: base) and the stats it gives.
 
 feh-battle preview <attacker> <defender> [--kit <kit>] [--foe-kit <kit>] [options]
     Forecast one combat, both units alone on the map. Kits default to base.
     --cooldown <n>, --foe-cooldown <n>   Special cooldown at the start of combat
     --hp <n>, --foe-hp <n>               HP at the start of combat
+    --build <build>, --foe-build <build> see below
     --details                            also list the ignored map effects and notes
 
 feh-battle apply <file>
     Read { "state", "action" } or { "setup" } in a JSON file ("-": standard input) and print the
     new state and its events.
 
+A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd.
 A hero is a PID_... id or words of its name. --json prints the raw result.`
 
 class UsageError extends Error {}
@@ -43,6 +47,8 @@ function main() {
       'foe-cooldown': { type: 'string' },
       hp: { type: 'string' },
       'foe-hp': { type: 'string' },
+      build: { type: 'string' },
+      'foe-build': { type: 'string' },
       details: { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
@@ -63,7 +69,11 @@ function main() {
       const db = loadDatabase()
       const hero = findHero(db, args[0])
       const skills = db.kit(hero.id, kitName(values.kit))
-      const stats = createEngine(db).stats(hero.id, skills)
+      const stats = createEngine(db).stats(
+        hero.id,
+        skills,
+        parseBuild(values.build),
+      )
       if (values.json) return json({ hero, skills, stats })
       console.log(hero.name)
       for (const [slot, id] of Object.entries(skills))
@@ -94,6 +104,7 @@ function main() {
             id: 'attacker',
             heroId: heroes[0].id,
             skills: kits[0],
+            build: parseBuild(values.build),
             position: { x: 2, y: 2 },
           },
         ],
@@ -102,6 +113,7 @@ function main() {
             id: 'defender',
             heroId: heroes[1].id,
             skills: kits[1],
+            build: parseBuild(values['foe-build']),
             position: { x: 2, y: 2 + range },
           },
         ],
@@ -153,6 +165,22 @@ function integer(text: string, min: number, max: number): number {
   if (!Number.isInteger(value) || value < min || value > max)
     throw new UsageError(`${text} is not an integer from ${min} to ${max}`)
   return value
+}
+
+function parseBuild(text?: string): Build {
+  const build: Record<string, string | number> = {}
+  for (const item of text?.split(',') ?? []) {
+    const [key = '', value = ''] = item.split('=')
+    if (['merges', 'dragonflowers'].includes(key))
+      build[key] = integer(value, 0, 99)
+    else if (
+      ['boon', 'bane', 'ascended'].includes(key) &&
+      (STATS as readonly string[]).includes(value)
+    )
+      build[key] = value
+    else throw new UsageError(`unknown part of a build: ${item}`)
+  }
+  return build
 }
 
 function kitName(name = 'base'): KitName {

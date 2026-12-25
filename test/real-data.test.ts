@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createEngine } from '../src/index.js'
+import { createEngine, STATS } from '../src/index.js'
 import { defaultPaths, loadDatabase } from '../src/node.js'
 
 /**
@@ -20,6 +20,21 @@ describe.skipIf(!available)('real data', () => {
   const db = available ? loadDatabase(paths) : (null as never)
   const engine = available ? createEngine(db) : (null as never)
   const ike = 'PID_アイク'
+
+  it('computes the neutral stats of every hero', () => {
+    const rows = JSON.parse(
+      readFileSync(join(paths.fehData, 'units-stats.json'), 'utf8'),
+    ) as Record<string, unknown>[]
+    const wrong = rows.filter((row) => {
+      const hero = db.heroes.get(row.id as string)
+      return (
+        hero &&
+        STATS.some((stat) => hero.stats[stat] !== row[`level40_${stat}`])
+      )
+    })
+    expect(wrong.map((row) => row.id)).toEqual([])
+    expect(db.heroes.size).toBeGreaterThan(1000)
+  })
 
   it('builds the three kits', () => {
     const names = (kit: 'weapon' | 'prfs' | 'base') =>

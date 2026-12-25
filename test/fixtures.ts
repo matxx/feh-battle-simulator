@@ -1,6 +1,7 @@
 import {
   createDatabase,
   createEngine,
+  type Build,
   type SkillSet,
   type Stats,
 } from '../src/index.js'
@@ -40,14 +41,14 @@ export function engineWith(owned: [string, string][] = []) {
       full_name: id,
       weapon_type,
       move_type: move_type as any,
+      max_df: 10,
     })),
     unitsStats: HEROES.map(([id]) => ({
       id,
-      level40_hp: 40,
-      level40_atk: 30,
-      level40_spd: 30,
-      level40_def: 20,
-      level40_res: 15,
+      ...{ level1_hp: 18, level1_atk: 8, level1_spd: 8 },
+      ...{ level1_def: 7, level1_res: 5 },
+      ...{ growth_rate_hp: 50, growth_rate_atk: 50, growth_rate_spd: 50 },
+      ...{ growth_rate_def: 30, growth_rate_res: 25 },
     })),
     skills: skillsRaw,
     skillsUnits: owned.map(([unit_id, skill_id]) => ({ unit_id, skill_id })),
@@ -60,6 +61,7 @@ export interface Side {
   hero?: string
   skills?: SkillSet
   stats?: Partial<Stats>
+  build?: Build
   hp?: number
   cooldown?: number
 }
@@ -72,6 +74,7 @@ export function duel(a: Side, d: Side, gap = 1) {
     heroId: side.hero ?? 'red',
     skills: side.skills ?? {},
     stats: side.stats,
+    build: side.build,
     hp: side.hp,
     cooldown: side.cooldown,
     position: { x: 2, y },

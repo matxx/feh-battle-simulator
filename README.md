@@ -69,7 +69,8 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
-- Units are neutral, 5★, level 40, without merges. `stats` in the setup overrides the final stats.
+- Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon;
+  without it they are neutral. `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -79,6 +80,7 @@ npm install && npm run build
 node dist/cli.js units camilla
 node dist/cli.js kit "Ike Young Mercenary" --kit prfs
 node dist/cli.js preview "Ike Young Mercenary" "Camilla Bewitching" --cooldown 0
+node dist/cli.js kit "Ike Young Mercenary" --build merges=10,dragonflowers=5,boon=atk,bane=res
 node dist/cli.js apply request.json
 ```
 
@@ -96,6 +98,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 | --------------------------------- | --------------------------------- |
 | `src/types.ts`                    | States, actions, events, forecast |
 | `src/data.ts`                     | Database, kits, search            |
+| `src/growth.ts`                   | Merges, Dragonflowers, traits     |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules       |
 | `src/world.ts`                    | Areas, targets, conditions        |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game |
@@ -109,4 +112,4 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 - Duo and Harmonized Skills, Styles, support partners.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
-- Merges, Dragonflowers, traits, supports and blessings.
+- Resplendent attires, supports and blessings: use `stats`.

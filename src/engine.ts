@@ -2,6 +2,7 @@
 import { clamp, resolveAreaOfEffect, resolveCombat } from './combat.js'
 import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
+import { buildError, grow } from './growth.js'
 import {
   COMBAT_STATS,
   SLOTS,
@@ -11,6 +12,7 @@ import {
   type BattleEvent,
   type BattleSetup,
   type BattleState,
+  type Build,
   type CombatForecast,
   type CombatStats,
   type Position,
@@ -61,8 +63,8 @@ export interface Engine {
   reach(state: BattleState, unit: string): Reach
   /** Never changes the given state. */
   apply(state: BattleState, action: Action): ActionResult
-  /** The stats of a hero with these skills, as on its status page. */
-  stats(heroId: string, skills: SkillSet): Stats
+  /** The stats of a hero with these skills, as on its status page; throws on a build the game does not allow. */
+  stats(heroId: string, skills: SkillSet, build?: Build): Stats
 }
 
 export function createEngine(db: Database): Engine {
@@ -72,8 +74,11 @@ export function createEngine(db: Database): Engine {
     new World(db, state.units, state.turn, state.map, state.veins)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
-  function stats(heroId: string, skills: SkillSet): Stats {
-    const result = { ...db.hero(heroId).stats }
+  function stats(heroId: string, skills: SkillSet, build: Build = {}): Stats {
+    const hero = db.hero(heroId)
+    const error = buildError(hero, build)
+    if (error) throw new IllegalActionError(error)
+    const result = grow(hero, build)
     for (const id of Object.values(skills)) {
       const skill = db.skill(id)
       if (skill.slot === 'weapon') result.atk += skill.might
@@ -102,7 +107,8 @@ export function createEngine(db: Database): Engine {
       name: db.hero(setup.heroId).name,
       skills,
       position: { ...setup.position },
-      stats: { ...stats(setup.heroId, skills), ...setup.stats },
+      stats: { ...stats(setup.heroId, skills, setup.build), ...setup.stats },
+      dragonflowers: setup.build?.dragonflowers ?? 0,
       hp: 0,
       cooldown: null,
       bonuses: zero(),

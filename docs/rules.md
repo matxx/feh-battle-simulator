@@ -5,6 +5,23 @@ Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki
 [Combat](https://feheroes.fandom.com/wiki/Combat), [Follow-up](https://feheroes.fandom.com/wiki/Follow-up),
 [Cooldown](https://feheroes.fandom.com/wiki/Cooldown).
 
+## Stats of a unit
+
+5★, level 40 ([growth](https://feheroes.fandom.com/wiki/Stat_growth),
+[merges](https://feheroes.fandom.com/wiki/Merge_Allies),
+[Dragonflowers](https://feheroes.fandom.com/wiki/Use_Dragonflowers)).
+
+- Level 40 = level 1 + trunc(39 × trunc(growth rate × 1.14)%). A boon is +1 at level 1 and +5% of growth rate, a bane the
+  opposite: 3 or 4 points.
+- The order of a hero: its stats at level 1 with its boon and bane, from the highest; ties: HP, Atk, Spd, Def, Res.
+- Each merge gives +1 to the next two stats of this order, again from the start after the fifth stat.
+- The first merge also removes the bane, or gives +1 to the first three stats of a neutral hero.
+- Each Dragonflower gives +1 to one stat: HP, then the other stats in their order.
+- An ascended boon counts like a boon ([source](<https://feheroes.fandom.com/wiki/Video_Supplement:_About_Ascended_Heroes_(Notification)>),
+  a notice of the game). It cancels a bane on the same stat until the first merge. It does not change the order of the
+  merges and Dragonflowers, but the +1 of the first merge of a neutral hero skips its stat. The wiki page about
+  Dragonflowers says that it changes their order: the notice wins here.
+
 ## Damage of a strike
 
 1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
@@ -181,6 +198,8 @@ Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the 
 
 The sources above do not settle these points:
 
+- whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
+  merges);
 - whether two skills which deal the damage reduced both count (only the highest does here);
 - "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);

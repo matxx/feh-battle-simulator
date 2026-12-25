@@ -27,6 +27,19 @@ export const SLOTS = [
 export type Slot = (typeof SLOTS)[number]
 export type SkillSet = Partial<Record<Slot, string>>
 
+/** What a player did to a 5★ level 40 hero. */
+export interface Build {
+  /** 0 to 10. */
+  merges?: number
+  /** 0 to `maxDragonflowers` of the hero. */
+  dragonflowers?: number
+  /** The Asset and the Flaw: both, or none. */
+  boon?: Stat
+  bane?: Stat
+  /** The Ascended Asset; never the same stat as the boon. */
+  ascended?: Stat
+}
+
 export interface UnitSetup {
   /** Unique in the battle. Default: `<team>-<index>`. */
   id?: string
@@ -34,7 +47,9 @@ export interface UnitSetup {
   heroId: string
   skills: SkillSet
   position: Position
-  /** Final stats as shown on the unit's page, when they differ from a neutral 5★ level 40 unit. */
+  /** Default: neutral, without merges nor Dragonflowers. */
+  build?: Build
+  /** Final stats as shown on the unit's page, instead of the ones which come from its build and skills. */
   stats?: Partial<Stats>
   hp?: number
   cooldown?: number
@@ -77,6 +92,8 @@ export interface UnitState {
   position: Position
   /** Stats without bonuses and penalties. */
   stats: Stats
+  /** How many were used on the unit: some skills depend on it. */
+  dragonflowers: number
   hp: number
   /** Current Special cooldown, null without a Special. */
   cooldown: number | null

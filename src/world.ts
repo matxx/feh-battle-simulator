@@ -752,6 +752,7 @@ export class World {
         const u = pick(who)
         return (u && combat?.strikes(u.id)) ?? 0
       },
+      dragonflowers: (who) => pick(who)?.dragonflowers ?? 0,
       hpRestored: () => this.assist?.restored ?? 0,
       check: (condition) => this.check(condition, owner, foe, combat),
     })

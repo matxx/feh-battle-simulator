@@ -6,6 +6,7 @@ import {
   type CompiledSkill,
   type CompiledVein,
 } from './compile.js'
+import { grow } from './growth.js'
 import {
   SLOTS,
   STATS,
@@ -25,6 +26,7 @@ export interface RawUnit {
   weapon_type: string
   games?: string[]
   book?: number
+  max_df?: number
 }
 export type RawUnitStats = { id: string } & Record<string, unknown>
 export interface RawSkill {
@@ -94,6 +96,11 @@ export interface Hero {
   games: string[]
   /** Neutral, 5★, level 40, without skills. */
   stats: Stats
+  /** Neutral, 5★, level 1, without skills. */
+  level1: Stats
+  /** In percent. */
+  growthRates: Stats
+  maxDragonflowers: number
 }
 
 export interface Database {
@@ -118,6 +125,11 @@ export function createDatabase(raw: RawData): Database {
   for (const unit of raw.units) {
     const stats = statsById.get(unit.id)
     if (!stats) continue
+    const read = (prefix: string) =>
+      Object.fromEntries(
+        STATS.map((stat) => [stat, Number(stats[`${prefix}_${stat}`])]),
+      ) as Stats
+    const base = { level1: read('level1'), growthRates: read('growth_rate') }
     const [color = '', weapon = ''] = unit.weapon_type.split(' ')
     heroes.set(unit.id, {
       id: unit.id,
@@ -126,9 +138,9 @@ export function createDatabase(raw: RawData): Database {
       color,
       weapon,
       games: unit.games ?? [],
-      stats: Object.fromEntries(
-        STATS.map((stat) => [stat, Number(stats[`level40_${stat}`])]),
-      ) as Stats,
+      stats: grow(base),
+      ...base,
+      maxDragonflowers: unit.max_df ?? 0,
     })
   }
 
