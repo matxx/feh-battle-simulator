@@ -75,7 +75,8 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
 [Canto](https://feheroes.fandom.com/wiki/Canto) comes after the after-combat effects, once per phase; the effects "after
 unit acts" wait for its end.
 
-- "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and the end.
+- "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and where the unit acted from,
+  "prior to taking action": what moves it afterwards, such as Pivot or Hit and Run, does not count.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
 - Canto Control: 1 space with Range 1, no Canto with Range 2.
 
@@ -159,6 +160,23 @@ before any effect. Healing and damage add up and never defeat.
 
 Bonuses last until the next phase of their team, penalties until the unit has acted.
 
+### Movement after combat
+
+[Hit and Run, Drag Back, Knock Back, Lunge](https://feheroes.fandom.com/wiki/Movement_Passives) come after the other
+effects and before Canto. Nobody moves unless every unit can enter its new space: free, or left by the other one, and on
+terrain it can stand on. Only the first skill which moves somebody counts.
+
+## Savior
+
+Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the skills.
+
+- It needs one unit, and only one, which can protect the ally and stand on its space. A status such as Assign Decoy does
+  nothing when the unit has a Savior skill, or a second status of this kind.
+- It comes after an area-of-effect Special, which hits the ally.
+- The unit fights from the space of the ally, and counts as adjacent to it. It has the after-combat effects; the ally has
+  none.
+- No movement after combat. "Excluding when unit's Savior effect triggers" stops the effect.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
@@ -183,4 +201,9 @@ The sources above do not settle these points:
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - whether a skill "after unit acts" also triggers before another action (it does here);
-- which space counts for "Dist." of Canto after an Assist which moves its user (the one after the Assist here).
+- that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
+- whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
+- which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
+  count here, read from the space of the ally);
+- movements after combat when the foe is defeated (the other unit still moves here), or when the units are neither in a
+  row nor in a column ("1 space away" does nothing here).

@@ -136,6 +136,8 @@ export type Condition =
       terrain: TerrainKind[]
     }
   | { type: 'entered_combat'; who: Side }
+  /** The unit is in this combat in the place of an ally. */
+  | { type: 'savior'; who: Side | 'any'; negated: boolean }
   | { type: 'attacked'; who: Side }
   | { type: 'can_trigger_special'; who: Side }
   | { type: 'value'; value: Value; op: Op; than: number }
@@ -363,6 +365,18 @@ export type Effect =
       maxAllies: number
     }
   | { type: 'staff_full_damage' }
+  /** For the allies within these spaces, against foes with this Range (`unit`: its own) or these weapons. */
+  | {
+      type: 'savior'
+      within: number
+      range?: number | 'unit'
+      weapons?: string[]
+    }
+  /** Nobody protects its foes; the unit protects nobody; nobody protects it. */
+  | { type: 'stop_savior'; of: 'foes' | 'by_unit' | 'for_unit' }
+  | { type: 'ignore_undefended' }
+  /** After combat. `follow`: the foe takes the space the unit leaves. */
+  | { type: 'displace'; kind: 'unit_away' | 'foe_away' | 'follow' | 'swap' }
   | { type: 'transform' }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
@@ -389,6 +403,8 @@ export type When =
   | 'after_assist'
   /** At any moment outside combat: movement. */
   | 'map'
+  /** Before a combat: who fights. */
+  | 'savior'
   | 'combat'
   | 'on_special'
   | 'on_hit'
@@ -462,15 +478,12 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 
 /** Effects on the map: no direct part in a combat. */
 const MAP_EFFECTS = new Set([
-  'move_away',
   'duo_reset',
   'harmonized_reset',
   'cooldown_frozen',
   // for the attacks made with a Style
   'range_treated_as',
   'range_from_weapon',
-  // Savior is not simulated: who fights is chosen by the caller
-  'disable_foe_savior',
   'neutralize_extra_movement',
 ])
 /** Conditions met outside combat, for skills used on the map. */
@@ -480,7 +493,12 @@ const MAP_CONDITIONS = new Set([
   'aether_raids_defense',
   'aether_raids_attack',
   'aether_raids_defense_transform',
-  'savior',
+])
+
+const SAVIOR = new Map<string, 'foes' | 'by_unit' | 'for_unit'>([
+  ['disable_foe_savior', 'foes'],
+  ['disable_savior', 'by_unit'],
+  ['prevent_savior', 'for_unit'],
 ])
 
 /** Effects which only exist outside combat. */
@@ -510,6 +528,12 @@ const HARMLESS_NOTES = [
   // movement: see movement.ts
   /^(in either case, )?[dD]oes not affect foes with Pass skills( or warp effects from structures, like camps and fortresses in Rival Domains)?$/,
   /^that turn only$/i,
+  // Savior: see savior.ts; the conditions are read as data
+  /^triggers only if unit is not equipped with a skill that can trigger (the|another) Savior effect$/,
+  /^if unit is granted multiple statuses that enable ?["【]Savior["】] ?effects to trigger, ?【?Savior】? ?will not trigger$/,
+  /^Only the Undefended status is neutralized, does not neutralize effects such as/,
+  /^excluding when (unit's Savior effect triggers|foe triggers "Savior")$/i,
+  /^if unit triggers Savior, value is treated as \d+$/,
   /^only highest value applied$/,
   /^does not stack$/i,
   /^moving over (this|these) spaces? costs \+1 movement$/,
@@ -740,7 +764,11 @@ class Compiler {
     }
   }
 
-  private ignore(node: Node, kind: IgnoredEffect['kind'] = 'combat') {
+  private ignore(
+    node: Node,
+    kind: IgnoredEffect['kind'] = 'combat',
+    area = this.inGroup || concernsOthers(node),
+  ) {
     const text = describe(node)
     if (this.skill.ignored.some((i) => i.text === text && i.kind === kind))
       return
@@ -749,7 +777,7 @@ class Compiler {
       skill: this.skill.name,
       text,
       kind,
-      ...((this.inGroup || concernsOthers(node)) && { area: true }),
+      ...(area && { area: true }),
     })
   }
 
@@ -778,7 +806,11 @@ class Compiler {
     const ctx: Context = {
       timing: node.timing ?? parent.timing,
       scope: node.scope ?? parent.scope,
-      conditions: node.if ? [...parent.conditions, node.if] : parent.conditions,
+      conditions: [
+        ...parent.conditions,
+        ...(node.if ? [node.if] : []),
+        ...exceptions(node),
+      ],
       notes: [...parent.notes, ...own],
       group: parent.group,
       variables: { ...parent.variables, ...node.variables },
@@ -788,7 +820,7 @@ class Compiler {
       // a sentence of another shape, such as a skill given to other units
       if (
         Object.keys(node).some(
-          (k) => !['notes', 'uses', 'uses_per'].includes(k),
+          (k) => !['notes', 'uses', 'uses_per', 'except'].includes(k),
         )
       )
         this.ignore(node)
@@ -907,12 +939,20 @@ class Compiler {
     const ctx: Context = {
       ...parent,
       timing: raw.timing ?? parent.timing,
-      conditions: given ? [...parent.conditions, given] : parent.conditions,
+      conditions: [
+        ...parent.conditions,
+        ...(given ? [given] : []),
+        ...exceptions(raw),
+      ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
     }
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
+    if (SAVIOR.has(node.type) || node.keyword === 'Savior') {
+      this.savior(node, ctx)
+      return
+    }
     if (node.type === 'keyword' && !ctx.group) {
       const definition = this.input.glossary?.[node.keyword]
       if (
@@ -981,6 +1021,8 @@ class Compiler {
       })
       return
     }
+    // there is no support partner here
+    if (node.type === 'swap_spaces' && node.with !== 'foe') return ignore('map')
     if (MAP_EFFECTS.has(node.type) || isMapKeyword(node)) return ignore('map')
     if (ctx.conditions.some((c) => mentions(c, MAP_CONDITIONS)))
       return ignore('map')
@@ -1121,6 +1163,46 @@ class Compiler {
     }
   }
 
+  /** Who protects whom, read before the combat. */
+  private savior(node: Node, ctx: Context) {
+    const all = ctx.conditions.flatMap(flattenAll)
+    const attack = all.find((c) => c.type === 'foe_attacks_ally')
+    const reader: ValueReader = {
+      variables: ctx.variables,
+      target,
+      condition: (c) => condition(c, true, reader),
+    }
+    const conditions = all
+      .filter((c) => c !== attack)
+      .map((c) => condition(c, true, reader))
+    let effect: Effect | null
+    if (node.type !== 'keyword')
+      effect = {
+        type: 'stop_savior',
+        of: SAVIOR.get(node.type)!,
+      }
+    else
+      effect =
+        attack && (attack.weapons ?? []).every((w: string) => w in WEAPONS)
+          ? {
+              type: 'savior',
+              within: attack.within,
+              ...(attack.range && { range: attack.range }),
+              ...(attack.weapons && { weapons: attack.weapons }),
+            }
+          : null
+    if (!effect || ctx.timing || ctx.group || conditions.some(hasUnknown)) {
+      this.ignore({ if: ctx.conditions, effect: node }, 'combat', true)
+      return
+    }
+    this.skill.rules.push({
+      skillId: this.skill.id,
+      when: 'savior',
+      if: conditions,
+      effect,
+    })
+  }
+
   /** The target of an attack is the foe. */
   private asFoe(node: Node): Node {
     const foe = (who: unknown) => (who === 'target' ? 'foe' : who)
@@ -1149,6 +1231,17 @@ class Compiler {
       case 'grant':
       case 'inflict':
         return this.grant(node, ctx)
+
+      case 'move_away':
+        if (!isSide(node.who) || node.value !== 1) return null
+        return one({
+          type: 'displace',
+          kind: node.who === 'unit' ? 'unit_away' : 'foe_away',
+        })
+      case 'follow':
+        return one({ type: 'displace', kind: 'follow' })
+      case 'swap_spaces':
+        return one({ type: 'displace', kind: 'swap' })
 
       case 'apply_vein': {
         const of = node.area.of === 'target' ? 'foe' : node.area.of
@@ -1211,6 +1304,10 @@ class Compiler {
         // Null Panic: the bonuses count again, in and out of combat
         if (node.what === 'panic' && ctx.when === 'combat')
           return one({ type: 'neutralize', what: 'panic' }, 'passive')
+        if (node.what === 'status')
+          return node.status === 'Undefended'
+            ? one({ type: 'ignore_undefended' }, 'savior')
+            : null
         return one(cleanse(node, ctx.when) ?? neutralize(node))
       case 'damage_cap':
         return one({
@@ -1689,6 +1786,10 @@ function allowed(effect: Effect, when: When): boolean {
       return isMapMoment(when) || when === 'on_hit' || when === 'on_special'
     case 'hurt':
       return isMapMoment(when)
+    case 'ignore_undefended':
+      return when === 'savior'
+    case 'displace':
+      return when === 'after_combat'
     case 'transform':
       return when === 'turn_start'
     case 'cooldown':
@@ -1984,6 +2085,11 @@ function concernsOthers(node: Node): boolean {
   return who.includes('allies') || who.includes('foes')
 }
 
+/** "Excluding when unit's Savior effect triggers". */
+function exceptions(node: Node): Node[] {
+  return node.except ? [{ ...node.except, negated: !node.except.negated }] : []
+}
+
 const isSide = (who: unknown): who is Side => who === 'unit' || who === 'foe'
 
 function condition(
@@ -2199,6 +2305,8 @@ function condition(
         within: node.within,
         terrain: node.terrain,
       }
+    case 'savior':
+      return { type: 'savior', who, negated: node.negated ?? false }
     case 'entered_combat_this_turn':
       return isSide(who) ? { type: 'entered_combat', who } : unknown
     case 'initiates_after_moving':

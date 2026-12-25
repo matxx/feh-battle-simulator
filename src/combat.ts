@@ -16,6 +16,7 @@ import {
   type Strike,
   type UnitState,
 } from './types.js'
+import type { SaviorUse } from './savior.js'
 import { percentOf, type Side, type Value } from './values.js'
 import { distance, type CombatView, type World } from './world.js'
 
@@ -69,8 +70,19 @@ export function resolveCombat(
   attacker: UnitState,
   defender: UnitState,
   attackerSpaces: number,
+  savior: SaviorUse | null = null,
 ): CombatResult {
-  return new Combat(world, attacker, defender, attackerSpaces).run()
+  return new Combat(world, attacker, defender, attackerSpaces, savior).run()
+}
+
+/** The Special before combat, when somebody else takes the place of the defender after it. */
+export function resolveAreaOfEffect(
+  world: World,
+  attacker: UnitState,
+  defender: UnitState,
+  attackerSpaces: number,
+): { damage: number | null; hp: number } {
+  return new Combat(world, attacker, defender, attackerSpaces, null).runArea()
 }
 
 class Combat {
@@ -88,6 +100,7 @@ class Combat {
     attacker: UnitState,
     defender: UnitState,
     attackerSpaces: number,
+    private savior: SaviorUse | null,
   ) {
     this.a = this.fighter(attacker, defender)
     this.d = this.fighter(defender, attacker)
@@ -127,6 +140,7 @@ class Combat {
       strikes: (id) => get(id).strikes,
       healRate: (id) => this.healRate(get(id)),
       damageTaken: (id) => get(id).damageTaken,
+      savior: savior && defender.id,
     }
   }
 
@@ -221,6 +235,12 @@ class Combat {
     )
   }
 
+  runArea() {
+    this.computeTriangle()
+    this.silenceOtherFoes()
+    return { damage: this.areaOfEffect(), hp: this.d.hp }
+  }
+
   run(): CombatResult {
     const { a, d } = this
     this.computeTriangle()
@@ -228,7 +248,7 @@ class Combat {
     const before = { a: a.hp, d: d.hp }
     const cooldowns = { a: a.cooldown, d: d.cooldown }
 
-    const aoe = this.areaOfEffect()
+    const aoe = this.savior ? this.afterArea(this.savior) : this.areaOfEffect()
     for (const f of [a, d]) f.startHp = f.hp
     this.computePhantoms()
     this.computeStats()
@@ -305,6 +325,11 @@ class Combat {
       forecast: {
         attacker: side(a, 'a', aoe),
         defender: side(d, 'd', null),
+        savior: this.savior && {
+          protects: this.savior.ally.id,
+          hpBefore: this.savior.hpBefore,
+          hpAfter: this.savior.ally.hp,
+        },
         sequence: this.sequence,
         ignored: [...ignored, ...this.extraIgnored],
       },
@@ -386,6 +411,22 @@ class Combat {
     d.damageTaken += damage
     a.triggered = true
     a.cooldown = a.maxCooldown
+    this.noteSplash(rule)
+    return damage
+  }
+
+  /** The Special before combat hit the ally of the defender. */
+  private afterArea({ aoeDamage }: SaviorUse): number | null {
+    const { a } = this
+    if (aoeDamage === null) return null
+    a.triggered = true
+    a.cooldown = a.maxCooldown
+    this.noteSplash(a.rules.find((r) => r.effect.type === 'special_aoe')!)
+    return aoeDamage
+  }
+
+  private noteSplash(rule: Rule) {
+    const { a } = this
     if (this.world.foes(a.unit).length > 1) {
       this.extraIgnored.push({
         unit: a.unit.id,
@@ -395,7 +436,6 @@ class Combat {
         kind: 'combat',
       })
     }
-    return damage
   }
 
   private computePhantoms() {

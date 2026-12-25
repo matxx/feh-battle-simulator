@@ -106,7 +106,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- Duo and Harmonized Skills, Styles, Savior, movement after combat.
+- Duo and Harmonized Skills, Styles, support partners.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Merges, Dragonflowers, traits, supports and blessings.

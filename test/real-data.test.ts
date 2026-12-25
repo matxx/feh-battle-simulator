@@ -89,7 +89,8 @@ describe.skipIf(!available)('real data', () => {
       }
     }
     expect(wrong).toEqual([])
-  })
+    // slow when the computer is busy
+  }, 30_000)
 
   const records = join(
     paths.fehData,

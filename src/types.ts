@@ -186,6 +186,8 @@ export interface CombatSide {
 export interface CombatForecast {
   attacker: CombatSide
   defender: CombatSide
+  /** The defender took the place of this ally, which only the Special before combat hits. */
+  savior: { protects: string; hpBefore: number; hpAfter: number } | null
   sequence: Strike[]
   /** Skill parts of both fighters which the engine does not execute. Empty: the result is complete. */
   ignored: IgnoredEffect[]
@@ -202,7 +204,7 @@ export interface IgnoredEffect {
 
 export type BattleEvent =
   | { type: 'phase_started'; turn: number; phase: Team }
-  /** `skillId`: moved by an Assist. */
+  /** `skillId`: moved by an Assist or after a combat. */
   | {
       type: 'moved'
       unit: string
@@ -210,6 +212,7 @@ export type BattleEvent =
       to: Position
       skillId?: string
     }
+  | { type: 'savior'; unit: string; protects: string }
   | { type: 'combat'; forecast: CombatForecast }
   | {
       type: 'stats_changed'

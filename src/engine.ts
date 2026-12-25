@@ -1,5 +1,5 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
-import { clamp, resolveCombat } from './combat.js'
+import { clamp, resolveAreaOfEffect, resolveCombat } from './combat.js'
 import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
@@ -25,6 +25,7 @@ import {
 } from './types.js'
 import { percentOf } from './values.js'
 import { Movement, type MoveMade } from './movement.js'
+import { findSavior, type SaviorUse } from './savior.js'
 import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type AssistUse, type CombatView } from './world.js'
 
@@ -40,6 +41,8 @@ interface MomentOptions {
   combat?: CombatView
   hurt?: Hurt[]
   assist?: AssistUse
+  /** The ally Savior protects: the effects after this combat do not concern it. */
+  spared?: UnitState
   /** Runs once everything is decided, before it applies. */
   before?: () => void
 }
@@ -221,7 +224,7 @@ export function createEngine(db: Database): Engine {
     state: BattleState,
     events: BattleEvent[],
     moments: { unit: UnitState; when: When; foe?: UnitState }[],
-    { combat, hurt = [], assist, before }: MomentOptions = {},
+    { combat, hurt = [], assist, spared, before }: MomentOptions = {},
   ) {
     const w = world(state)
     w.assist = assist ?? null
@@ -294,7 +297,7 @@ export function createEngine(db: Database): Engine {
         if (!applies || !('target' in effect)) continue
         const targets = w
           .targets(effect.target, unit, foe)
-          .filter((u) => u.hp > 0)
+          .filter((u) => u.hp > 0 && u !== spared)
         const source = { by: unit.id, skillId }
         for (const target of targets) {
           switch (effect.type) {
@@ -548,6 +551,7 @@ export function createEngine(db: Database): Engine {
     const m = movement(state)
     const made: MoveMade = {
       from: unit.position,
+      to: to ? { ...to } : unit.position,
       cost: 0,
       warp: false,
       movement: m.movement(unit),
@@ -593,7 +597,42 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError(
         `${target.id} is not ${range} space(s) away from ${unit.id}`,
       )
-    return { unit, target, made, ...resolveCombat(w, unit, target, spaces) }
+    const savior = findSavior(w, movement(state), unit, target)
+    if (!savior)
+      return {
+        unit,
+        target,
+        made,
+        savior: null,
+        ...resolveCombat(w, unit, target, spaces),
+      }
+    // it comes after the Special before combat, which hits the ally
+    const area = resolveAreaOfEffect(w, unit, target, spaces)
+    const use: SaviorUse = {
+      ally: target,
+      home: savior.position,
+      hpBefore: target.hp,
+      aoeDamage: area.damage,
+    }
+    if (area.hp !== target.hp)
+      events.push({
+        type: 'hp_changed',
+        unit: target.id,
+        by: unit.id,
+        skillId: unit.skills.special!,
+        from: target.hp,
+        to: area.hp,
+      })
+    target.hp = area.hp
+    events.push({ type: 'savior', unit: savior.id, protects: target.id })
+    savior.position = { ...target.position }
+    return {
+      unit,
+      target: savior,
+      made,
+      savior: use,
+      ...resolveCombat(w, unit, savior, spaces, use),
+    }
   }
 
   /** The space of the user is `at`; null when the Assist cannot be used from there. */
@@ -726,6 +765,49 @@ export function createEngine(db: Database): Engine {
         })
     }
     endAction(state, unit, made, events)
+  }
+
+  /** Hit and Run, Lunge...: the first skill which moves somebody. */
+  function displace(
+    state: BattleState,
+    unit: UnitState,
+    foe: UnitState,
+    view: CombatView,
+    events: BattleEvent[],
+  ) {
+    const w = world(state)
+    for (const [owner, other] of [
+      [unit, foe],
+      [foe, unit],
+    ] as const) {
+      if (owner.hp <= 0) continue
+      const found = w
+        .combatRules(owner, other)
+        .flatMap((rule) =>
+          rule.effect.type === 'displace' &&
+          w.applies(rule, owner, other, view) === true
+            ? [{ skillId: rule.skillId, kind: rule.effect.kind }]
+            : [],
+        )
+      if (found.length === 0) continue
+      const { skillId } = found[0]!
+      const moves = movement(state).combatMoves(
+        found.filter((f) => f.skillId === skillId).map((f) => f.kind),
+        owner,
+        other,
+      )
+      for (const { unit: moved, to } of moves ?? []) {
+        events.push({
+          type: 'moved',
+          unit: moved.id,
+          from: moved.position,
+          to,
+          skillId,
+        })
+        moved.position = { ...to }
+      }
+      return
+    }
   }
 
   /** After Canto, or when the unit gives it up. */
@@ -882,7 +964,7 @@ export function createEngine(db: Database): Engine {
         break
       }
       case 'attack': {
-        const { unit, target, made, forecast, view } = startAttack(
+        const { unit, target, made, savior, forecast, view } = startAttack(
           state,
           action,
           events,
@@ -905,8 +987,10 @@ export function createEngine(db: Database): Engine {
             { unit, when: 'after_combat', foe: target },
             { unit: target, when: 'after_combat', foe: unit },
           ],
-          { combat: view },
+          { combat: view, spared: savior?.ally },
         )
+        if (savior) target.position = savior.home
+        else displace(state, unit, target, view, events)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++

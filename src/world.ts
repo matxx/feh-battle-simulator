@@ -51,6 +51,8 @@ export interface CombatView {
   /** The percentage of a healing the unit receives. */
   healRate(id: string): number
   damageTaken(id: string): number
+  /** The unit in the place of its ally. */
+  savior: string | null
 }
 
 export function distance(a: Position, b: Position): number {
@@ -564,6 +566,13 @@ export class World {
           return false
         return subject.combats[own ? 'own' : 'foe'] === 0
       }
+      case 'savior':
+        if (!combat) return undefined
+        return (
+          (condition.who === 'any'
+            ? combat.savior !== null
+            : combat.savior === subject.id) !== condition.negated
+        )
       case 'attacked':
         return combat?.struck(subject.id)
       case 'assist': {
@@ -750,7 +759,8 @@ export class World {
 
   private adjacentAllies(unit: UnitState): UnitState[] {
     return this.allies(unit).filter(
-      (u) => distance(u.position, unit.position) === 1,
+      // 0: the ally which Savior protects, "considered as adjacent"
+      (u) => distance(u.position, unit.position) <= 1,
     )
   }
 }

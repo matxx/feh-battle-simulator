@@ -27,6 +27,8 @@ export interface Destination {
 /** What a unit did before Canto. */
 export interface MoveMade {
   from: Position
+  /** Where it acted from: an Assist or a combat may move it after that. */
+  to: Position
   cost: number
   warp: boolean
   /** The movement it had. */
@@ -105,7 +107,7 @@ export class Movement {
           break
         case 'remaining':
         case 'distance': {
-          let value = distance(made.from, unit.position)
+          let value = distance(made.from, made.to)
           if (kind.type === 'remaining')
             value = made.warp ? 0 : Math.max(0, made.movement - made.cost)
           // "if unit used a movement skill that warped them, unit can move 1 space"
@@ -190,6 +192,42 @@ export class Movement {
   /** Free, and a space the unit can stand on. */
   canStay(unit: UnitState, p: Position): boolean {
     return this.isFree(unit, p) && this.terrainCost(unit, p) !== null
+  }
+
+  /** Whether the unit can stand on this terrain, free or not. */
+  canEnter(unit: UnitState, p: Position): boolean {
+    return isOnMap(this.map, p) && this.terrainCost(unit, p) !== null
+  }
+
+  /** The movements after a combat, or null when one of the units cannot go there. */
+  combatMoves(
+    kinds: Extract<Effect, { type: 'displace' }>['kind'][],
+    unit: UnitState,
+    foe: UnitState,
+  ): { unit: UnitState; to: Position }[] | null {
+    const [here, there] = [unit.position, foe.position]
+    const dx = Math.sign(there.x - here.x)
+    const dy = Math.sign(there.y - here.y)
+    const away = (p: Position, side: number) =>
+      // "away" is in a straight line
+      dx !== 0 && dy !== 0 ? null : { x: p.x + dx * side, y: p.y + dy * side }
+    const wanted: { unit: UnitState; to: Position | null }[] = []
+    if (kinds.includes('swap'))
+      wanted.push({ unit, to: there }, { unit: foe, to: here })
+    else if (kinds.includes('unit_away')) {
+      wanted.push({ unit, to: away(here, -1) })
+      if (kinds.includes('follow')) wanted.push({ unit: foe, to: here })
+    } else if (kinds.includes('foe_away'))
+      wanted.push({ unit: foe, to: away(there, 1) })
+    // a defeated unit does not move
+    const moves = wanted.filter((m) => m.unit.hp > 0)
+    const leaving = moves.map((m) => m.unit.id)
+    const possible = moves.every(({ unit: moved, to }) => {
+      if (!to || !this.canEnter(moved, to)) return false
+      const found = this.unitAt(to)
+      return !found || leaving.includes(found.id)
+    })
+    return possible ? (moves as { unit: UnitState; to: Position }[]) : null
   }
 
   /** Where an Assist used from `at` moves both units; null when one of them cannot go there. */

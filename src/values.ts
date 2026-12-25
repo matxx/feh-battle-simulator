@@ -68,17 +68,32 @@ export interface ValueReader {
 export function parseValue(raw: unknown, reader: ValueReader): Value | null {
   if (typeof raw === 'number') return { formula: raw }
   if (typeof raw === 'string')
-    return wrap(parseFormula({ variable: raw }, reader))
+    return wrap(parseFormula({ variable: raw }, reader), reader)
   if (!isRaw(raw) || raw.formula === undefined) return null
   if (Array.isArray(raw.notes) && raw.notes.length > 0) return null
-  return wrap(parseFormula(raw.formula, reader), raw)
+  return wrap(parseFormula(raw.formula, reader), reader, raw)
 }
 
 const isRaw = (node: unknown): node is Raw =>
   typeof node === 'object' && node !== null && !Array.isArray(node)
 
-function wrap(formula: Formula | null, limits: Raw = {}): Value | null {
+function wrap(
+  formula: Formula | null,
+  reader: ValueReader,
+  limits: Raw = {},
+): Value | null {
   if (formula === null) return null
+  if (isRaw(limits.treated_as)) {
+    const { treated_as: replaced, ...rest } = limits
+    const { if: when, value } = replaced as { if: Raw; value: number }
+    const condition = reader.condition(when)
+    if (hasUnknown(condition)) return null
+    const cases = [
+      { if: condition, value: { formula: value } },
+      { value: wrap(formula, reader, rest)! },
+    ]
+    return { formula: { type: 'variable', cases } }
+  }
   return {
     formula,
     ...(typeof limits.max === 'number' && { max: limits.max }),
@@ -239,7 +254,7 @@ function variable(name: string, reader: ValueReader): Formula | null {
     if (hasUnknown(condition)) return null
     cases.push({ if: condition, value })
   }
-  const limited = wrap({ type: 'variable', cases }, definition)!
+  const limited = wrap({ type: 'variable', cases }, reader, definition)!
   if (limited.max === undefined && limited.min === undefined)
     return limited.formula
   return { type: 'variable', cases: [{ value: limited }] }
