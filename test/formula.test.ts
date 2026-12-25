@@ -95,3 +95,180 @@ describe('damage reductions counted in attacks', () => {
     expect(free.ignored).toHaveLength(1)
   })
 })
+
+describe('damage reflected by the next attack', () => {
+  const guard = (strikes: string) =>
+    combat({
+      effects: [
+        { type: 'damage_reduction', value: 7, strikes: 'first' },
+        { type: 'reflect_damage', strikes },
+      ],
+    })
+  it('deals what was reduced, once', () => {
+    // the counterattack of d deals 20 + 7
+    const f = preview(undefined, sword, 40, { passiveb: guard('first') })
+    expect(f.sequence.map((s) => `${s.by}${s.damage}`)).toEqual([
+      'a13',
+      'd27',
+      'a20',
+    ])
+    expect(hits(guard('all'), sword, 40)).toEqual(['a20', 'd13', 'a27'])
+  })
+  it('counts all the damage but 1 when the unit survives', () => {
+    const miracle = combat({
+      if: { type: 'would_die', who: 'unit' },
+      uses: 1,
+      uses_per: 'combat',
+      effects: [{ type: 'survive' }],
+    })
+    const reflect = skill('f reflect', { category: 'passivea' }, [
+      {
+        scope: 'combat',
+        effects: [{ type: 'reflect_damage', strikes: 'all' }],
+      },
+    ])
+    const { engine } = engineWith()
+    const stats = { hp: 40, atk: 90, spd: 30, def: 20, res: 20 }
+    const unit = (id: string, y: number, skills: object) => ({
+      id,
+      heroId: 'red',
+      stats,
+      skills: { weapon: sword, ...skills },
+      position: { x: 0, y },
+    })
+    const { state } = engine.createBattle({
+      player: [unit('a', 0, {})],
+      enemy: [unit('d', 1, { passivea: reflect, passiveb: miracle })],
+    })
+    const f = engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
+    // 70 dealt, 1 HP left; then 70 + 69
+    expect(f.sequence.map((s) => s.damage)).toEqual([70, 139])
+  })
+})
+
+describe('weapon triangle boosts', () => {
+  const adept = (id: string, category: string) =>
+    skill(id, { category }, [
+      {
+        if: { type: 'triangle_advantage', who: 'unit' },
+        effects: [{ type: 'stat_percent', stats: ['atk'], percent: 20 }],
+      },
+      {
+        if: { type: 'triangle_disadvantage', who: 'unit' },
+        effects: [{ type: 'stat_percent', stats: ['atk'], percent: -20 }],
+      },
+    ])
+  it('adds to the advantage and the disadvantage, without stacking', () => {
+    const skills = {
+      weapon: sword,
+      passivea: adept('f adept', 'passivea'),
+      passiveb: adept('f gem', 'passiveb'),
+    }
+    const damage = (foe: string) => {
+      const { engine } = engineWith()
+      const stats = { hp: 99, atk: 50, spd: 30, def: 10, res: 10 }
+      const { state } = engine.createBattle({
+        player: [
+          { id: 'a', heroId: 'red', skills, stats, position: { x: 0, y: 0 } },
+        ],
+        enemy: [
+          {
+            id: 'd',
+            heroId: foe,
+            skills: { weapon: sword },
+            stats,
+            position: { x: 0, y: 1 },
+          },
+        ],
+      })
+      return engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
+        .attacker.damage
+    }
+    expect(damage('green')).toBe(60)
+    expect(damage('blue')).toBe(20)
+    expect(damage('red')).toBe(40)
+  })
+})
+
+describe('Great Talent', () => {
+  it('raises the stats until its limit, turn after turn', () => {
+    const talent = skill('f talent', { category: 'passivec' }, [
+      {
+        timing: 'start_of_turn',
+        effects: [
+          {
+            type: 'great_talent',
+            stats: ['atk'],
+            value: 3,
+            max: 5,
+            max_allies: 2,
+            target: { who: 'allies', include: 'unit', within: 2 },
+          },
+        ],
+      },
+    ])
+    const { engine } = engineWith()
+    const stats = { hp: 40, atk: 40, spd: 30, def: 20, res: 20 }
+    const unit = (id: string, y: number, passivec?: string) => ({
+      id,
+      heroId: 'red',
+      stats,
+      skills: { weapon: sword, passivec },
+      position: { x: 0, y },
+    })
+    const first = engine.createBattle({
+      player: [unit('a', 0, talent), unit('b', 1)],
+      enemy: [unit('d', 7)],
+    })
+    const atk = (state: typeof first.state) =>
+      state.units.slice(0, 2).map((u) => u.stats.atk)
+    expect(atk(first.state)).toEqual([43, 42])
+    expect(first.events).toContainEqual(
+      expect.objectContaining({ kind: 'great_talent', stats: { atk: 3 } }),
+    )
+    let { state } = first
+    for (let i = 0; i < 4; i++)
+      state = engine.apply(state, { type: 'end_phase' }).state
+    expect(atk(state)).toEqual([45, 42])
+    expect(state.units[0]!.greatTalent.atk).toBe(5)
+  })
+})
+
+it('disables the skills of the foes outside the combat', () => {
+  const aura = skill('f aura', { category: 'passivec' }, [
+    {
+      for: { who: 'allies', within: 2 },
+      scope: 'combat',
+      effects: [{ type: 'damage', value: 9 }],
+    },
+  ])
+  const silence = combat({
+    effects: [{ type: 'disable_foe_skills_outside_combat' }],
+  })
+  const { engine } = engineWith()
+  const stats = { hp: 90, atk: 40, spd: 30, def: 20, res: 20 }
+  const taken = (passiveb?: string) => {
+    const { state } = engine.createBattle({
+      player: [
+        {
+          id: 'a',
+          heroId: 'red',
+          stats,
+          skills: { weapon: sword, passiveb },
+          position: { x: 0, y: 0 },
+        },
+      ],
+      enemy: ['d', 'e'].map((id, i) => ({
+        id,
+        heroId: 'red',
+        stats,
+        skills: { weapon: sword, ...(i && { passivec: aura }) },
+        position: { x: i, y: 1 },
+      })),
+    })
+    return engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
+      .sequence[1]!.damage
+  }
+  expect(taken()).toBe(29)
+  expect(taken(silence)).toBe(20)
+})

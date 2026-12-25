@@ -8,6 +8,8 @@ Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki
 ## Damage of a strike
 
 1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
+   Triangle Adept and gem weapons add their percentage to the 20%, without stacking
+   ([source](https://feheroes.fandom.com/wiki/Weapon_triangle)).
 2. Minus Def or Res in combat. The result may be negative at this point.
 3. Special: + its damage. "Boosts damage dealt by X%" uses the result of step 2, at least 0. "Treats Def/Res as if
    reduced by X%" adds X% of that stat.
@@ -35,6 +37,11 @@ being ready.
 - "Number of Bonus (or Penalty) effects active, excluding stat bonuses" counts the statuses of the unit.
 - "Current bonus on each stat" is read stat by stat, and is 0 when that bonus is neutralized.
 
+## Great Talent
+
+[Great Talent](https://feheroes.fandom.com/wiki/Great_Talent) raises the stats of the unit until the end of the battle.
+It is not a bonus. Each stat stops at the limit of the skill, and at 99. With several skills, the highest limit counts.
+
 ## Before the strikes
 
 1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats.
@@ -58,6 +65,9 @@ being ready.
   skills which prevent or neutralize follow-ups do not change it.
 - "Reduces damage from foe's next attack", once per combat: the first strike received when its condition is met. "Special
   is ready or triggered" is read at that moment, not at the start of combat.
+- "Unit's next attack deals damage = total damage reduced" ([source](https://feheroes.fandom.com/wiki/Reflex)): all
+  reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
+  When the unit survives with 1 HP, all the damage but 1 counts as reduced.
 - A skill that survives a fatal strike is used before the Special Miracle.
 
 ## After combat
@@ -71,6 +81,8 @@ Bonuses last until the next phase of their team, penalties until the unit has ac
 
 The sources above do not settle these points:
 
+- whether two skills which deal the damage reduced both count (only the highest does here);
+- "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - the order of the last two attacks when Vantage triggers and both units follow up;
 - the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);

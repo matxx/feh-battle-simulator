@@ -16,6 +16,7 @@ export interface RawUnit {
   abbreviated_name?: string
   move_type: MoveType
   weapon_type: string
+  games?: string[]
   book?: number
 }
 export type RawUnitStats = { id: string } & Record<string, unknown>
@@ -59,6 +60,8 @@ export interface Hero {
   color: string
   /** `Sword`, `Tome`, `Breath`... */
   weapon: string
+  /** The games the hero comes from. */
+  games: string[]
   /** Neutral, 5★, level 40, without skills. */
   stats: Stats
 }
@@ -90,6 +93,7 @@ export function createDatabase(raw: RawData): Database {
       moveType: unit.move_type,
       color,
       weapon,
+      games: unit.games ?? [],
       stats: Object.fromEntries(
         STATS.map((stat) => [stat, Number(stats[`level40_${stat}`])]),
       ) as Stats,

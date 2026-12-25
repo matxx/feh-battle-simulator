@@ -99,8 +99,14 @@ export class World {
   }
 
   /** The rules of a fighter, with those the skills of other units give it ("For allies within 2 spaces..."). */
-  combatRules(unit: UnitState, foe: UnitState): Rule[] {
-    const given = this.living.flatMap((owner) =>
+  combatRules(
+    unit: UnitState,
+    foe: UnitState,
+    /** Units whose skills are disabled for this combat. */
+    silenced: ReadonlySet<UnitState> = new Set(),
+  ): Rule[] {
+    const givers = this.living.filter((u) => !silenced.has(u))
+    const given = givers.flatMap((owner) =>
       this.rules(owner).filter(({ group }) => {
         if (!group) return false
         const member = group.who === 'allies' ? unit : foe
@@ -458,6 +464,11 @@ export class World {
         return of(owner) - of(foe)
       },
       count: (target) => this.targets(target, owner, foe).length,
+      titles: (target) =>
+        new Set(
+          this.targets(target, owner, foe).flatMap((u) => this.hero(u).games),
+        ).size,
+      greatTalent: (who, stat) => pick(who)?.greatTalent[stat] ?? 0,
       statuses: (who, positive) => {
         const u = pick(who)
         if (!u) return 0

@@ -53,6 +53,8 @@ interface Fighter {
   survived: boolean
   damageTaken: number
   uses: Map<Rule, number>
+  /** Damage reduced from the foe's attacks since the last attack of the unit. */
+  reducedDamage: { first: number; all: number }
 }
 
 export interface CombatResult {
@@ -72,6 +74,7 @@ export function resolveCombat(
 }
 
 class Combat {
+  private silenced = new Set<UnitState>()
   private a: Fighter
   private d: Fighter
   private view: CombatView
@@ -133,7 +136,7 @@ class Combat {
       unit,
       hero: world.hero(unit),
       rules,
-      index: Map.groupBy(rules, (r) => `${r.when} ${r.effect.type}`),
+      index: byMoment(rules),
       special: unit.skills.special
         ? world.db.skill(unit.skills.special).special
         : 'none',
@@ -154,6 +157,7 @@ class Combat {
       survived: false,
       damageTaken: 0,
       uses: new Map(),
+      reducedDamage: { first: 0, all: 0 },
     }
   }
 
@@ -210,6 +214,7 @@ class Combat {
   run(): CombatResult {
     const { a, d } = this
     this.computeTriangle()
+    this.silenceOtherFoes()
     const before = { a: a.hp, d: d.hp }
     const cooldowns = { a: a.cooldown, d: d.cooldown }
 
@@ -286,6 +291,25 @@ class Combat {
   }
 
   // --- before the strikes ---
+
+  /** "Disables skills of all foes excluding foe in combat". */
+  private silenceOtherFoes() {
+    const fighters = [this.a, this.d]
+    for (const f of fighters) {
+      if (!this.has(f, 'silence_other_foes')) continue
+      for (const u of this.world.foes(f.unit))
+        if (u !== this.foeOf(f).unit) this.silenced.add(u)
+    }
+    if (this.silenced.size === 0) return
+    for (const f of fighters) {
+      f.rules = this.world.combatRules(
+        f.unit,
+        this.foeOf(f).unit,
+        this.silenced,
+      )
+      f.index = byMoment(f.rules)
+    }
+  }
 
   private computeTriangle() {
     const { a, d } = this
@@ -368,6 +392,7 @@ class Combat {
 
     const changes = new Map(fighters.map((f) => [f, zero()]))
     for (const owner of world.living) {
+      if (this.silenced.has(owner)) continue
       const own = fighters.find((f) => f.unit.id === owner.id)
       const foe = own && this.foeOf(own).unit
       for (const rule of own ? own.rules : world.rules(owner)) {
@@ -563,11 +588,19 @@ class Combat {
       to.cooldown === 0 &&
       !this.suffers(to, 'prevent_special') &&
       this.shieldPercent(to) > 0
-    const normal = this.damage(by, to, kind, special, shield)
-    const damage = potent ? percentOf(normal, potent) : normal
+    const { raw, reduced } = this.damage(by, to, kind, special, shield)
+    const damage = potent ? percentOf(reduced, potent) : reduced
 
     let left = to.hp - damage
-    if (left <= 0) left = this.survives(to) ? 1 : 0
+    const before = potent ? percentOf(raw, potent) : raw
+    let kept = before - damage
+    if (left <= 0) {
+      left = this.survives(to) ? 1 : 0
+      if (left === 1) kept = Math.max(0, before - 1)
+    }
+    by.reducedDamage = { first: 0, all: 0 }
+    to.reducedDamage.all += kept
+    if (kind === 'first') to.reducedDamage.first += kept
     to.hp = left
     to.damageTaken += damage
 
@@ -726,7 +759,13 @@ class Combat {
   private rawBase(by: Fighter, to: Fighter): number {
     let atk = by.stats!.atk
     if (this.isEffective(by)) atk += percentOf(atk, 50)
-    atk += percentOf(atk, 20) * by.triangle
+    if (by.triangle !== 0) {
+      const adept = this.effects(by, 'triangle_adept').map(
+        ({ effect }) => effect.percent,
+      )
+      // Triangle Adept and gem weapons do not add up
+      atk += percentOf(atk, 20 + Math.max(0, ...adept)) * by.triangle
+    }
     return atk - this.mitigation(by, to, to.stats!)
   }
 
@@ -753,7 +792,7 @@ class Combat {
     kind: StrikeKind,
     special: boolean,
     shield: boolean,
-  ): number {
+  ): { raw: number; reduced: number } {
     let damage = this.rawBase(by, to)
     let fixed = 0
     if (special) {
@@ -783,8 +822,13 @@ class Combat {
       if (special || !effect.specialOnly)
         fixed += this.hundredths(effect.value, by)
     }
-    damage = this.staff(by, Math.max(0, damage) + Math.trunc(fixed / 100))
-    return this.reduced(by, to, damage, kind, special, shield)
+    // two of these skills do not deal the same damage twice
+    const reflected = this.effects(by, 'reflect').map(
+      ({ effect }) => by.reducedDamage[effect.strikes],
+    )
+    fixed += Math.max(0, ...reflected) * 100
+    const raw = this.staff(by, Math.max(0, damage) + Math.trunc(fixed / 100))
+    return { raw, reduced: this.reduced(by, to, raw, kind, special, shield) }
   }
 
   private reduced(
@@ -859,6 +903,9 @@ function isSituational(rule: Rule): boolean {
       : c.type.startsWith('special_')
   return rule.if.some(changes)
 }
+
+const byMoment = (rules: Rule[]) =>
+  Map.groupBy(rules, (r) => `${r.when} ${r.effect.type}`)
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))

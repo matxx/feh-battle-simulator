@@ -79,6 +79,7 @@ export function createEngine(db: Database): Engine {
       penalties: zero(),
       positiveStatuses: [],
       negativeStatuses: [],
+      greatTalent: zero(),
       transformed: false,
       acted: false,
     }
@@ -184,6 +185,33 @@ export function createEngine(db: Database): Engine {
                     unit: target.id,
                     ...source,
                     kind,
+                    stats: changed,
+                  })
+              })
+              break
+            }
+            case 'great_talent': {
+              const max = target === unit ? effect.max : effect.maxAllies
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of effect.stats) {
+                  const current = target.greatTalent[stat]
+                  // a higher limit already used is kept
+                  const next = Math.min(
+                    current + Math.min(effect.value, 99 - target.stats[stat]),
+                    Math.max(current, max),
+                  )
+                  if (next <= current) continue
+                  target.greatTalent[stat] = next
+                  target.stats[stat] += next - current
+                  changed[stat] = next - current
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'great_talent',
                     stats: changed,
                   })
               })

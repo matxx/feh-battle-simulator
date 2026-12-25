@@ -181,6 +181,20 @@ export type Effect =
   | { type: 'hurt'; target: Target; value: Value }
   | { type: 'hurt_before_combat'; who: Side; value: number }
   | { type: 'survive' }
+  /** The next attack deals what was reduced from the foe's attacks. */
+  | { type: 'reflect'; strikes: 'first' | 'all' }
+  /** Added to the 20% of the weapon triangle. */
+  | { type: 'triangle_adept'; percent: number }
+  | { type: 'silence_other_foes' }
+  | {
+      type: 'great_talent'
+      target: Target
+      stats: CombatStat[]
+      value: number
+      max: number
+      /** The limit for allies. */
+      maxAllies: number
+    }
   | { type: 'staff_full_damage' }
   | { type: 'transform' }
   // the main effect of a Special
@@ -271,6 +285,8 @@ const MAP_EFFECTS = new Set([
   // for the attacks made with a Style
   'range_treated_as',
   'range_from_weapon',
+  // Savior is not simulated: who fights is chosen by the caller
+  'disable_foe_savior',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -616,10 +632,11 @@ class Compiler {
     if (!effects) return ignore()
     if (notes.some((n) => CHANGING_NOTES.test(unreadNote(n.text ?? '') ?? '')))
       return ignore()
-    // "once per combat" is only followed by the reductions
+    // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     if (
       ctx.uses &&
-      (node.type !== 'damage_reduction' || ctx.uses.per !== 'combat')
+      (!['damage_reduction', 'survive', 'miracle'].includes(node.type) ||
+        ctx.uses.per !== 'combat')
     )
       return ignore()
     // the parts of a condition the engine cannot check: true only when another part of an "or" is
@@ -769,6 +786,34 @@ class Compiler {
       }
       case 'miracle':
         return one({ type: 'survive' }, 'would_die')
+      case 'reflect_damage':
+        return one({ type: 'reflect', strikes: node.strikes })
+      case 'disable_foe_skills_outside_combat':
+        return one({ type: 'silence_other_foes' })
+      // Triangle Adept: "with advantage, +20%; with disadvantage, -20%"
+      case 'stat_percent': {
+        const triangle = ctx.conditions.find((c) =>
+          /^triangle_/.test(c.type),
+        )?.type
+        const sign = { triangle_advantage: 1, triangle_disadvantage: -1 }[
+          triangle as string
+        ]
+        if (!sign || node.percent * sign <= 0 || String(node.stats) !== 'atk')
+          return null
+        return one({ type: 'triangle_adept', percent: node.percent * sign })
+      }
+      case 'great_talent': {
+        const to = target(node.target)
+        if (!to || !node.max || node.stats.includes('hp')) return null
+        return one({
+          type: 'great_talent',
+          target: to,
+          stats: node.stats,
+          value: node.value,
+          max: node.max,
+          maxAllies: node.max_allies ?? node.max,
+        })
+      }
       case 'attacks_twice':
       case 'counter_any_range':
       case 'vantage':
@@ -1021,6 +1066,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'special_aoe':
       return when === 'passive'
     case 'visible_stats':
+    case 'great_talent':
     case 'status':
       return isMapMoment(when)
     case 'heal':

@@ -63,6 +63,8 @@ export interface UnitState {
   /** Status effects, by their name in the game. */
   positiveStatuses: string[]
   negativeStatuses: string[]
+  /** Added to `stats` until the end of the battle. */
+  greatTalent: CombatStats
   transformed: boolean
   acted: boolean
 }
@@ -143,7 +145,7 @@ export type BattleEvent =
       unit: string
       by: string
       skillId: string
-      kind: 'bonus' | 'penalty'
+      kind: 'bonus' | 'penalty' | 'great_talent'
       stats: Partial<CombatStats>
     }
   | {

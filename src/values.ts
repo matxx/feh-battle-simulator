@@ -26,7 +26,8 @@ type Formula =
       at?: 'start' | 'current'
     }
   | { type: 'difference'; stat: CombatStat; start: boolean }
-  | { type: 'count'; target: Target }
+  | { type: 'count' | 'titles'; target: Target }
+  | { type: 'great_talent'; stats: CombatStat[]; of: Side }
   | { type: 'statuses'; positive: boolean; of: Side[] }
   | {
       type: 'total'
@@ -122,6 +123,20 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   if ('count' in node) {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
+  }
+  if ('titles' in node) {
+    const target = reader.target(node.titles as Raw)
+    return target && { type: 'titles', target }
+  }
+  if ('great_talent' in node) {
+    const of = side(node.of)
+    return (
+      of && {
+        type: 'great_talent',
+        stats: node.great_talent as CombatStat[],
+        of,
+      }
+    )
   }
   if ('statuses' in node) {
     const of = (node.of as unknown[]).map(side)
@@ -226,6 +241,8 @@ export interface ValueContext {
   stat(who: Side, stat: Stat, at?: 'start' | 'current'): number
   difference(stat: CombatStat, start: boolean): number
   count(target: Target): number
+  titles(target: Target): number
+  greatTalent(who: Side, stat: CombatStat): number
   statuses(who: Side, positive: boolean): number
   total(who: Side, kind: Kind, stat?: CombatStat): number
   highestTotal(among: Target, kind: Kind, stat?: CombatStat): number
@@ -271,6 +288,15 @@ function run(node: Formula, ctx: ValueContext): number {
       return Math.abs(ctx.difference(node.stat, node.start)) * 100
     case 'count':
       return ctx.count(node.target) * 100
+    case 'titles':
+      return ctx.titles(node.target) * 100
+    case 'great_talent':
+      return (
+        node.stats.reduce(
+          (sum, stat) => sum + ctx.greatTalent(node.of, stat),
+          0,
+        ) * 100
+      )
     case 'statuses':
       return (
         node.of.reduce(
