@@ -2040,7 +2040,7 @@ const READ_NOTES = [
   /^calculates [XYZ] based on /i,
   /^(max|min):? \d+%?$/,
   /^(once|twice) per (combat|turn)$/i,
-  /, (then the )?value is treated as \d+$/,
+  /, (then the )?(value|[XYZ]) is treated as \d+$/,
 ]
 
 /** The parts of a note the engine does not know, or null. */
