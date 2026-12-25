@@ -1,7 +1,9 @@
 export * from './types.js'
 export {
   createDatabase,
+  expandSkillEffects,
   UnknownIdError,
+  type CompactSkillEffects,
   type Database,
   type Hero,
   type RawData,

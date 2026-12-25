@@ -5,7 +5,8 @@ state, with everything that happened. Pure functions over plain JSON, no depende
 server or in a terminal.
 
 - Heroes, stats and kits come from [feh-data](https://github.com/matxx/feh-data).
-- Skill effects come from the `skill-effects.json` of feh-skill-effects.
+- Skill effects come from the `skill-effects.json` of feh-skill-effects. In a browser, load `skill-effects.min.json` (390 KB
+  once compressed) and give it to `expandSkillEffects`.
 - The rules of the game are written down, with their sources, in [docs/rules.md](docs/rules.md).
 
 An effect the engine does not know is never guessed: it is listed in the `ignored` field of the forecast. When

@@ -48,8 +48,31 @@ export interface RawSkillUnit {
 /** `skill-effects.json` of feh-skill-effects. */
 export interface RawSkillEffects {
   id: string
-  description: string
   effects: { body: unknown[]; glossary?: Record<string, unknown[]> }
+}
+
+/** `skill-effects.min.json`: the same, each part written once. */
+export interface CompactSkillEffects {
+  definitions: [string, unknown[]][]
+  /** `glossary`: indexes in `definitions`. */
+  effects: { body: unknown[]; glossary?: number[] }[]
+  /** Indexes in `effects`. */
+  skills: Record<string, number>
+}
+
+export function expandSkillEffects({
+  definitions,
+  effects,
+  skills,
+}: CompactSkillEffects): RawSkillEffects[] {
+  const expanded = effects.map(({ body, glossary = [] }) => ({
+    body,
+    glossary: Object.fromEntries(glossary.map((i) => definitions[i]!)),
+  }))
+  return Object.entries(skills).map(([id, i]) => ({
+    id,
+    effects: expanded[i]!,
+  }))
 }
 
 export interface RawData {
@@ -147,7 +170,9 @@ export function createDatabase(raw: RawData): Database {
   }
 
   const definitions = new Map<string, Map<string, unknown[]>>()
-  for (const { effects } of raw.skillEffects) {
+  // skills with the same description may share the same object
+  const distinct = new Set(raw.skillEffects.map((entry) => entry.effects))
+  for (const effects of distinct) {
     for (const [name, body] of Object.entries(effects.glossary ?? {})) {
       const known = definitions.get(name) ?? new Map<string, unknown[]>()
       known.set(JSON.stringify(body), body)
@@ -162,7 +187,7 @@ export function createDatabase(raw: RawData): Database {
       definitions.set(effect, new Map([[JSON.stringify(body), body]]))
     Object.values(node).forEach(quoted)
   }
-  raw.skillEffects.forEach((entry) => quoted(entry.effects))
+  distinct.forEach(quoted)
   const statuses = new Map<string, CompiledSkill | null>()
 
   /** The same status is worded in several ways: keep the wording understood best. */
