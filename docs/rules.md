@@ -43,6 +43,7 @@ being ready.
 3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
 4. Every other effect reads the in-combat stats. "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
+   Effects on the necessary Spd difference add up with this 5.
 6. "As combat begins" damage.
 
 ## Strikes
@@ -52,6 +53,11 @@ being ready.
 - "Attacks twice" doubles each attack. "First attack" then covers both strikes.
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
+- [Potent Follow](https://feheroes.fandom.com/wiki/Potent_Follow): one more strike right after the follow-up, or in its
+  place, for X% of the damage, rounded down. Only the highest X counts. It is not doubled by "attacks twice", and
+  skills which prevent or neutralize follow-ups do not change it.
+- "Reduces damage from foe's next attack", once per combat: the first strike received when its condition is met. "Special
+  is ready or triggered" is read at that moment, not at the start of combat.
 - A skill that survives a fatal strike is used before the Special Miracle.
 
 ## After combat
@@ -65,6 +71,7 @@ Bonuses last until the next phase of their team, penalties until the unit has ac
 
 The sources above do not settle these points:
 
+- whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - the order of the last two attacks when Vantage triggers and both units follow up;
 - the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
 - whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);

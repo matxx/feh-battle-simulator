@@ -20,6 +20,12 @@ import { percentOf, type Side, type Value } from './values.js'
 import { distance, type CombatView, type World } from './world.js'
 
 type StrikeKind = 'first' | 'follow_up'
+interface Attack {
+  by: Fighter
+  kind: StrikeKind
+  /** Potent Follow: the percentage of the normal damage. */
+  potent?: number
+}
 type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>
 
 interface Fighter {
@@ -41,6 +47,7 @@ interface Fighter {
   neutralized: Record<'bonuses' | 'penalties', Set<CombatStat>>
   triangle: -1 | 0 | 1
   followUp: boolean
+  potent: number
   strikes: number
   triggered: boolean
   survived: boolean
@@ -59,9 +66,9 @@ export function resolveCombat(
   world: World,
   attacker: UnitState,
   defender: UnitState,
-  attackerMoved: boolean,
+  attackerSpaces: number,
 ): CombatResult {
-  return new Combat(world, attacker, defender, attackerMoved).run()
+  return new Combat(world, attacker, defender, attackerSpaces).run()
 }
 
 class Combat {
@@ -77,20 +84,21 @@ class Combat {
     private world: World,
     attacker: UnitState,
     defender: UnitState,
-    attackerMoved: boolean,
+    attackerSpaces: number,
   ) {
     this.a = this.fighter(attacker, defender)
     this.d = this.fighter(defender, attacker)
     const get = (id: string) => (id === this.a.unit.id ? this.a : this.d)
     this.view = {
       attackerId: attacker.id,
-      attackerMoved,
+      attackerSpaces,
       hp: (id) =>
         id === attacker.id || id === defender.id
           ? this.liveHp
             ? get(id).hp
             : get(id).startHp
           : (world.units.find((u) => u.id === id)?.hp ?? 0),
+      currentHp: (id) => get(id).hp,
       cooldown: (id) => get(id).cooldown,
       stats: (id) => get(id).stats,
       phantom: (id, stat) => get(id).phantom[stat],
@@ -108,6 +116,8 @@ class Combat {
       },
       triangle: (id) => get(id).triangle,
       canFollowUp: (id) => get(id).followUp,
+      attacksTwice: (id) => this.strikesPerAttack(get(id)) > 1,
+      spdMargin: (id) => this.spdMargin(get(id)),
       readyAtStart: (id) => get(id).readyAtStart,
       triggered: (id) => get(id).triggered,
       struck: (id) => get(id).strikes > 0,
@@ -138,6 +148,7 @@ class Combat {
       neutralized: { bonuses: new Set(), penalties: new Set() },
       triangle: 0,
       followUp: false,
+      potent: 0,
       strikes: 0,
       triggered: false,
       survived: false,
@@ -179,6 +190,10 @@ class Combat {
     return this.world.hundredths(value, f.unit, this.foeOf(f).unit, this.view)
   }
 
+  private whole(value: Value, f: Fighter): number {
+    return Math.trunc(this.hundredths(value, f) / 100)
+  }
+
   /** An effect such as "foe cannot counterattack", which either fighter may give to `f`. */
   private suffers(
     f: Fighter,
@@ -203,6 +218,11 @@ class Combat {
     this.computePhantoms()
     this.computeStats()
     for (const f of [a, d]) f.followUp = this.outspeeds(f)
+    for (const f of [a, d]) {
+      // only the highest value applies
+      for (const { effect } of this.effects(f, 'potent_follow'))
+        f.potent = Math.max(f.potent, this.whole(effect.percent, f))
+    }
 
     const canCounter = this.canCounter()
     const counts = {
@@ -236,7 +256,9 @@ class Combat {
       hpAfter: f.hp,
       aoeDamage,
       damage: single[key],
-      strikes: order.filter((o) => o.by === f).length * counts[key],
+      strikes:
+        order.filter((o) => o.by === f && !o.potent).length * counts[key],
+      potent: order.find((o) => o.by === f && o.potent)?.potent ?? null,
       visibleStats: f.visible,
       combatStats: f.stats!,
       triangle: f.triangle,
@@ -291,7 +313,8 @@ class Combat {
     const base = Math.max(0, a.visible.atk - this.mitigation(a, d, d.visible))
     let fixed = 0
     for (const { effect } of this.effects(a, 'damage')) {
-      if (effect.specialOnly) fixed += this.hundredths(effect.value, a)
+      if (effect.specialOnly || effect.value.aoe)
+        fixed += this.hundredths(effect.value, a)
     }
     const damage = reduceByPercents(
       percentOf(base, percent) + Math.trunc(fixed / 100),
@@ -299,7 +322,7 @@ class Combat {
         ...this.dodges(d),
         ...this.effects(d, 'reduce')
           .filter(({ effect }) => effect.aoe && effect.percent !== undefined)
-          .map(({ effect }) => effect.percent!),
+          .map(({ effect }) => this.whole(effect.percent!, d)),
       ].map((p) => [p]),
     )
     d.hp = Math.max(1, d.hp - damage)
@@ -415,15 +438,32 @@ class Combat {
         else prevented++
       }
     }
-    if (this.neutralizes(foe, 'follow_up_blockers', 'foe_follow_up_guarantee'))
+    if (
+      this.neutralizes(
+        foe,
+        'follow_up_blockers',
+        'foe_follow_up_guarantee',
+        'follow_up_guarantees',
+      ) ||
+      this.neutralizes(f, 'follow_up_guarantees')
+    )
       guaranteed = 0
     if (this.neutralizes(f, 'follow_up_blockers', 'unit_follow_up_prevention'))
       prevented = 0
     if (guaranteed !== prevented) return guaranteed > prevented
+    return this.spdMargin(f) >= 0
+  }
+
+  private spdMargin(f: Fighter): number {
+    const foe = this.foeOf(f)
     let threshold = 5
-    for (const { effect } of this.effects(f, 'follow_up_threshold'))
-      threshold += effect.value
-    return f.stats!.spd - foe.stats!.spd >= threshold
+    for (const giver of [f, foe]) {
+      for (const { effect } of this.effects(giver, 'follow_up_threshold')) {
+        if (this.side(giver, effect.who) === f)
+          threshold += this.whole(effect.value, giver)
+      }
+    }
+    return f.stats!.spd - foe.stats!.spd - threshold
   }
 
   private canCounter(): boolean {
@@ -450,7 +490,7 @@ class Combat {
       : 1
   }
 
-  private order(canCounter: boolean): { by: Fighter; kind: StrikeKind }[] {
+  private order(canCounter: boolean): Attack[] {
     const { a, d } = this
     const fixed =
       this.has(a, 'disable_priority_change') ||
@@ -459,13 +499,14 @@ class Combat {
     const early = (f: Fighter) => !fixed && this.has(f, 'desperation')
     const attack = [{ by: a, kind: 'first' as StrikeKind }]
     const counter = canCounter ? [{ by: d, kind: 'first' as StrikeKind }] : []
-    const attackAgain = a.followUp
-      ? [{ by: a, kind: 'follow_up' as StrikeKind }]
-      : []
-    const counterAgain =
-      canCounter && d.followUp
-        ? [{ by: d, kind: 'follow_up' as StrikeKind }]
-        : []
+    const again = (by: Fighter): Attack[] => [
+      ...(by.followUp ? [{ by, kind: 'follow_up' as const }] : []),
+      ...(by.potent > 0
+        ? [{ by, kind: 'follow_up' as const, potent: by.potent }]
+        : []),
+    ]
+    const attackAgain = again(a)
+    const counterAgain = canCounter ? again(d) : []
 
     const first = early(a) ? [...attack, ...attackAgain] : attack
     const second = early(d) ? [...counter, ...counterAgain] : counter
@@ -478,17 +519,19 @@ class Combat {
 
   // --- strikes ---
 
-  private fight(order: { by: Fighter; kind: StrikeKind }[]) {
+  private fight(order: Attack[]) {
     const started = new Set<string>()
-    for (const { by, kind } of order) {
-      for (let i = 0; i < this.strikesPerAttack(by); i++) {
+    for (const { by, kind, potent } of order) {
+      // "attacks twice" does not double Potent Follow
+      const strikes = potent ? 1 : this.strikesPerAttack(by)
+      for (let i = 0; i < strikes; i++) {
         if (this.a.hp === 0 || this.d.hp === 0) return
         const key = `${by.unit.id} ${kind}`
         if (!started.has(key)) {
           started.add(key)
           this.moveCooldowns(by, kind)
         }
-        this.strike(by, this.foeOf(by), kind)
+        this.strike(by, this.foeOf(by), kind, potent)
       }
     }
   }
@@ -503,13 +546,14 @@ class Combat {
         const targets = this.world.targets(effect.target, giver.unit, foe.unit)
         for (const f of [giver, foe]) {
           if (f.cooldown === null || !targets.includes(f.unit)) continue
-          f.cooldown = clamp(f.cooldown + effect.value, 0, f.maxCooldown)
+          const change = this.whole(effect.value, giver)
+          f.cooldown = clamp(f.cooldown + change, 0, f.maxCooldown)
         }
       }
     }
   }
 
-  private strike(by: Fighter, to: Fighter, kind: StrikeKind) {
+  private strike(by: Fighter, to: Fighter, kind: StrikeKind, potent?: number) {
     const special =
       by.special === 'offensive' &&
       by.cooldown === 0 &&
@@ -519,7 +563,8 @@ class Combat {
       to.cooldown === 0 &&
       !this.suffers(to, 'prevent_special') &&
       this.shieldPercent(to) > 0
-    const damage = this.damage(by, to, kind, special, shield)
+    const normal = this.damage(by, to, kind, special, shield)
+    const damage = potent ? percentOf(normal, potent) : normal
 
     let left = to.hp - damage
     if (left <= 0) left = this.survives(to) ? 1 : 0
@@ -535,8 +580,7 @@ class Combat {
       for (const when of sources) {
         for (const { effect } of this.effects(by, 'heal', when)) {
           const targets = this.world.targets(effect.target, by.unit, to.unit)
-          if (targets.includes(by.unit))
-            heal += Math.trunc(this.hundredths(effect.value, by) / 100)
+          if (targets.includes(by.unit)) heal += this.whole(effect.value, by)
         }
       }
       if (special) {
@@ -565,6 +609,7 @@ class Combat {
       damage,
       special,
       shield,
+      potent: potent !== undefined,
       hpLeft: to.hp,
       healed,
     })
@@ -764,6 +809,7 @@ class Combat {
       else if (!ignores) percents.push([percent, ...pierces])
     }
     for (const { rule, effect } of this.effects(to, 'reduce')) {
+      if (effect.strikes === 'none') continue
       if (effect.fromSpecial && !special) continue
       if (effect.strikes === 'first' && kind !== 'first') continue
       if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
@@ -774,7 +820,10 @@ class Combat {
         to.uses.set(rule, used + 1)
       }
       if (effect.percent !== undefined)
-        add(effect.percent, rule.skillId === to.unit.skills.special)
+        add(
+          this.whole(effect.percent, to),
+          rule.skillId === to.unit.skills.special,
+        )
       if (effect.flat) flat += this.hundredths(effect.flat, to)
     }
     for (const percent of this.dodges(to)) add(percent, false)

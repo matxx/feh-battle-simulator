@@ -205,15 +205,12 @@ export function createEngine(db: Database): Engine {
                 })
               })
               break
-            case 'cooldown':
+            case 'cooldown': {
+              const change = w.value(effect.value, unit, foe, combat)
               apply.push(() => {
                 if (target.cooldown === null) return
                 const from = target.cooldown
-                target.cooldown = clamp(
-                  from + effect.value,
-                  0,
-                  w.maxCooldown(target),
-                )
+                target.cooldown = clamp(from + change, 0, w.maxCooldown(target))
                 if (target.cooldown !== from)
                   events.push({
                     type: 'cooldown_changed',
@@ -224,6 +221,7 @@ export function createEngine(db: Database): Engine {
                   })
               })
               break
+            }
             case 'heal':
             case 'hurt': {
               const value = w.value(effect.value, unit, foe, combat)
@@ -290,13 +288,13 @@ export function createEngine(db: Database): Engine {
     id: string,
     to: Position | undefined,
     events: BattleEvent[],
-  ): { unit: UnitState; moved: boolean } {
+  ): { unit: UnitState; spaces: number } {
     const unit = find(state, id)
     if (unit.team !== state.phase)
       throw new IllegalActionError(`it is not the phase of ${id}`)
     if (unit.acted) throw new IllegalActionError(`${id} has already acted`)
-    const moved = !!to && distance(unit.position, to) > 0
-    if (to && moved) {
+    const spaces = to ? distance(unit.position, to) : 0
+    if (to && spaces > 0) {
       checkSpace(state, unit, to)
       events.push({
         type: 'moved',
@@ -306,7 +304,7 @@ export function createEngine(db: Database): Engine {
       })
       unit.position = { ...to }
     }
-    return { unit, moved }
+    return { unit, spaces }
   }
 
   function startAttack(
@@ -314,7 +312,7 @@ export function createEngine(db: Database): Engine {
     action: Extract<Action, { type: 'attack' }>,
     events: BattleEvent[],
   ) {
-    const { unit, moved } = moveUnit(state, action.unit, action.to, events)
+    const { unit, spaces } = moveUnit(state, action.unit, action.to, events)
     const target = find(state, action.target)
     if (target.team === unit.team)
       throw new IllegalActionError(`${target.id} is not a foe of ${unit.id}`)
@@ -325,7 +323,7 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError(
         `${target.id} is not ${range} space(s) away from ${unit.id}`,
       )
-    return { unit, target, ...resolveCombat(w, unit, target, moved) }
+    return { unit, target, ...resolveCombat(w, unit, target, spaces) }
   }
 
   function finishAction(unit: UnitState) {

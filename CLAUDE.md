@@ -4,9 +4,10 @@
 
 - Skill effects come from feh-skill-effects. Never write a workaround here for something it gets wrong, leaves as text
   or does not type: no parsing of descriptions or `text` nodes, no correction of its output, no guess from context.
-- Report the problem to the user instead, with the skills concerned and the expected output, so that it is fixed in
-  feh-skill-effects directly.
-- Meanwhile, the part concerned goes to `ignored`: never execute an effect that is not fully understood.
+- Fix the problem in feh-skill-effects directly: the two repositories are worked on together. Its `grammar` skill
+  describes the work loop, and its passive stats check must stay at 100%.
+- Until it is fixed, the part concerned goes to `ignored`: never execute an effect that is not fully understood.
+- Amounts are read from their `formula`, never from `expr`, which is only there for display.
 
 ## Rules of the game
 

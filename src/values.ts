@@ -1,294 +1,311 @@
-import type { CombatStat } from './types.js'
+/** Computed amounts: the `formula` trees of feh-skill-effects, described in its docs/design.md. */
+import type { Condition, Op, Target } from './compile.js'
+import type { CombatStat, Stat } from './types.js'
 
 export type Side = 'unit' | 'foe'
+export type Kind = 'bonuses' | 'penalties'
 
 /** An amount, evaluated for the owner of the skill. */
-export type Value = { terms: Term[]; max?: number; min?: number }
-type Term =
-  | { type: 'const'; value: number }
+export interface Value {
+  formula: Formula
+  max?: number
+  min?: number
+  /** Also counts for a Special triggered before combat. */
+  aoe?: boolean
+}
+
+type Formula =
+  | number
+  | { type: 'sum' | 'product' | 'greatest'; items: Formula[] }
+  | { type: 'percent'; percent: Formula; of: Formula }
   | {
       type: 'stat'
-      percent: number
-      of: { who: Side; stat: CombatStat | 'hp' }[]
-      /** Read the stats shown before combat instead of the in-combat ones. */
-      visible: boolean
-    }
-  | {
-      type: 'count'
-      side: 'allies' | 'foes'
-      within?: number
-      rows?: number
-      times: number
-    }
-  | { type: 'damage_taken'; percent: number }
-  | { type: 'max_cooldown'; times: number }
-  | { type: 'total'; what: 'bonuses' | 'penalties'; who: Side; times: number }
-  /** The bonus or penalty on the stat being changed; with `within`, the highest among nearby allies. */
-  | {
-      type: 'same_stat'
-      what: 'bonuses' | 'penalties'
       who: Side
-      percent: number
-      within?: number
-      self: boolean
+      stat: Stat
+      /** Default: the in-combat stats once they are known. */
+      at?: 'start' | 'current'
     }
-  | { type: 'statuses'; positive: boolean; who: Side; times: number }
+  | { type: 'difference'; stat: CombatStat; start: boolean }
+  | { type: 'count'; target: Target }
+  | { type: 'statuses'; positive: boolean; of: Side[] }
+  | {
+      type: 'total'
+      kind: Kind
+      of: Side[]
+      /** The unit of the area with the highest total. */
+      among?: Target
+      stat?: CombatStat
+    }
+  /** The bonus or penalty on the stat being changed. */
+  | { type: 'each'; kind: Kind; who?: Side; among?: Target }
+  | { type: 'spaces_moved'; who: Side | 'initiator' }
+  | { type: 'max_cooldown' | 'cooldown' | 'damage_taken'; who: Side }
+  /** X, Y or Z: the first case whose condition is met. */
+  | { type: 'variable'; cases: { if?: Condition; value: Value }[] }
 
-const STAT = '(?:HP|Atk|Spd|Def|Res)'
-const PATTERNS: [RegExp, (m: RegExpMatchArray) => Term][] = [
-  [/^(\d+)$/, (m) => ({ type: 'const', value: Number(m[1]) })],
-  [
-    new RegExp(
-      `^(?:(\\d+)% of )?(unit|foe)'s (${STAT})( at start of combat)?$`,
-    ),
-    (m) => ({
-      type: 'stat',
-      percent: Number(m[1] ?? 100),
-      of: [{ who: m[2] as Side, stat: stat(m[3]!) }],
-      visible: !!m[4],
-    }),
-  ],
-  [
-    new RegExp(
-      `^(?:(\\d+)% of )?the greater of (unit|foe)'s (${STAT}) or (${STAT})( at start of combat)?$`,
-    ),
-    (m) => ({
-      type: 'stat',
-      percent: Number(m[1] ?? 100),
-      of: [
-        { who: m[2] as Side, stat: stat(m[3]!) },
-        { who: m[2] as Side, stat: stat(m[4]!) },
-      ],
-      visible: !!m[5],
-    }),
-  ],
-  [
-    new RegExp(
-      `^(?:(\\d+)% of )?the greater of unit's or foe's (${STAT})( at start of combat)?$`,
-    ),
-    (m) => ({
-      type: 'stat',
-      percent: Number(m[1] ?? 100),
-      of: [
-        { who: 'unit', stat: stat(m[2]!) },
-        { who: 'foe', stat: stat(m[2]!) },
-      ],
-      visible: !!m[3],
-    }),
-  ],
-  [
-    /^number of (allies|foes) within (\d+) rows or \2 columns centered on unit(?: × (\d+))?$/,
-    (m) => ({
-      type: 'count',
-      side: m[1] as 'allies' | 'foes',
-      rows: Number(m[2]),
-      times: Number(m[3] ?? 1),
-    }),
-  ],
-  [
-    /^number of (allies|foes) within (\d+) spaces of unit(?: × (\d+))?$/,
-    (m) => ({
-      type: 'count',
-      side: m[1] as 'allies' | 'foes',
-      within: Number(m[2]),
-      times: Number(m[3] ?? 1),
-    }),
-  ],
-  [
-    /^(\d+)% of damage dealt to unit$/,
-    (m) => ({ type: 'damage_taken', percent: Number(m[1]) }),
-  ],
-  [
-    /^unit's max Special cooldown count value(?: × (\d+))?$/,
-    (m) => ({ type: 'max_cooldown', times: Number(m[1] ?? 1) }),
-  ],
-  [
-    /^total (bonuses|penalties) on (unit|foe)(?: × (\d+))?$/,
-    (m) => ({
-      type: 'total',
-      what: m[1] as 'bonuses' | 'penalties',
-      who: m[2] as Side,
-      times: Number(m[3] ?? 1),
-    }),
-  ],
-  // the text also says "excluding stat bonuses", see `parseValue`
-  [
-    /^number of 【?(Bonus|Penalty)】? effects active on (unit|foe)(?: × (\d+))?$/,
-    (m) => ({
-      type: 'statuses',
-      positive: m[1] === 'Bonus',
-      who: m[2] as Side,
-      times: Number(m[3] ?? 1),
-    }),
-  ],
-]
+type Raw = Record<string, unknown>
 
-/** Amounts which differ for each stat. */
-const SAME_STAT_PATTERNS: [
-  RegExp,
-  (m: RegExpMatchArray, target: Side) => Term,
-][] = [
-  [
-    /^(?:(\d+)% of )?current (bonus|penalty) on each of (unit|foe)'s stats(?: × (\d+))?$/,
-    (m) => ({
-      type: 'same_stat',
-      what: m[2] === 'bonus' ? 'bonuses' : 'penalties',
-      who: m[3] as Side,
-      percent: Number(m[1] ?? 100) * Number(m[4] ?? 1),
-      self: true,
-    }),
-  ],
-  [
-    /^(?:any )?current (bonus|penalty) on each of those stats(?: × (\d+))?$/,
-    (m, target) => ({
-      type: 'same_stat',
-      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
-      who: target,
-      percent: 100 * Number(m[2] ?? 1),
-      self: true,
-    }),
-  ],
-  [
-    /^highest (bonus|penalty) on each stat between (unit and )?allies within (\d+) spaces of unit$/,
-    (m) => ({
-      type: 'same_stat',
-      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
-      who: 'unit',
-      percent: 100,
-      within: Number(m[3]),
-      self: !!m[2],
-    }),
-  ],
-  [
-    /^highest (bonus|penalty) on each stat between target and foes within (\d+) spaces of target$/,
-    (m, target) => ({
-      type: 'same_stat',
-      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
-      who: target,
-      percent: 100,
-      within: Number(m[2]),
-      self: true,
-    }),
-  ],
-]
-
-function stat(name: string): CombatStat | 'hp' {
-  return name.toLowerCase() as CombatStat | 'hp'
+/** What a value needs from the clause it is in. */
+export interface ValueReader {
+  variables: Record<string, Raw>
+  /** The stat compared by the condition of the clause. */
+  compared?: CombatStat
+  /** Whose stats the effect changes. */
+  changed?: Side
+  target(node: Raw): Target | null
+  condition(node: Raw): Condition
 }
 
-/**
- * Read a value node of feh-skill-effects; null when it is not understood. `target`: whose stats change, when
- * the amount may differ for each stat.
- */
-export function parseValue(raw: unknown, target?: Side): Value | null {
-  if (typeof raw === 'number') return { terms: [{ type: 'const', value: raw }] }
-  if (typeof raw !== 'object' || raw === null) return null
-  const node = raw as Record<string, unknown>
-  if (Array.isArray(node.notes) && node.notes.length > 0) return null
-  const limits: { max?: number; min?: number } = {}
-  if (typeof node.max === 'number') limits.max = node.max
-  if (typeof node.min === 'number') limits.min = node.min
+/** Read an amount; null when a part of it is not understood. */
+export function parseValue(raw: unknown, reader: ValueReader): Value | null {
+  if (typeof raw === 'number') return { formula: raw }
+  if (typeof raw === 'string')
+    return wrap(parseFormula({ variable: raw }, reader))
+  if (!isRaw(raw) || raw.formula === undefined) return null
+  if (Array.isArray(raw.notes) && raw.notes.length > 0) return null
+  return wrap(parseFormula(raw.formula, reader), raw)
+}
 
-  if (typeof node.percent === 'number') {
-    if (node.of !== 'unit' && node.of !== 'foe') return null
+const isRaw = (node: unknown): node is Raw =>
+  typeof node === 'object' && node !== null && !Array.isArray(node)
+
+function wrap(formula: Formula | null, limits: Raw = {}): Value | null {
+  if (formula === null) return null
+  return {
+    formula,
+    ...(typeof limits.max === 'number' && { max: limits.max }),
+    ...(typeof limits.min === 'number' && { min: limits.min }),
+    ...(limits.aoe === true && { aoe: true }),
+  }
+}
+
+const side = (who: unknown): Side | null =>
+  who === 'unit' || who === 'foe' ? who : null
+const kindOf = (name: unknown): Kind =>
+  name === 'bonus' ? 'bonuses' : 'penalties'
+
+function parseFormula(node: unknown, reader: ValueReader): Formula | null {
+  if (typeof node === 'number') return node
+  if (!isRaw(node)) return null
+  const known = <T extends Formula>(...parts: unknown[]) => ({
+    then: (build: () => T): T | null =>
+      parts.some((p) => p === null) ? null : build(),
+  })
+  const among = () =>
+    node.among ? reader.target(node.among as Raw) : undefined
+
+  for (const type of ['sum', 'product', 'greatest'] as const) {
+    if (!(type in node)) continue
+    const items = (node[type] as unknown[]).map((n) => parseFormula(n, reader))
+    return items.some((i) => i === null)
+      ? null
+      : { type, items: items as Formula[] }
+  }
+  if ('percent' in node) {
+    const percent = parseFormula(node.percent, reader)
+    const of = parseFormula(node.term, reader)
+    return percent === null || of === null
+      ? null
+      : { type: 'percent', percent, of }
+  }
+  if ('variable' in node) return variable(node.variable as string, reader)
+  if ('difference' in node) {
+    const stat =
+      node.difference === 'compared' ? reader.compared : node.difference
+    if (stat === undefined || stat === 'hp') return null
     return {
-      terms: [
-        {
-          type: 'stat',
-          percent: node.percent,
-          of: [{ who: node.of, stat: node.stat as CombatStat | 'hp' }],
-          visible: false,
-        },
-      ],
-      ...limits,
+      type: 'difference',
+      stat: stat as CombatStat,
+      start: node.at === 'start_of_combat',
     }
   }
-  if (typeof node.expr !== 'string') return null
-  let expr = node.expr.replace(/ when Special triggers$/, '')
-  if (/^number of 【?(Bonus|Penalty)/.test(expr)) {
-    // without this text, a stat bonus could count as an effect
-    const excluded = /,? excluding stat (bonuses|penalties),?/
-    if (!excluded.test(expr)) return null
-    expr = expr.replace(excluded, '')
+  if ('count' in node) {
+    const target = reader.target(node.count as Raw)
+    return target && { type: 'count', target }
   }
-  // "A × 3, + 5", "5 + A", "A - 4"
-  const pieces = expr.split(/,? ([+-]) /)
-  const terms: Term[] = []
-  for (let i = 0; i < pieces.length; i += 2) {
-    const term = parseTerm(pieces[i]!.trim(), target)
-    if (!term) return null
-    if (pieces[i - 1] === '-') {
-      if (term.type !== 'const') return null
-      term.value = -term.value
+  if ('statuses' in node) {
+    const of = (node.of as unknown[]).map(side)
+    return known(...of).then(() => ({
+      type: 'statuses',
+      positive: node.statuses === 'bonus',
+      of: of as Side[],
+    }))
+  }
+  if ('total' in node) {
+    const of = ((node.of ?? []) as unknown[]).map(side)
+    const area = among()
+    return known(area, ...of).then(() => ({
+      type: 'total',
+      kind: kindOf(node.total),
+      of: of as Side[],
+      ...(area && { among: area }),
+      ...(node.stat !== undefined && { stat: node.stat as CombatStat }),
+    }))
+  }
+  if ('each' in node) {
+    const who = node.of === 'changed' ? (reader.changed ?? null) : side(node.of)
+    const area = among()
+    // an area is only read where stats change one by one
+    if (!reader.changed || area === null || (!area && !who)) return null
+    return {
+      type: 'each',
+      kind: kindOf(node.each),
+      ...(area ? { among: area } : { who: who! }),
     }
-    terms.push(term)
   }
-  return { terms, ...limits }
-}
-
-function parseTerm(text: string, target?: Side): Term | null {
-  for (const [pattern, build] of target ? SAME_STAT_PATTERNS : []) {
-    const match = text.match(pattern)
-    if (match) return build(match, target!)
+  if ('stat' in node) {
+    const who = side(node.of)
+    if (!who) return null
+    const at = { start_of_combat: 'start', current: 'current' } as const
+    return {
+      type: 'stat',
+      who,
+      stat: node.stat as Stat,
+      ...(node.at !== undefined && { at: at[node.at as keyof typeof at] }),
+    }
   }
-  for (const [pattern, build] of PATTERNS) {
-    const match = text.match(pattern)
-    if (match) return build(match)
+  if ('spaces_moved' in node)
+    return {
+      type: 'spaces_moved',
+      who: node.spaces_moved as Side | 'initiator',
+    }
+  for (const type of ['max_cooldown', 'cooldown', 'damage_taken'] as const) {
+    if (!(type in node)) continue
+    const who = side(node[type])
+    return who && { type, who }
   }
   return null
 }
 
+function variable(name: string, reader: ValueReader): Formula | null {
+  const definition = reader.variables[name]
+  if (!definition) return null
+  const { [name]: _self, ...others } = reader.variables
+  const inner = { ...reader, variables: others }
+  const count = definition.count
+    ? parseFormula({ count: definition.count }, inner)
+    : undefined
+  if (count === null) return null
+
+  const cases: { if?: Condition; value: Value }[] = []
+  for (const raw of definition.cases as Raw[]) {
+    // "for unit, X = 10; for allies, X = 5": chosen before, with the group
+    if (raw.for) return null
+    const value = parseValue(raw.value, inner)
+    if (!value) return null
+    if (!raw.if) {
+      cases.push({ value })
+      continue
+    }
+    const test = raw.if as Raw
+    const condition: Condition =
+      count === undefined
+        ? inner.condition(test)
+        : {
+            type: 'value',
+            value: { formula: count },
+            op: test.op as Op,
+            than: test.value as number,
+          }
+    if (hasUnknown(condition)) return null
+    cases.push({ if: condition, value })
+  }
+  const limited = wrap({ type: 'variable', cases }, definition)!
+  if (limited.max === undefined && limited.min === undefined)
+    return limited.formula
+  return { type: 'variable', cases: [{ value: limited }] }
+}
+
+export function hasUnknown(c: Condition): boolean {
+  if (c.type === 'unknown') return true
+  return (c.type === 'any' || c.type === 'all') && c.items.some(hasUnknown)
+}
+
+/** What a formula reads of the battle; every amount is a whole number. */
 export interface ValueContext {
-  stat(who: Side, stat: CombatStat | 'hp', visible: boolean): number
-  count(term: {
-    side: 'allies' | 'foes'
-    within?: number
-    rows?: number
-  }): number
-  total(who: Side, what: 'bonuses' | 'penalties'): number
-  sameStat(term: {
-    what: 'bonuses' | 'penalties'
-    who: Side
-    within?: number
-    self: boolean
-  }): number
+  stat(who: Side, stat: Stat, at?: 'start' | 'current'): number
+  difference(stat: CombatStat, start: boolean): number
+  count(target: Target): number
   statuses(who: Side, positive: boolean): number
-  damageTaken: number
-  maxCooldown: number
+  total(who: Side, kind: Kind, stat?: CombatStat): number
+  highestTotal(among: Target, kind: Kind, stat?: CombatStat): number
+  each(kind: Kind, who?: Side, among?: Target): number
+  spacesMoved(who: Side | 'initiator'): number
+  maxCooldown(who: Side): number
+  cooldown(who: Side): number
+  damageTaken(who: Side): number
+  check(condition: Condition): boolean | undefined
 }
 
 /** The amount in hundredths: the fractions of several effects add up before the game rounds. */
 export function evaluate(value: Value, ctx: ValueContext): number {
-  let sum = 0
-  for (const term of value.terms) sum += evaluateTerm(term, ctx)
-  if (value.max !== undefined) sum = Math.min(sum, value.max * 100)
-  if (value.min !== undefined) sum = Math.max(sum, value.min * 100)
-  return sum
+  let result = run(value.formula, ctx)
+  if (value.max !== undefined) result = Math.min(result, value.max * 100)
+  if (value.min !== undefined) result = Math.max(result, value.min * 100)
+  return result
 }
 
-function evaluateTerm(term: Term, ctx: ValueContext): number {
-  switch (term.type) {
-    case 'const':
-      return term.value * 100
-    case 'stat': {
-      const best = Math.max(
-        ...term.of.map(({ who, stat }) => ctx.stat(who, stat, term.visible)),
+function run(node: Formula, ctx: ValueContext): number {
+  if (typeof node === 'number') return Math.round(node * 100)
+  switch (node.type) {
+    case 'sum':
+      return node.items.reduce<number>((sum, item) => sum + run(item, ctx), 0)
+    case 'greatest':
+      return Math.max(...node.items.map((item) => run(item, ctx)))
+    case 'product':
+      return node.items.reduce<number>(
+        (product, item) => Math.trunc((product * whole(item, ctx)) / 100),
+        100,
       )
-      return best * term.percent
+    case 'percent':
+      return Math.trunc(
+        (whole(node.of, ctx) * whole(node.percent, ctx)) / 10_000,
+      )
+    case 'variable': {
+      const found = node.cases.find((c) => !c.if || ctx.check(c.if) === true)
+      return found ? evaluate(found.value, ctx) : 0
     }
+    case 'stat':
+      return ctx.stat(node.who, node.stat, node.at) * 100
+    case 'difference':
+      return Math.abs(ctx.difference(node.stat, node.start)) * 100
     case 'count':
-      return ctx.count(term) * term.times * 100
-    case 'damage_taken':
-      return ctx.damageTaken * term.percent
-    case 'max_cooldown':
-      return ctx.maxCooldown * term.times * 100
-    case 'total':
-      return ctx.total(term.who, term.what) * term.times * 100
-    case 'same_stat':
-      return ctx.sameStat(term) * term.percent
+      return ctx.count(node.target) * 100
     case 'statuses':
-      return ctx.statuses(term.who, term.positive) * term.times * 100
+      return (
+        node.of.reduce(
+          (sum, who) => sum + ctx.statuses(who, node.positive),
+          0,
+        ) * 100
+      )
+    case 'total':
+      return (
+        (node.among
+          ? ctx.highestTotal(node.among, node.kind, node.stat)
+          : node.of.reduce(
+              (sum, who) => sum + ctx.total(who, node.kind, node.stat),
+              0,
+            )) * 100
+      )
+    case 'each':
+      return ctx.each(node.kind, node.who, node.among) * 100
+    case 'spaces_moved':
+      return ctx.spacesMoved(node.who) * 100
+    case 'max_cooldown':
+      return ctx.maxCooldown(node.who) * 100
+    case 'cooldown':
+      return ctx.cooldown(node.who) * 100
+    case 'damage_taken':
+      return ctx.damageTaken(node.who) * 100
   }
+}
+
+/** "50% of X", "X × 5": X is a whole number. */
+function whole(node: Formula, ctx: ValueContext): number {
+  const value = run(node, ctx)
+  return typeof node === 'object' && node.type === 'variable'
+    ? Math.trunc(value / 100) * 100
+    : value
 }
 
 /** Integer arithmetic: 0.7 × 10 must not give 6. */

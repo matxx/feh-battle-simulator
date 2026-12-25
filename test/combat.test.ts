@@ -150,7 +150,15 @@ describe('stats', () => {
             {
               stats: ['atk'],
               value: {
-                expr: "25% of foe's Atk at start of combat - 4",
+                formula: {
+                  sum: [
+                    {
+                      percent: 25,
+                      term: { stat: 'atk', of: 'foe', at: 'start_of_combat' },
+                    },
+                    -4,
+                  ],
+                },
                 ...limits,
               },
               type: 'stat_change',
@@ -210,7 +218,14 @@ describe('Specials', () => {
   const bonfire = special('bonfire', 3, [
     {
       timing: 'special_triggers',
-      effects: [{ type: 'damage', value: { expr: "50% of unit's Def" } }],
+      effects: [
+        {
+          type: 'damage',
+          value: {
+            formula: { percent: 50, term: { stat: 'def', of: 'unit' } },
+          },
+        },
+      ],
     },
   ])
   const sol = special('sol', 3, [
@@ -222,7 +237,7 @@ describe('Specials', () => {
         {
           type: 'damage_reduction',
           percent: 30,
-          from: "an adjacent foe's attack",
+          strikes: 'adjacent',
         },
       ],
     },
@@ -310,9 +325,7 @@ describe('Specials', () => {
 
 describe('damage reduction', () => {
   const reduce = (id: string, extra: object) =>
-    inCombat(id, [
-      { type: 'damage_reduction', from: "foe's first attack", ...extra },
-    ])
+    inCombat(id, [{ type: 'damage_reduction', strikes: 'first', ...extra }])
   const first = reduce('first30', { percent: 30 })
   it('reduces the first attack only', () => {
     const a = { ...plain, stats: { spd: 40, atk: 30 } }
@@ -320,8 +333,8 @@ describe('damage reduction', () => {
   })
   it('subtracts flat amounts after percentages', () => {
     const both = inCombat('both', [
-      { type: 'damage_reduction', from: "foe's attacks", value: 5 },
-      { type: 'damage_reduction', from: "foe's attacks", percent: 50 },
+      { type: 'damage_reduction', strikes: 'all', value: 5 },
+      { type: 'damage_reduction', strikes: 'all', percent: 50 },
     ])
     expect(sequence(duel(plain, withA(both)).forecast)).toBe('a5 d20')
   })

@@ -4,7 +4,13 @@
  * Nothing is guessed: a part without an exact translation goes to `ignored`, with its text.
  */
 import type { RawSkill, RawSkillEffects } from './data.js'
-import { parseValue, type Side, type Value } from './values.js'
+import {
+  hasUnknown,
+  parseValue,
+  type Side,
+  type Value,
+  type ValueReader,
+} from './values.js'
 import {
   STATS,
   type CombatStat,
@@ -21,8 +27,10 @@ export interface Target {
   cardinal?: boolean
   /** With `nearest_foes`: also the foes at this distance of them. */
   splash?: number
-  /** Center of the area, default `unit`. */
-  of?: Side
+  /** Center of the area, default `unit`; `another_foe`: those with another foe around. */
+  of?: Side | 'another_foe'
+  /** Only the units with, for example, Res < unit's Res. */
+  filter?: { stat: CombatStat; op: Op }
 }
 
 export type Op = '≥' | '≤' | '=' | '>' | '<'
@@ -69,12 +77,26 @@ export type Condition =
   | { type: 'special_triggered'; who: Side }
   | { type: 'cooldown_max'; who: Side }
   | { type: 'max_cooldown'; who: Side; op: Op; value: number }
-  | { type: 'can_follow_up'; who: Side }
+  | { type: 'can_follow_up'; who: Side; negated: boolean }
+  | { type: 'attacks_twice'; who: Side; negated: boolean }
+  | { type: 'has_special'; who: Side; negated: boolean }
+  /** Spd is enough for a follow-up when this much less is necessary. */
+  | { type: 'potent_check'; spd: number }
   | { type: 'moved_and_initiates'; who: Side | 'either' }
   | { type: 'attacked'; who: Side }
   | { type: 'can_trigger_special'; who: Side }
+  | { type: 'value'; value: Value; op: Op; than: number }
+  | {
+      type: 'stat_threshold'
+      who: Side
+      stat: Stat
+      op: Op
+      value: number
+      at: 'visible' | 'combat' | 'battle'
+    }
 
-export type Strikes = 'all' | 'first' | 'follow_up' | 'second_onward'
+export type Strikes =
+  'all' | 'first' | 'follow_up' | 'second_onward' | 'next' | 'none'
 
 export type Effect =
   | { type: 'permanent_stats'; stats: Partial<Stats> }
@@ -97,7 +119,7 @@ export type Effect =
   | {
       type: 'cooldown'
       target: Target
-      value: number
+      value: Value
       before?: { who: Side; strike: 'first' | 'follow_up' }
     }
   | {
@@ -118,6 +140,7 @@ export type Effect =
         | 'follow_up_blockers'
         | 'unit_follow_up_prevention'
         | 'foe_follow_up_guarantee'
+        | 'follow_up_guarantees'
         | 'unit_special_charge_penalty'
         | 'foe_special_charge_bonus'
         | 'special_charge_effects'
@@ -128,7 +151,7 @@ export type Effect =
   | { type: 'pierce_reduction'; percent: number }
   | {
       type: 'reduce'
-      percent?: number
+      percent?: Value
       flat?: Value
       strikes: Strikes
       fromSpecial: boolean
@@ -137,7 +160,8 @@ export type Effect =
     }
   | { type: 'dodge'; multiplier: number; stat: CombatStat }
   | { type: 'follow_up'; who: Side; value: 1 | -1 }
-  | { type: 'follow_up_threshold'; value: number }
+  | { type: 'follow_up_threshold'; who: Side; value: Value }
+  | { type: 'potent_follow'; percent: Value }
   | { type: 'attacks_twice'; who: Side }
   | { type: 'counter_any_range' }
   | { type: 'prevent_counter'; who: Side }
@@ -220,6 +244,7 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   combat: { when: ['combat'] },
   after_combat: { when: ['after_combat'] },
   special_triggers: { when: ['on_special'] },
+  before_combat: { when: ['combat'] },
 }
 
 const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
@@ -243,6 +268,9 @@ const MAP_EFFECTS = new Set([
   'duo_reset',
   'harmonized_reset',
   'cooldown_frozen',
+  // for the attacks made with a Style
+  'range_treated_as',
+  'range_from_weapon',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -268,6 +296,7 @@ const HARMLESS_NOTES = [
   /^triggers even if 0 damage is dealt\.?$/i,
   /^cannot exceed (the )?foe's maximum Special cooldown\.?$/i,
   /^max \d+%$/,
+  /^unit's Atk (minus|-) foe's Def or Res$/,
   /^Higher-scoring opponents will appear/,
 ]
 
@@ -343,6 +372,19 @@ interface Context {
   conditions: Node[]
   notes: Node[]
   group?: Target
+  /** The definitions of X, Y and Z. */
+  variables: Record<string, Node>
+  uses?: { count: number; per: string }
+}
+
+/** The part of a context the effects read. */
+interface Clause {
+  timing?: string
+  scope?: string
+  when: When
+  conditions: Node[]
+  read: (raw: unknown, changed?: Side) => Value | null
+  uses?: number
 }
 
 interface CompilerInput {
@@ -359,16 +401,19 @@ class Compiler {
   run() {
     for (const paragraph of this.input.body) {
       for (const sentence of paragraph) {
-        this.clause(sentence, { conditions: [], notes: [] })
+        this.clause(sentence, { conditions: [], notes: [], variables: {} })
       }
     }
   }
 
   private ignore(node: Node, kind: IgnoredEffect['kind'] = 'combat') {
+    const text = describe(node)
+    if (this.skill.ignored.some((i) => i.text === text && i.kind === kind))
+      return
     this.skill.ignored.push({
       skillId: this.skill.id,
       skill: this.skill.name,
-      text: describe(node),
+      text,
       kind,
       ...((this.inGroup || concernsOthers(node)) && { area: true }),
     })
@@ -381,8 +426,9 @@ class Compiler {
       this.rule(node, parent)
       return
     }
+    // another way to attack, which the player chooses: not simulated
     if (node.style !== undefined) {
-      this.ignore(node)
+      this.ignore({ text: `Style: ${node.style ?? ''}` }, 'map')
       return
     }
     if (node.for) {
@@ -395,6 +441,8 @@ class Compiler {
       conditions: node.if ? [...parent.conditions, node.if] : parent.conditions,
       notes: [...parent.notes, ...(node.notes ?? [])],
       group: parent.group,
+      variables: { ...parent.variables, ...node.variables },
+      uses: usesOf(node) ?? parent.uses,
     }
     if (!node.effects) {
       // a sentence of another shape, such as a skill given to other units
@@ -430,6 +478,22 @@ class Compiler {
   private group(node: Node, parent: Context) {
     const { for: area, ...rest } = node
     const group = target(area)
+    // "for unit, X = 10; for allies, X = 5"
+    const own = group?.include === 'unit' ? forMember(rest, 'unit') : null
+    const { include: _include, ...others } = group ?? ({} as Target)
+    if (own) {
+      const clause =
+        !parent.group && parent.conditions.length === 0
+          ? asMember(own, 'allies')
+          : null
+      if (!clause) {
+        this.ignore(node)
+        return
+      }
+      this.clause(clause, parent)
+      this.clause({ ...forMember(rest, 'allies')!, for: others }, parent)
+      return
+    }
     const clause =
       group &&
       (group.who === 'allies' || group.who === 'foes') &&
@@ -437,7 +501,7 @@ class Compiler {
       !parent.group &&
       // conditions on the owner, which is not in this combat
       parent.conditions.length === 0
-        ? asMember(rest, group.who)
+        ? asMember(forMember(rest, 'allies') ?? rest, group.who)
         : null
     if (!clause) {
       this.ignore(node)
@@ -450,8 +514,9 @@ class Compiler {
 
   private note(note: Node | string) {
     const text = typeof note === 'string' ? note : note.text
-    if (text === undefined || HARMLESS_NOTES.some((p) => p.test(text))) return
-    this.ignore({ text }, 'note')
+    if (text === undefined) return
+    const unread = unreadNote(text)
+    if (unread) this.ignore({ text: unread }, 'note')
   }
 
   private effect(raw: Node, parent: Context) {
@@ -459,9 +524,13 @@ class Compiler {
     const { when: given, scope: moment, ...who } = raw.target ?? {}
     const node: Node = raw.target ? { ...raw, target: who } : raw
     if (moment !== undefined) node.scope ??= moment
-    const ctx: Context = given
-      ? { ...parent, conditions: [...parent.conditions, given] }
-      : parent
+    const ctx: Context = {
+      ...parent,
+      timing: raw.timing ?? parent.timing,
+      conditions: given ? [...parent.conditions, given] : parent.conditions,
+      variables: { ...parent.variables, ...raw.variables },
+      uses: usesOf(raw) ?? parent.uses,
+    }
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
     if (node.type === 'keyword' && !ctx.group) {
@@ -501,15 +570,21 @@ class Compiler {
     // the target of an attack; for other actions, such as assists, it is not the foe
     if (
       (ctx.timing === 'after_combat' || scope === 'after_combat') &&
-      this.skill.slot !== 'assist' &&
       node.target
     ) {
-      node.target = { ...node.target }
-      if (node.target.of === 'target') node.target.of = 'foe'
-      if (node.target.include === 'target') node.target.include = 'foe'
+      node.target = this.asFoe(node.target)
     }
     const visible = ctx.timing === 'start_of_combat'
-    const conditions = atoms.map((atom) => condition(atom, visible))
+    const reader = (changed?: Side): ValueReader => ({
+      variables: ctx.variables,
+      compared: atoms.find(
+        (a) => a.type === 'stat_compare' && a.stat !== 'hp' && !a.plus,
+      )?.stat,
+      changed,
+      target: (t) => target(this.asFoe(t)),
+      condition: (c) => condition(c, visible, reader()),
+    })
+    const conditions = atoms.map((atom) => condition(atom, visible, reader()))
     if (conditions.some((c) => c.type === 'unknown')) return ignore()
 
     let timing: { when: When[]; if?: Condition } | undefined
@@ -535,12 +610,16 @@ class Compiler {
       timing: ctx.timing,
       when: timing.when[0]!,
       conditions: atoms,
-      notes: notes.map((n) => (typeof n === 'string' ? n : (n.text ?? ''))),
+      read: (value, changed) => parseValue(value, reader(changed)),
+      uses: ctx.uses?.count,
     })
     if (!effects) return ignore()
+    if (notes.some((n) => CHANGING_NOTES.test(unreadNote(n.text ?? '') ?? '')))
+      return ignore()
+    // "once per combat" is only followed by the reductions
     if (
-      notes.some((n) => n.text !== undefined && CHANGING_NOTES.test(n.text)) &&
-      node.type !== 'dodge'
+      ctx.uses &&
+      (node.type !== 'damage_reduction' || ctx.uses.per !== 'combat')
     )
       return ignore()
     // the parts of a condition the engine cannot check: true only when another part of an "or" is
@@ -564,15 +643,20 @@ class Compiler {
     }
   }
 
+  /** The target of an attack is the foe; the target of an assist is not. */
+  private asFoe(node: Node): Node {
+    if (this.skill.slot === 'assist') return node
+    const foe = (who: unknown) => (who === 'target' ? 'foe' : who)
+    return {
+      ...node,
+      ...(node.of && { of: foe(node.of) }),
+      ...(node.include && { include: foe(node.include) }),
+    }
+  }
+
   private translate(
     node: Node,
-    ctx: {
-      scope?: string
-      timing?: string
-      when: When
-      conditions: Node[]
-      notes: string[]
-    },
+    ctx: Clause,
   ): { effect: Effect; when?: When }[] | null {
     const one = (effect: Effect | null, when?: When) =>
       effect && [{ effect, when }]
@@ -586,15 +670,15 @@ class Compiler {
 
       case 'grant':
       case 'inflict':
-        return this.grant(node, ctx.when)
+        return this.grant(node, ctx)
 
       case 'special_cooldown':
         return one({ type: 'max_cooldown', value: node.value }, 'passive')
 
       case 'cooldown_count': {
-        const value = node.value
+        const value = signed(ctx.read(node.value), node.negative)
         const to = target(node.target ?? { who: 'unit' })
-        if (typeof value !== 'number' || !to) return null
+        if (!value || !to) return null
         if (ctx.scope === 'before_first_attack') {
           if (to.who !== 'unit' && to.who !== 'foe') return null
           return one({
@@ -632,7 +716,7 @@ class Compiler {
 
       case 'damage':
       case 'special_damage': {
-        const value = parseValue(node.value)
+        const value = ctx.read(node.value)
         if (!value) return null
         // in a Special, "boosts damage by" and "deals +X damage" have the same node without a timing
         if (isSpecial && node.type === 'damage' && plain) return null
@@ -645,7 +729,7 @@ class Compiler {
 
       // "foe suffers +10 damage"
       case 'damage_taken': {
-        const value = parseValue(node.value)
+        const value = ctx.read(node.value)
         if (!value || node.who !== 'foe') return null
         return one({ type: 'damage', value, specialOnly: false })
       }
@@ -672,7 +756,19 @@ class Compiler {
         return one({ type: 'follow_up', who: node.who, value: 1 })
       case 'prevent_follow_up':
         return one({ type: 'follow_up', who: node.who, value: -1 })
-      case 'follow_up_threshold':
+      case 'follow_up_threshold': {
+        const value = signed(ctx.read(node.value), node.negative)
+        const who = node.who ?? 'unit'
+        return value && isSide(who)
+          ? one({ type: node.type, who, value })
+          : null
+      }
+      case 'potent_follow': {
+        const percent = ctx.read(node.percent)
+        return one(percent && { type: 'potent_follow', percent })
+      }
+      case 'miracle':
+        return one({ type: 'survive' }, 'would_die')
       case 'attacks_twice':
       case 'counter_any_range':
       case 'vantage':
@@ -699,7 +795,7 @@ class Compiler {
       case 'heal':
       case 'fixed_damage': {
         const to = target(node.target ?? { who: 'unit' })
-        const value = parseValue(node.value)
+        const value = ctx.read(node.value)
         if (!to || !value) return null
         return one({
           type: node.type === 'heal' ? 'heal' : 'hurt',
@@ -731,7 +827,7 @@ class Compiler {
     }
   }
 
-  private grant(node: Node, when: When) {
+  private grant(node: Node, { when, read }: Clause) {
     const effects: { effect: Effect; when?: When }[] = []
     const permanents = (node.items as Node[]).filter(
       (i) => i.type === 'permanent_stats',
@@ -763,7 +859,7 @@ class Compiler {
         })
         continue
       }
-      const value = parseValue(
+      const value = read(
         item.value,
         item.type === 'stat_change' && (to.who === 'unit' || to.who === 'foe')
           ? to.who
@@ -778,7 +874,8 @@ class Compiler {
             target: to,
             stats: item.stats,
             value,
-            sign: formula && node.type === 'inflict' ? -1 : 1,
+            sign:
+              item.negative || (formula && node.type === 'inflict') ? -1 : 1,
           },
         })
       } else {
@@ -808,61 +905,44 @@ class Compiler {
     ]
   }
 
-  private reduction(
-    node: Node,
-    ctx: {
-      when: When
-      timing?: string
-      scope?: string
-      conditions: Node[]
-      notes: string[]
-    },
-  ): Effect | null {
-    const from = String(node.from).replace(/\s+/g, ' ')
+  private reduction(node: Node, ctx: Clause): Effect | null {
     // Buckler, Pavise... : the Special itself
-    if (this.skill.slot === 'special' && !ctx.timing && !ctx.scope) {
-      if (typeof node.percent !== 'number') return null
-      if (from === "an adjacent foe's attack") {
-        return { type: 'special_shield', percent: node.percent }
-      }
-      if (
-        from === "foe's attack" &&
-        ctx.conditions.length === 1 &&
-        ctx.conditions[0]!.type === 'distance'
-      )
-        return { type: 'special_shield', percent: node.percent }
-      return null
+    if (
+      this.skill.slot === 'special' &&
+      !ctx.timing &&
+      !ctx.scope &&
+      node.strikes !== 'next'
+    ) {
+      const blocks =
+        node.strikes === 'adjacent' ||
+        (node.strikes === 'all' &&
+          ctx.conditions.length === 1 &&
+          ctx.conditions[0]!.type === 'distance')
+      return blocks && typeof node.percent === 'number'
+        ? { type: 'special_shield', percent: node.percent }
+        : null
     }
-    const aoe =
-      /^attacks( during combat)? and from area-of- ?effect Specials/.test(from)
-    const source = aoe ? 'attacks' : from.replace(/ during combat$/, '')
-    const strikes: Record<string, Strikes> = {
-      attacks: 'all',
-      "foe's attack": 'all',
-      "foe's attacks": 'all',
-      "foe's Specials": 'all',
-      "foe's first attack": 'first',
-      "foe's follow-up attack": 'follow_up',
-      "foe's second attack onward": 'second_onward',
-    }
-    const kind = strikes[source]
-    if (!kind) return null
-    const amount: { percent?: number; flat?: Value } = {}
+    const strikes: Strikes | undefined = node.strikes
+    if (!strikes || node.strikes === 'adjacent') return null
+    // "foe's next attack" from the moment the condition is met, so many times
+    if (strikes === 'next' && !ctx.uses) return null
+    const amount: { percent?: Value; flat?: Value } = {}
     if (node.percent !== undefined) {
-      if (typeof node.percent !== 'number') return null
-      amount.percent = node.percent
+      const percent = ctx.read(node.percent)
+      if (!percent) return null
+      amount.percent = percent
     } else {
-      const value = parseValue(node.value)
+      const value = ctx.read(node.value)
       if (!value) return null
       amount.flat = value
     }
     return {
       type: 'reduce',
       ...amount,
-      strikes: kind,
-      fromSpecial: source === "foe's Specials",
-      aoe,
-      ...(node.uses && { uses: node.uses }),
+      strikes,
+      fromSpecial: node.special ?? false,
+      aoe: node.aoe ?? false,
+      ...(ctx.uses && { uses: ctx.uses }),
     }
   }
 }
@@ -895,6 +975,7 @@ function neutralize(node: Node): Effect | null {
     case 'foe_non_special_damage_reduction':
       return { type: 'ignore_reduction' }
     case 'follow_up_blockers':
+    case 'follow_up_guarantees':
     case 'unit_follow_up_prevention':
     case 'foe_follow_up_guarantee':
     case 'unit_special_charge_penalty':
@@ -917,14 +998,14 @@ const TARGET_KEYS = new Set([
   'map',
   'of',
   'splash',
+  'filter',
 ])
 
 function target(node: Node): Target | null {
   if (!['unit', 'foe', 'allies', 'foes', 'nearest_foes'].includes(node.who))
     return null
   if (Object.keys(node).some((key) => !TARGET_KEYS.has(key))) return null
-  if (node.of !== undefined && node.of !== 'unit' && node.of !== 'foe')
-    return null
+  if (!['unit', 'foe', 'another_foe', undefined].includes(node.of)) return null
   if (node.include && node.include !== 'unit' && node.include !== 'foe')
     return null
   // the whole map: an area without limits
@@ -1040,14 +1121,12 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
   const effect = (node: Node): Node => {
     if (node.effects) return visit(node)
     if (node.type === 'text') return node
-    const values = [node.value, ...(node.items ?? []).map((i: Node) => i.value)]
-    // "20% of unit's Res": of the owner
-    if (
-      values.some(
-        (v) => typeof v === 'object' && /unit/.test(JSON.stringify(v)),
-      )
-    )
-      certain = false
+    const values = [
+      node.value,
+      node.percent,
+      ...(node.items ?? []).map((i: Node) => i.value),
+    ]
+    if (values.some((v) => aboutOwner(v, variables))) certain = false
     const to = node.target?.who
     if (to === 'allies' || to === 'foes') certain = false
     if (!allies) {
@@ -1083,7 +1162,9 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
       }),
     }
   }
+  let variables: Record<string, Node> = {}
   const visit = (node: Node): Node => {
+    variables = { ...variables, ...node.variables }
     if (node.for) certain = false
     const effects = (node.effects ?? []) as Node[]
     if (hasNoStack(node) && !effects.some((e) => e.type === 'special_charge'))
@@ -1097,6 +1178,96 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
   }
   const result = visit(clause)
   return certain ? result : null
+}
+
+/** "20% of unit's Res", "number of allies within 2 spaces": maybe of the owner rather than of the member. */
+function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
+  if (typeof value === 'string')
+    return !variables[value] || aboutOwner(variables[value], {})
+  if (Array.isArray(value)) return value.some((v) => aboutOwner(v, variables))
+  if (typeof value !== 'object' || value === null) return false
+  const node = value as Node
+  if (node.if || node.count || node.among || node.difference) return true
+  if (node.variable) return aboutOwner(node.variable, variables)
+  if (node.of !== undefined)
+    return [node.of].flat().some((who) => who !== 'foe' && who !== 'changed')
+  if (node.max_cooldown || node.cooldown || node.damage_taken) return true
+  if (node.spaces_moved) return node.spaces_moved !== 'initiator'
+  return [
+    'formula',
+    'cases',
+    'value',
+    'sum',
+    'product',
+    'greatest',
+    'percent',
+    'term',
+  ].some((key) =>
+    aboutOwner(
+      typeof node[key] === 'string' ? undefined : node[key],
+      variables,
+    ),
+  )
+}
+
+/** Keep the cases of X, Y, Z for `unit` or for `allies`; null when no case names one. */
+function forMember(clause: Node, who: 'unit' | 'allies'): Node | null {
+  let found = false
+  const visit = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(visit)
+    if (typeof node !== 'object' || node === null) return node
+    const entries = Object.entries(node).map(([key, child]) => {
+      if (key !== 'cases' || !child.some((c: Node) => c.for))
+        return [key, visit(child)]
+      found = true
+      const kept = (child as Node[]).filter((c) => !c.for || c.for.who === who)
+      return [key, kept.map(({ for: _for, ...rest }) => rest)]
+    })
+    return Object.fromEntries(entries)
+  }
+  const result = visit(clause) as Node
+  return found ? result : null
+}
+
+function usesOf(node: Node): Context['uses'] {
+  return node.uses && { count: node.uses, per: node.uses_per }
+}
+
+function signed(value: Value | null, negative?: boolean): Value | null {
+  if (!value || !negative) return value
+  return {
+    formula: {
+      type: 'product',
+      items: [{ type: 'variable', cases: [{ value }] }, -1],
+    },
+  }
+}
+
+/** What the parser gives as data: the definitions of X, Y, Z, their limits, the uses. */
+const READ_NOTES = [
+  /\b[XYZ] = /,
+  /^calculates [XYZ] based on /i,
+  /^(max|min):? \d+%?$/,
+  /^(once|twice) per (combat|turn)$/i,
+]
+
+/** The parts of a note the engine does not know, or null. */
+function unreadNote(text: string): string | null {
+  const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
+  if (HARMLESS_NOTES.some((p) => p.test(text))) return null
+  const parts = text
+    .split(/; |\. (?=[A-Z])/)
+    .map((part) => part.replace(/\.$/, ''))
+    .filter(
+      (part) =>
+        !HARMLESS_NOTES.some((p) => p.test(part)) &&
+        !(defines ? READ_NOTES : READ_NOTES.slice(3)).some((p) =>
+          p.test(part),
+        ) &&
+        // the rows of a table: "1 ally grants +8"
+        !(READ_NOTES[1]!.test(text) && /grants \+\d+$/.test(part)),
+    )
+  return parts.length > 0 ? parts.join('; ') : null
 }
 
 function hasNoStack(node: Node): boolean {
@@ -1113,7 +1284,11 @@ function concernsOthers(node: Node): boolean {
 
 const isSide = (who: unknown): who is Side => who === 'unit' || who === 'foe'
 
-function condition(node: Node, visible: boolean): Condition {
+function condition(
+  node: Node,
+  visible: boolean,
+  reader: ValueReader,
+): Condition {
   const unknown: Condition = { type: 'unknown' }
   if (node.notes?.length && node.type !== 'potent_check') {
     const texts = (node.notes as (Node | string)[]).map((n) =>
@@ -1123,13 +1298,13 @@ function condition(node: Node, visible: boolean): Condition {
       return unknown
   }
   if (node.any) {
-    const items = (node.any as Node[]).map((n) => condition(n, visible))
+    const items = (node.any as Node[]).map((n) => condition(n, visible, reader))
     return items.every((i) => i.type === 'unknown')
       ? unknown
       : { type: 'any', items }
   }
   if (node.all) {
-    const items = (node.all as Node[]).map((n) => condition(n, visible))
+    const items = (node.all as Node[]).map((n) => condition(n, visible, reader))
     return items.some((i) => i.type === 'unknown')
       ? unknown
       : { type: 'all', items }
@@ -1139,10 +1314,17 @@ function condition(node: Node, visible: boolean): Condition {
     case 'initiates':
     case 'special_ready':
     case 'special_triggered':
-    case 'can_follow_up':
     case 'attacked':
     case 'can_trigger_special':
       return isSide(who) ? { type: node.type, who } : unknown
+    case 'can_follow_up':
+    case 'attacks_twice':
+    case 'has_special':
+      return isSide(who)
+        ? { type: node.type, who, negated: node.negated ?? false }
+        : unknown
+    case 'potent_check':
+      return { type: 'potent_check', spd: node.spd }
     case 'hp_percent':
       return isSide(who)
         ? { type: 'hp_percent', who, op: node.op, value: node.value }
@@ -1161,6 +1343,27 @@ function condition(node: Node, visible: boolean): Condition {
         plus: node.plus ?? 0,
         visible: visible && node.at !== 'combat',
       }
+    case 'stat_threshold':
+      if (!isSide(who)) return unknown
+      return {
+        type: 'stat_threshold',
+        who,
+        stat: node.stat,
+        op: node.op,
+        value: node.value,
+        at:
+          node.at === 'start_of_battle'
+            ? 'battle'
+            : visible || node.at === 'start_of_combat'
+              ? 'visible'
+              : 'combat',
+      }
+    case 'variable': {
+      const value = parseValue(node.var, reader)
+      return value
+        ? { type: 'value', value, op: node.op, than: node.value }
+        : unknown
+    }
     case 'range':
       return isSide(who) ? { type: 'range', who, range: node.range } : unknown
     case 'distance':
@@ -1290,11 +1493,6 @@ function flattenAll(node: Node): Node[] {
   return node.all && !node.notes
     ? (node.all as Node[]).flatMap(flattenAll)
     : [node]
-}
-
-function hasUnknown(c: Condition): boolean {
-  if (c.type === 'unknown') return true
-  return (c.type === 'any' || c.type === 'all') && c.items.some(hasUnknown)
 }
 
 function mentions(node: Node, types: Set<string>): boolean {

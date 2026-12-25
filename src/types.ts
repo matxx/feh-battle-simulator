@@ -88,6 +88,8 @@ export interface Strike {
   special: boolean
   /** The defender's Special triggered. */
   shield: boolean
+  /** The additional follow-up of Potent Follow. */
+  potent: boolean
   /** HP of the unit hit, after the strike. */
   hpLeft: number
   healed: number
@@ -103,6 +105,8 @@ export interface CombatSide {
   damage: number | null
   /** Planned strikes, even those a defeat cuts short. */
   strikes: number
+  /** Percentage of the additional strike of Potent Follow, not counted in `strikes`. */
+  potent: number | null
   /** Stats shown on the map (with bonuses and penalties). */
   visibleStats: CombatStats
   combatStats: CombatStats

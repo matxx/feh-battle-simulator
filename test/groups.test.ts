@@ -189,14 +189,14 @@ describe('targets around a foe', () => {
 })
 
 describe('statuses', () => {
-  const each = (expr: string, more = {}) => ({ expr, ...more })
+  const formula = (tree: object, more = {}) => ({ formula: tree, ...more })
   const definitions = {
     Doubler: [
       {
         effects: [
           {
             type: 'grant',
-            items: change(each("current bonus on each of unit's stats")),
+            items: change(formula({ each: 'bonus', of: 'unit' })),
             target: { who: 'unit' },
             scope: 'combat',
           },
@@ -210,9 +210,10 @@ describe('statuses', () => {
           {
             type: 'inflict',
             items: change(
-              each(
-                'highest penalty on each stat between unit and allies within 2 spaces of unit',
-              ),
+              formula({
+                each: 'penalty',
+                among: { who: 'allies', include: 'unit', within: 2 },
+              }),
             ),
             target: { who: 'unit' },
             scope: 'combat',
@@ -226,8 +227,8 @@ describe('statuses', () => {
           {
             type: 'inflict',
             items: change(
-              each(
-                'number of Penalty effects active on unit + 4, excluding stat penalties',
+              formula(
+                { sum: [{ statuses: 'penalty', of: ['unit'] }, 4] },
                 { max: 8 },
               ),
               ['spd'],

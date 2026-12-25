@@ -58,11 +58,14 @@ describe('worked examples of the wiki', () => {
 
   it('fixed damage and fixed reduction', () => {
     const ono = effect('ono', 'passivea', [
-      { type: 'damage', value: { percent: 20, of: 'unit', stat: 'def' } },
+      {
+        type: 'damage',
+        value: { formula: { percent: 20, term: { stat: 'def', of: 'unit' } } },
+      },
       {
         type: 'damage_reduction',
-        from: "foe's attacks",
-        value: { percent: 20, of: 'unit', stat: 'def' },
+        strikes: 'all',
+        value: { formula: { percent: 20, term: { stat: 'def', of: 'unit' } } },
       },
     ])
     // the example gives 57 Def to compute the skill and 42 to resist: only the first is checked here
@@ -83,7 +86,7 @@ describe('worked examples of the wiki', () => {
   it('two percent reductions: multiplied, then rounded up once', () => {
     const reduce = (id: string, slot: string) =>
       effect(id, slot, [
-        { type: 'damage_reduction', from: "foe's first attack", percent: 25 },
+        { type: 'damage_reduction', strikes: 'first', percent: 25 },
       ])
     const { forecast } = duel(
       {
@@ -113,7 +116,12 @@ describe('worked examples of the wiki', () => {
   it('adds the fractions of fixed damage before rounding', () => {
     const quarter = (id: string, slot: string) =>
       effect(id, slot, [
-        { type: 'damage', value: { percent: 25, of: 'unit', stat: 'spd' } },
+        {
+          type: 'damage',
+          value: {
+            formula: { percent: 25, term: { stat: 'spd', of: 'unit' } },
+          },
+        },
       ])
     const { forecast } = duel(
       {
@@ -162,7 +170,7 @@ describe('rules of Skill interaction', () => {
         items: [
           {
             stats: ['atk'],
-            value: { expr: 'total bonuses on foe' },
+            value: { formula: { total: 'bonus', of: ['foe'] } },
             type: 'stat_change',
           },
         ],
