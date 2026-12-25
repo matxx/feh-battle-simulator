@@ -1,0 +1,35 @@
+/** Read the data files from disk (CLI, server). A browser fetches them and calls `createDatabase`. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createDatabase, type Database, type RawData } from './data.js'
+
+export interface DataPaths {
+  /** The `data` folder of feh-data. */
+  fehData: string
+  /** `skill-effects.json` of feh-skill-effects. */
+  skillEffects: string
+}
+
+/** `FEH_DATA` and `FEH_SKILL_EFFECTS` if set, else checkouts next to this repo. */
+export function defaultPaths(): DataPaths {
+  const root = join(import.meta.dirname, '..', '..')
+  return {
+    fehData: process.env.FEH_DATA ?? join(root, 'feh-data', 'data'),
+    skillEffects:
+      process.env.FEH_SKILL_EFFECTS ??
+      join(root, 'feh-skill-effects', 'out', 'skill-effects.json'),
+  }
+}
+
+export function loadDatabase(paths: DataPaths = defaultPaths()): Database {
+  const read = <K extends keyof RawData>(path: string): RawData[K] =>
+    JSON.parse(readFileSync(path, 'utf8'))
+  const file = (name: string) => join(paths.fehData, name)
+  return createDatabase({
+    units: read<'units'>(file('units.json')),
+    unitsStats: read<'unitsStats'>(file('units-stats.json')),
+    skills: read<'skills'>(file('skills.json')),
+    skillsUnits: read<'skillsUnits'>(file('skills_units.json')),
+    skillEffects: read<'skillEffects'>(paths.skillEffects),
+  })
+}

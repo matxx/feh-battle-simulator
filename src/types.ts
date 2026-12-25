@@ -1,0 +1,175 @@
+/** Public types. Every state, action and event is plain JSON, so it can be stored or sent over HTTP. */
+
+export const STATS = ['hp', 'atk', 'spd', 'def', 'res'] as const
+export type Stat = (typeof STATS)[number]
+export type Stats = Record<Stat, number>
+export const COMBAT_STATS = ['atk', 'spd', 'def', 'res'] as const
+export type CombatStat = (typeof COMBAT_STATS)[number]
+export type CombatStats = Record<CombatStat, number>
+
+export type Team = 'player' | 'enemy'
+export type MoveType = 'Infantry' | 'Armored' | 'Cavalry' | 'Flying'
+export type Position = { x: number; y: number }
+
+export type KitName = 'weapon' | 'prfs' | 'base'
+export const KIT_NAMES: KitName[] = ['weapon', 'prfs', 'base']
+
+export const SLOTS = [
+  'weapon',
+  'assist',
+  'special',
+  'passivea',
+  'passiveb',
+  'passivec',
+  'sacredseal',
+  'passivex',
+] as const
+export type Slot = (typeof SLOTS)[number]
+export type SkillSet = Partial<Record<Slot, string>>
+
+export interface UnitSetup {
+  /** Unique in the battle. Default: `<team>-<index>`. */
+  id?: string
+  /** `PID_...` */
+  heroId: string
+  skills: SkillSet
+  position: Position
+  /** Final stats as shown on the unit's page, when they differ from a neutral 5★ level 40 unit. */
+  stats?: Partial<Stats>
+  hp?: number
+  cooldown?: number
+}
+
+export interface BattleSetup {
+  map?: { width: number; height: number; walls?: Position[] }
+  player: UnitSetup[]
+  enemy: UnitSetup[]
+}
+
+export interface UnitState {
+  id: string
+  team: Team
+  heroId: string
+  name: string
+  skills: SkillSet
+  position: Position
+  /** Stats without bonuses and penalties. */
+  stats: Stats
+  hp: number
+  /** Current Special cooldown, null without a Special. */
+  cooldown: number | null
+  bonuses: CombatStats
+  penalties: CombatStats
+  /** Status effects, by their name in the game. */
+  positiveStatuses: string[]
+  negativeStatuses: string[]
+  transformed: boolean
+  acted: boolean
+}
+
+export interface BattleState {
+  schema: 1
+  map: { width: number; height: number; walls: Position[] }
+  turn: number
+  phase: Team
+  /** Defeated units stay in the list with 0 HP. */
+  units: UnitState[]
+}
+
+export type Action =
+  | { type: 'move'; unit: string; to: Position }
+  | { type: 'attack'; unit: string; target: string; to?: Position }
+  | { type: 'end_phase' }
+
+export interface Strike {
+  by: string
+  damage: number
+  /** The attacker's Special triggered. */
+  special: boolean
+  /** The defender's Special triggered. */
+  shield: boolean
+  /** HP of the unit hit, after the strike. */
+  hpLeft: number
+  healed: number
+}
+
+export interface CombatSide {
+  id: string
+  hpBefore: number
+  hpAfter: number
+  /** Damage of an area-of-effect Special, before combat. */
+  aoeDamage: number | null
+  /** Damage of one strike without Special, as in "12×2"; null when the unit cannot attack. */
+  damage: number | null
+  /** Planned strikes, even those a defeat cuts short. */
+  strikes: number
+  /** Stats shown on the map (with bonuses and penalties). */
+  visibleStats: CombatStats
+  combatStats: CombatStats
+  triangle: -1 | 0 | 1
+  effective: boolean
+  cooldownBefore: number | null
+  cooldownAfter: number | null
+}
+
+/** What the game shows before a fight, and what happens in it. */
+export interface CombatForecast {
+  attacker: CombatSide
+  defender: CombatSide
+  sequence: Strike[]
+  /** Skill parts of both fighters which the engine does not execute. Empty: the result is complete. */
+  ignored: IgnoredEffect[]
+}
+
+export interface IgnoredEffect {
+  unit: string
+  skillId: string
+  skill: string
+  text: string
+  /** `map`: no direct effect on this combat; `note`: a detail of an effect which is executed. */
+  kind: 'combat' | 'map' | 'note'
+}
+
+export type BattleEvent =
+  | { type: 'phase_started'; turn: number; phase: Team }
+  | { type: 'moved'; unit: string; from: Position; to: Position }
+  | { type: 'combat'; forecast: CombatForecast }
+  | {
+      type: 'stats_changed'
+      unit: string
+      by: string
+      skillId: string
+      kind: 'bonus' | 'penalty'
+      stats: Partial<CombatStats>
+    }
+  | {
+      type: 'status'
+      unit: string
+      by: string
+      skillId: string
+      status: string
+      positive: boolean
+    }
+  | {
+      type: 'hp_changed'
+      unit: string
+      by: string
+      skillId: string
+      from: number
+      to: number
+    }
+  | {
+      type: 'cooldown_changed'
+      unit: string
+      by: string
+      skillId: string
+      from: number
+      to: number
+    }
+  | { type: 'transformed'; unit: string; transformed: boolean }
+  | { type: 'defeated'; unit: string }
+
+export interface ActionResult {
+  state: BattleState
+  events: BattleEvent[]
+}

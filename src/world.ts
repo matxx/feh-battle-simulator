@@ -1,0 +1,366 @@
+/** Reading a battle state: distances, stats on the map, targets and conditions. */
+import {
+  isOfClass,
+  WEAPONS,
+  type Condition,
+  type Op,
+  type Rule,
+  type Target,
+} from './compile.js'
+import type { Database, Hero } from './data.js'
+import type {
+  CombatStat,
+  CombatStats,
+  Position,
+  Stat,
+  UnitState,
+} from './types.js'
+import { evaluate, type Side, type Value } from './values.js'
+
+/** What the conditions and values read of a combat under way. */
+export interface CombatView {
+  attackerId: string
+  attackerMoved: boolean
+  hp(id: string): number
+  cooldown(id: string): number | null
+  /** Null while the in-combat stats are not computed yet. */
+  stats(id: string): CombatStats | null
+  /** Added to a stat when a skill compares it. */
+  phantom(id: string, stat: CombatStat): number
+  /** The bonuses or penalties which count, once neutralized ones are removed. */
+  counted(id: string, what: 'bonuses' | 'penalties'): CombatStats
+  triangle(id: string): -1 | 0 | 1
+  canFollowUp(id: string): boolean
+  readyAtStart(id: string): boolean
+  triggered(id: string): boolean
+  struck(id: string): boolean
+  damageTaken(id: string): number
+}
+
+export function distance(a: Position, b: Position): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+}
+
+function compare(a: number, op: Op, b: number): boolean {
+  switch (op) {
+    case '≥':
+      return a >= b
+    case '≤':
+      return a <= b
+    case '=':
+      return a === b
+    case '>':
+      return a > b
+    case '<':
+      return a < b
+  }
+}
+
+export class World {
+  constructor(
+    readonly db: Database,
+    readonly units: UnitState[],
+    readonly turn: number,
+  ) {}
+
+  get living(): UnitState[] {
+    return this.units.filter((u) => u.hp > 0)
+  }
+
+  hero(unit: UnitState): Hero {
+    return this.db.hero(unit.heroId)
+  }
+
+  /** The skills of a unit do not change during the life of a World. */
+  private rulesById = new Map<string, Rule[]>()
+  rules(unit: UnitState): Rule[] {
+    let rules = this.rulesById.get(unit.id)
+    if (!rules) {
+      rules = Object.values(unit.skills).flatMap(
+        (id) => this.db.skill(id).rules,
+      )
+      this.rulesById.set(unit.id, rules)
+    }
+    return rules
+  }
+
+  range(unit: UnitState): number {
+    return unit.skills.weapon ? this.db.skill(unit.skills.weapon).range : 0
+  }
+
+  maxCooldown(unit: UnitState): number {
+    if (!unit.skills.special) return 0
+    let value = this.db.skill(unit.skills.special).cooldown ?? 0
+    for (const { effect } of this.rules(unit)) {
+      if (effect.type === 'max_cooldown') value += effect.value
+    }
+    return Math.max(1, value)
+  }
+
+  bonus(unit: UnitState, stat: CombatStat): number {
+    const value = unit.bonuses[stat]
+    return unit.negativeStatuses.includes('Panic') ? -value : value
+  }
+
+  /** Bonuses reversed by Panic count as penalties. */
+  counted(unit: UnitState, what: 'bonuses' | 'penalties'): CombatStats {
+    const panic = unit.negativeStatuses.includes('Panic')
+    const value = (stat: CombatStat) => {
+      if (what === 'bonuses') return panic ? 0 : unit.bonuses[stat]
+      return unit.penalties[stat] + (panic ? unit.bonuses[stat] : 0)
+    }
+    return {
+      atk: value('atk'),
+      spd: value('spd'),
+      def: value('def'),
+      res: value('res'),
+    }
+  }
+
+  visibleStats(unit: UnitState): CombatStats {
+    const value = (stat: CombatStat) =>
+      Math.max(
+        0,
+        unit.stats[stat] + this.bonus(unit, stat) - unit.penalties[stat],
+      )
+    return {
+      atk: value('atk'),
+      spd: value('spd'),
+      def: value('def'),
+      res: value('res'),
+    }
+  }
+
+  allies(unit: UnitState): UnitState[] {
+    return this.living.filter((u) => u.team === unit.team && u.id !== unit.id)
+  }
+
+  foes(unit: UnitState): UnitState[] {
+    return this.living.filter((u) => u.team !== unit.team)
+  }
+
+  inArea(
+    center: Position,
+    other: Position,
+    area: { within?: number; rows?: number; cardinal?: boolean },
+  ): boolean {
+    const dx = Math.abs(center.x - other.x)
+    const dy = Math.abs(center.y - other.y)
+    if (area.within !== undefined && dx + dy > area.within) return false
+    if (area.rows !== undefined) {
+      const half = (area.rows - 1) / 2
+      if (dx > half && dy > half) return false
+    }
+    return !area.cardinal || dx === 0 || dy === 0
+  }
+
+  targets(target: Target, owner: UnitState, foe?: UnitState): UnitState[] {
+    if (target.who === 'unit') return [owner]
+    if (target.who === 'foe') return foe ? [foe] : []
+    const center = target.of === 'foe' ? foe : owner
+    if (!center) return []
+    const pool = target.who === 'allies' ? this.allies(owner) : this.foes(owner)
+    const found = pool.filter(
+      (u) =>
+        !(target.of === 'foe' && u.id === center.id) &&
+        this.inArea(center.position, u.position, target),
+    )
+    const included = target.include === 'unit' ? owner : target.include && foe
+    if (included && !found.includes(included)) found.push(included)
+    return found
+  }
+
+  /** `undefined`: the engine cannot tell, for example a condition on a foe outside combat. */
+  check(
+    condition: Condition,
+    owner: UnitState,
+    foe?: UnitState,
+    combat?: CombatView,
+  ): boolean | undefined {
+    if (condition.type === 'all' || condition.type === 'any') {
+      const stop = condition.type === 'any'
+      let result: boolean | undefined = !stop
+      for (const item of condition.items) {
+        const value = this.check(item, owner, foe, combat)
+        if (value === stop) return stop
+        if (value === undefined) result = undefined
+      }
+      return result
+    }
+    if (condition.type === 'unknown') return undefined
+
+    const pick = (side: Side) => (side === 'unit' ? owner : foe)
+    const subject =
+      'who' in condition &&
+      (condition.who === 'unit' || condition.who === 'foe')
+        ? pick(condition.who)
+        : owner
+    if (!subject) return undefined
+    const hp = (u: UnitState) => combat?.hp(u.id) ?? u.hp
+
+    switch (condition.type) {
+      case 'initiates':
+        return combat && combat.attackerId === subject.id
+      case 'moved_and_initiates':
+        if (!combat) return undefined
+        return (
+          combat.attackerMoved &&
+          (condition.who === 'either' || combat.attackerId === subject.id)
+        )
+      case 'hp_percent':
+        return compare(
+          hp(subject) * 100,
+          condition.op,
+          condition.value * subject.stats.hp,
+        )
+      case 'hp_full':
+        return (hp(subject) === subject.stats.hp) === condition.full
+      case 'stat_compare': {
+        const other = pick(condition.other)
+        if (!other) return undefined
+        const read = (u: UnitState, stat: Stat) => {
+          if (stat === 'hp') return hp(u)
+          const inCombat = condition.visible ? null : combat?.stats(u.id)
+          const value = (inCombat ?? this.visibleStats(u))[stat]
+          return value + (combat?.phantom(u.id, stat) ?? 0)
+        }
+        return compare(
+          read(subject, condition.stat),
+          condition.op,
+          read(other, condition.otherStat) + condition.plus,
+        )
+      }
+      case 'range':
+        return this.range(subject) === condition.range
+      case 'distance':
+        return (
+          foe && distance(owner.position, foe.position) === condition.spaces
+        )
+      case 'near': {
+        const pool =
+          condition.side === 'ally' ? this.allies(subject) : this.foes(subject)
+        const limit = condition.hp
+        const found = pool.some(
+          (u) =>
+            this.inArea(subject.position, u.position, condition) &&
+            (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
+        )
+        return found !== condition.negated
+      }
+      case 'adjacent_allies':
+        return compare(
+          this.adjacentAllies(owner).length,
+          condition.op,
+          condition.value,
+        )
+      case 'only_beast_dragon_adjacent':
+        return this.adjacentAllies(owner).every((u) =>
+          ['Beast', 'Breath'].includes(this.hero(u).weapon),
+        )
+      case 'status_active':
+        if (condition.status === 'Bonus')
+          return subject.positiveStatuses.length > 0 || some(subject.bonuses)
+        if (condition.status === 'Penalty')
+          return subject.negativeStatuses.length > 0 || some(subject.penalties)
+        return (
+          subject.positiveStatuses.includes(condition.status) ||
+          subject.negativeStatuses.includes(condition.status)
+        )
+      case 'has':
+        return some(
+          combat?.counted(subject.id, condition.what) ??
+            this.counted(subject, condition.what),
+        )
+      case 'transformed':
+        return subject.transformed
+      case 'weapon': {
+        const kinds = condition.weapons.flatMap((w) => WEAPONS[w] ?? [])
+        return kinds.includes(this.hero(subject).weapon) !== condition.negated
+      }
+      case 'move':
+        return this.hero(subject).moveType.toLowerCase() === condition.move
+      case 'foe_kind':
+        return foe && condition.kinds.some((k) => isOfClass(this.hero(foe), k))
+      case 'triangle':
+        return combat && combat.triangle(subject.id) === condition.value
+      case 'turn':
+        if (condition.turn !== undefined) return this.turn === condition.turn
+        return this.turn % 2 === condition.parity
+      case 'special_ready':
+        return combat ? combat.readyAtStart(subject.id) : subject.cooldown === 0
+      case 'special_ready_or_triggered': {
+        if (!combat || !foe) return undefined
+        const ready = (u: UnitState) =>
+          combat.readyAtStart(u.id) || combat.triggered(u.id)
+        return condition.who === 'unit_or_foe'
+          ? ready(owner) || ready(foe)
+          : ready(subject)
+      }
+      case 'special_triggered':
+        return combat?.triggered(subject.id)
+      case 'cooldown_max': {
+        const value = combat ? combat.cooldown(subject.id) : subject.cooldown
+        return value !== null && value === this.maxCooldown(subject)
+      }
+      case 'max_cooldown':
+        return compare(this.maxCooldown(subject), condition.op, condition.value)
+      case 'can_follow_up':
+        return combat?.canFollowUp(subject.id)
+      case 'attacked':
+        return combat?.struck(subject.id)
+    }
+  }
+
+  applies(rule: Rule, owner: UnitState, foe?: UnitState, combat?: CombatView) {
+    return this.check({ type: 'all', items: rule.if }, owner, foe, combat)
+  }
+
+  /** An amount of its own, rounded down. */
+  value(
+    value: Value,
+    owner: UnitState,
+    foe?: UnitState,
+    combat?: CombatView,
+  ): number {
+    return Math.trunc(this.hundredths(value, owner, foe, combat) / 100)
+  }
+
+  hundredths(
+    value: Value,
+    owner: UnitState,
+    foe?: UnitState,
+    combat?: CombatView,
+  ): number {
+    return evaluate(value, {
+      stat: (who, stat, visible) => {
+        const u = who === 'unit' ? owner : foe
+        if (!u) return 0
+        if (stat === 'hp') return combat?.hp(u.id) ?? u.hp
+        const inCombat = visible ? null : combat?.stats(u.id)
+        return (inCombat ?? this.visibleStats(u))[stat]
+      },
+      count: (term) =>
+        (term.side === 'allies' ? this.allies(owner) : this.foes(owner)).filter(
+          (u) => this.inArea(owner.position, u.position, term),
+        ).length,
+      total: (who, what) => {
+        const u = who === 'unit' ? owner : foe
+        if (!u) return 0
+        const stats = combat?.counted(u.id, what) ?? this.counted(u, what)
+        return Object.values(stats).reduce((a, b) => a + b, 0)
+      },
+      damageTaken: combat?.damageTaken(owner.id) ?? 0,
+      maxCooldown: this.maxCooldown(owner),
+    })
+  }
+
+  private adjacentAllies(unit: UnitState): UnitState[] {
+    return this.allies(unit).filter(
+      (u) => distance(u.position, unit.position) === 1,
+    )
+  }
+}
+
+function some(stats: CombatStats): boolean {
+  return Object.values(stats).some((value) => value > 0)
+}

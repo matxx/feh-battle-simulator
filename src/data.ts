@@ -1,0 +1,195 @@
+import { compileSkill, type CompiledSkill } from './compile.js'
+import {
+  SLOTS,
+  STATS,
+  type KitName,
+  type MoveType,
+  type SkillSet,
+  type Slot,
+  type Stats,
+} from './types.js'
+
+/** Files of feh-data, only the fields used here. */
+export interface RawUnit {
+  id: string
+  full_name: string
+  abbreviated_name?: string
+  move_type: MoveType
+  weapon_type: string
+  book?: number
+}
+export type RawUnitStats = { id: string } & Record<string, unknown>
+export interface RawSkill {
+  id: string
+  base_id?: string
+  name: string
+  category: string
+  is_prf?: boolean
+  sp?: number
+  tier?: number
+  cd?: number
+  might?: number
+  range?: number
+  refine_kind?: string
+  downgrade_ids?: string[]
+}
+export interface RawSkillUnit {
+  unit_id: string
+  skill_id: string
+}
+/** `skill-effects.json` of feh-skill-effects. */
+export interface RawSkillEffects {
+  id: string
+  description: string
+  effects: { body: unknown[]; glossary?: unknown }
+}
+
+export interface RawData {
+  units: RawUnit[]
+  unitsStats: RawUnitStats[]
+  skills: RawSkill[]
+  skillsUnits: RawSkillUnit[]
+  skillEffects: RawSkillEffects[]
+}
+
+export interface Hero {
+  id: string
+  name: string
+  moveType: MoveType
+  color: string
+  /** `Sword`, `Tome`, `Breath`... */
+  weapon: string
+  /** Neutral, 5★, level 40, without skills. */
+  stats: Stats
+}
+
+export interface Database {
+  heroes: ReadonlyMap<string, Hero>
+  skills: ReadonlyMap<string, RawSkill>
+  hero(id: string): Hero
+  skill(id: string): CompiledSkill
+  kit(heroId: string, kit: KitName): SkillSet
+  /** Heroes with, for each word of the query, a word of their name starting with it. */
+  search(query: string): Hero[]
+}
+
+export class UnknownIdError extends Error {}
+
+export function createDatabase(raw: RawData): Database {
+  const statsById = new Map(raw.unitsStats.map((s) => [s.id, s]))
+  const heroes = new Map<string, Hero>()
+  for (const unit of raw.units) {
+    const stats = statsById.get(unit.id)
+    if (!stats) continue
+    const [color = '', weapon = ''] = unit.weapon_type.split(' ')
+    heroes.set(unit.id, {
+      id: unit.id,
+      name: unit.full_name,
+      moveType: unit.move_type,
+      color,
+      weapon,
+      stats: Object.fromEntries(
+        STATS.map((stat) => [stat, Number(stats[`level40_${stat}`])]),
+      ) as Stats,
+    })
+  }
+
+  const skills = new Map(raw.skills.map((s) => [s.id, s]))
+  const effects = new Map(raw.skillEffects.map((e) => [e.id, e]))
+  const owned = new Map<string, RawSkill[]>()
+  for (const { unit_id, skill_id } of raw.skillsUnits) {
+    const skill = skills.get(skill_id)
+    if (!skill) continue
+    const list = owned.get(unit_id)
+    if (list) list.push(skill)
+    else owned.set(unit_id, [skill])
+  }
+  const refines = new Map<string, RawSkill>()
+  for (const skill of raw.skills) {
+    if (!skill.base_id || !skill.refine_kind) continue
+    // `skill1` is the refine with an effect; `skill2` a second choice of a few weapons
+    if (skill.refine_kind === 'skill1') refines.set(skill.base_id, skill)
+  }
+  const compiled = new Map<string, CompiledSkill>()
+
+  function hero(id: string): Hero {
+    const found = heroes.get(id)
+    if (!found) throw new UnknownIdError(`unknown hero: ${id}`)
+    return found
+  }
+
+  function skill(id: string): CompiledSkill {
+    let result = compiled.get(id)
+    if (!result) {
+      const rawSkill = skills.get(id)
+      if (!rawSkill) throw new UnknownIdError(`unknown skill: ${id}`)
+      // a Sacred Seal has the effects of the passive with the same name
+      const entry = effects.get(id) ?? effects.get(id.replace(/^SSID_/, 'SID_'))
+      result = compileSkill(rawSkill, entry)
+      compiled.set(id, result)
+    }
+    return result
+  }
+
+  /** The best skill of each slot, among those a hero learns. */
+  function ownSkills(heroId: string): Map<Slot, RawSkill> {
+    hero(heroId)
+    const list = owned.get(heroId) ?? []
+    const downgrades = new Set<string>()
+    const visit = (s: RawSkill | undefined) => {
+      for (const id of s?.downgrade_ids ?? []) {
+        if (downgrades.has(id)) continue
+        downgrades.add(id)
+        visit(skills.get(id))
+      }
+    }
+    list.forEach(visit)
+    const best = new Map<Slot, RawSkill>()
+    for (const s of list) {
+      if (downgrades.has(s.id) || !isSlot(s.category)) continue
+      const current = best.get(s.category)
+      if (!current || rank(s) > rank(current)) best.set(s.category, s)
+    }
+    return best
+  }
+
+  function kit(heroId: string, name: KitName): SkillSet {
+    const result: SkillSet = {}
+    for (const [slot, s] of ownSkills(heroId)) {
+      if (name === 'base') {
+        result[slot] = s.id
+        continue
+      }
+      if (!s.is_prf || (name === 'weapon' && slot !== 'weapon')) continue
+      result[slot] = (slot === 'weapon' && refines.get(s.id)?.id) || s.id
+    }
+    return result
+  }
+
+  function search(query: string): Hero[] {
+    const words = normalize(query).split(' ').filter(Boolean)
+    return [...heroes.values()].filter((h) => {
+      const name = ` ${normalize(h.name)}`
+      return words.every((word) => name.includes(` ${word}`))
+    })
+  }
+
+  return { heroes, skills, hero, skill, kit, search }
+}
+
+function rank(skill: RawSkill): number {
+  return (skill.is_prf ? 1e6 : 0) + (skill.sp ?? 0) * 100 + (skill.tier ?? 0)
+}
+
+function isSlot(category: string): category is Slot {
+  return (SLOTS as readonly string[]).includes(category)
+}
+
+function normalize(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}

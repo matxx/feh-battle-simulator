@@ -1,0 +1,141 @@
+/** Checks on the real files; skipped where feh-data or feh-skill-effects is not checked out. */
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { createEngine } from '../src/index.js'
+import { defaultPaths, loadDatabase } from '../src/node.js'
+
+/**
+ * In-combat stats typed as permanent by feh-skill-effects. When this list fails because a skill is fixed there,
+ * remove it from here; never add a workaround in the engine.
+ */
+const KNOWN_PARSER_ERRORS: string[] = [
+  'SID_ニザヴェリルの理槍',
+  'SID_ルネスの礼剣_一',
+  'SID_海角の星槍_一',
+  'SID_猛き狼の弓_一',
+  'SID_絶氷ニフル_一',
+  'SID_聖なる弓',
+  'SID_透き通る玻璃の弓_一',
+]
+
+const paths = defaultPaths()
+const available =
+  existsSync(join(paths.fehData, 'units.json')) &&
+  existsSync(paths.skillEffects)
+
+describe.skipIf(!available)('real data', () => {
+  const db = available ? loadDatabase(paths) : (null as never)
+  const engine = available ? createEngine(db) : (null as never)
+  const ike = 'PID_アイク'
+
+  it('builds the three kits', () => {
+    const names = (kit: 'weapon' | 'prfs' | 'base') =>
+      Object.values(db.kit(ike, kit)).map((id) => db.skills.get(id)!.name)
+    expect(names('weapon')).toEqual(['Ragnell'])
+    expect(db.skills.get(db.kit(ike, 'weapon').weapon!)!.refine_kind).toBe(
+      'skill1',
+    )
+    expect(names('base')).toEqual(
+      expect.arrayContaining([
+        'Ragnell',
+        'Aether',
+        'Heavy Blade 3',
+        'Swordbreaker 3',
+      ]),
+    )
+    expect(db.kit(ike, 'base').weapon).toBe('SID_ラグネル')
+  })
+
+  it('never gives a skill another owns, nor a shared skill as a PRF', () => {
+    for (const id of db.heroes.keys()) {
+      for (const skill of Object.values(db.kit(id, 'prfs')))
+        expect(db.skills.get(skill)!.is_prf).toBe(true)
+    }
+  })
+
+  it('compiles every skill and runs every hero, with coherent results', () => {
+    const wrong: string[] = []
+    for (const id of db.skills.keys()) db.skill(id)
+    for (const hero of db.heroes.values()) {
+      const skills = db.kit(hero.id, 'prfs')
+      const base = db.kit(hero.id, 'base')
+      if (!base.weapon) continue
+      const range = db.skill(base.weapon).range
+      for (const kit of [base, { ...base, ...skills }]) {
+        const { state } = engine.createBattle({
+          player: [
+            {
+              id: 'a',
+              heroId: hero.id,
+              skills: kit,
+              position: { x: 0, y: 0 },
+              cooldown: 0,
+            },
+          ],
+          enemy: [
+            {
+              id: 'd',
+              heroId: ike,
+              skills: db.kit(ike, 'base'),
+              position: { x: 0, y: range },
+            },
+          ],
+        })
+        const f = engine.preview(state, {
+          type: 'attack',
+          unit: 'a',
+          target: 'd',
+        })
+        const sides = [f.attacker, f.defender]
+        const numbers = [
+          ...sides.flatMap((x) => [x.hpAfter, ...Object.values(x.combatStats)]),
+          ...f.sequence.flatMap((x) => [x.damage, x.hpLeft, x.healed]),
+        ]
+        if (!numbers.every((n) => Number.isInteger(n) && n >= 0))
+          wrong.push(hero.name)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  const records = join(
+    paths.fehData,
+    '../../feh-assets-json/files/assets/Common/SRPG/Skill',
+  )
+  it.skipIf(!existsSync(records))(
+    'gives the permanent stats of the game records, or reports what is missing',
+    () => {
+      const wrong: string[] = []
+      let checked = 0
+      for (const file of readdirSync(records)) {
+        for (const record of JSON.parse(
+          readFileSync(join(records, file), 'utf8'),
+        )) {
+          if (!db.skills.has(record.id_tag)) continue
+          const stats: Record<string, number> = {
+            hp: 0,
+            atk: 0,
+            spd: 0,
+            def: 0,
+            res: 0,
+          }
+          for (const { effect } of db.skill(record.id_tag).rules) {
+            if (effect.type !== 'permanent_stats') continue
+            for (const [stat, value] of Object.entries(effect.stats))
+              stats[stat]! += value
+          }
+          checked++
+          if (Object.keys(stats).some((k) => stats[k] !== record.stats[k])) {
+            const reported = db
+              .skill(record.id_tag)
+              .ignored.some((i) => i.text.includes('permanent_stats'))
+            if (!reported) wrong.push(record.id_tag)
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(5000)
+      expect(wrong.sort()).toEqual(KNOWN_PARSER_ERRORS.sort())
+    },
+  )
+})

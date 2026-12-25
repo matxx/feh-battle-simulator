@@ -1,0 +1,56 @@
+# Rules of the engine
+
+Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki/Damage_calculation),
+[Skill interaction](https://feheroes.fandom.com/wiki/Skill_interaction),
+[Combat](https://feheroes.fandom.com/wiki/Combat), [Follow-up](https://feheroes.fandom.com/wiki/Follow-up),
+[Cooldown](https://feheroes.fandom.com/wiki/Cooldown).
+
+## Damage of a strike
+
+1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
+2. Minus Def or Res in combat. The result may be negative at this point.
+3. Special: + its damage. "Boosts damage dealt by X%" uses the result of step 2, at least 0. "Treats Def/Res as if
+   reduced by X%" adds X% of that stat.
+4. At least 0, then + fixed damage. The fractions of all effects add up before rounding down.
+5. Staff: half, rounded down.
+6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
+   X%" changes each percentage, except those of a Special skill.
+7. − fixed reductions, added up then rounded down. At least 0.
+
+The forecast number (`damage`) stops at step 5, without Special and without the effects which depend on the Special
+being ready.
+
+## Before the strikes
+
+1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats.
+2. Neutralizations of bonuses and penalties. A neutralized bonus does not count for skills which read bonuses.
+   Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
+3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
+4. Every other effect reads the in-combat stats. "HP ≥ X%" reads the HP at the start of combat.
+5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
+6. "As combat begins" damage.
+
+## Strikes
+
+- Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first; Desperation puts
+  the follow-up right after the first attack; "disables skills that change attack priority" cancels both.
+- "Attacks twice" doubles each attack. "First attack" then covers both strikes.
+- Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
+  strike that triggers a Special resets it instead.
+- A skill that survives a fatal strike is used before the Special Miracle.
+
+## After combat
+
+Penalties and negative statuses of the attacker end, then "after combat" effects apply. All conditions are checked
+before any effect. Healing and damage add up and never defeat.
+
+Bonuses last until the next phase of their team, penalties until the unit has acted.
+
+## To confirm in the game
+
+The sources above do not settle these points:
+
+- the order of the last two attacks when Vantage triggers and both units follow up;
+- the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
+- whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
+- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).

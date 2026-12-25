@@ -1,0 +1,804 @@
+/** One combat, from the area-of-effect Special to the last strike. The rules are explained in docs/rules.md. */
+import {
+  isOfClass,
+  type Effect,
+  type Rule,
+  type SpecialKind,
+} from './compile.js'
+import type { Hero } from './data.js'
+import {
+  COMBAT_STATS,
+  type CombatForecast,
+  type CombatSide,
+  type CombatStat,
+  type CombatStats,
+  type IgnoredEffect,
+  type Strike,
+  type UnitState,
+} from './types.js'
+import { percentOf, type Side, type Value } from './values.js'
+import { distance, type CombatView, type World } from './world.js'
+
+type StrikeKind = 'first' | 'follow_up'
+type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>
+
+interface Fighter {
+  unit: UnitState
+  hero: Hero
+  rules: Rule[]
+  /** The rules by moment and type of effect. */
+  index: Map<string, Rule[]>
+  special: SpecialKind
+  hp: number
+  /** HP the "during combat" conditions read: after an area-of-effect Special, before the strikes. */
+  startHp: number
+  cooldown: number | null
+  maxCooldown: number
+  readyAtStart: boolean
+  stats: CombatStats | null
+  visible: CombatStats
+  phantom: CombatStats
+  neutralized: Record<'bonuses' | 'penalties', Set<CombatStat>>
+  triangle: -1 | 0 | 1
+  followUp: boolean
+  strikes: number
+  triggered: boolean
+  survived: boolean
+  damageTaken: number
+  uses: Map<Rule, number>
+}
+
+export interface CombatResult {
+  forecast: CombatForecast
+  view: CombatView
+}
+
+const zero = (): CombatStats => ({ atk: 0, spd: 0, def: 0, res: 0 })
+
+export function resolveCombat(
+  world: World,
+  attacker: UnitState,
+  defender: UnitState,
+  attackerMoved: boolean,
+): CombatResult {
+  return new Combat(world, attacker, defender, attackerMoved).run()
+}
+
+class Combat {
+  private a: Fighter
+  private d: Fighter
+  private view: CombatView
+  private sequence: Strike[] = []
+  /** Read the current HP rather than the HP at the start of combat. */
+  private liveHp = false
+  private extraIgnored: IgnoredEffect[] = []
+
+  constructor(
+    private world: World,
+    attacker: UnitState,
+    defender: UnitState,
+    attackerMoved: boolean,
+  ) {
+    this.a = this.fighter(attacker)
+    this.d = this.fighter(defender)
+    const get = (id: string) => (id === this.a.unit.id ? this.a : this.d)
+    this.view = {
+      attackerId: attacker.id,
+      attackerMoved,
+      hp: (id) =>
+        id === attacker.id || id === defender.id
+          ? this.liveHp
+            ? get(id).hp
+            : get(id).startHp
+          : (world.units.find((u) => u.id === id)?.hp ?? 0),
+      cooldown: (id) => get(id).cooldown,
+      stats: (id) => get(id).stats,
+      phantom: (id, stat) => get(id).phantom[stat],
+      counted: (id, what) => {
+        const f = get(id)
+        const stats = world.counted(f.unit, what)
+        for (const stat of f.neutralized[what]) stats[stat] = 0
+        return stats
+      },
+      triangle: (id) => get(id).triangle,
+      canFollowUp: (id) => get(id).followUp,
+      readyAtStart: (id) => get(id).readyAtStart,
+      triggered: (id) => get(id).triggered,
+      struck: (id) => get(id).strikes > 0,
+      damageTaken: (id) => get(id).damageTaken,
+    }
+  }
+
+  private fighter(unit: UnitState): Fighter {
+    const { world } = this
+    const maxCooldown = world.maxCooldown(unit)
+    const rules = world.rules(unit)
+    return {
+      unit,
+      hero: world.hero(unit),
+      rules,
+      index: Map.groupBy(rules, (r) => `${r.when} ${r.effect.type}`),
+      special: unit.skills.special
+        ? world.db.skill(unit.skills.special).special
+        : 'none',
+      hp: unit.hp,
+      startHp: unit.hp,
+      cooldown: unit.cooldown,
+      maxCooldown,
+      readyAtStart: unit.cooldown === 0,
+      stats: null,
+      visible: world.visibleStats(unit),
+      phantom: zero(),
+      neutralized: { bonuses: new Set(), penalties: new Set() },
+      triangle: 0,
+      followUp: false,
+      strikes: 0,
+      triggered: false,
+      survived: false,
+      damageTaken: 0,
+      uses: new Map(),
+    }
+  }
+
+  private foeOf(f: Fighter): Fighter {
+    return f === this.a ? this.d : this.a
+  }
+
+  private side(f: Fighter, side: Side): Fighter {
+    return side === 'unit' ? f : this.foeOf(f)
+  }
+
+  /** The effects of a type which apply now for a fighter. */
+  private effects<T extends Effect['type']>(
+    f: Fighter,
+    type: T,
+    when: Rule['when'] = 'combat',
+  ): { rule: Rule; effect: EffectOf<T> }[] {
+    const foe = this.foeOf(f)
+    this.liveHp = when !== 'combat'
+    const found = (f.index.get(`${when} ${type}`) ?? []).flatMap((rule) =>
+      this.world.applies(rule, f.unit, foe.unit, this.view) === true
+        ? [{ rule, effect: rule.effect as EffectOf<T> }]
+        : [],
+    )
+    this.liveHp = false
+    return found
+  }
+
+  private has(f: Fighter, type: Effect['type'], when?: Rule['when']): boolean {
+    return this.effects(f, type, when).length > 0
+  }
+
+  private hundredths(value: Value, f: Fighter): number {
+    return this.world.hundredths(value, f.unit, this.foeOf(f).unit, this.view)
+  }
+
+  /** An effect such as "foe cannot counterattack", which either fighter may give to `f`. */
+  private suffers(
+    f: Fighter,
+    type: 'prevent_counter' | 'prevent_special' | 'prevent_heal',
+  ): boolean {
+    return (
+      this.effects(f, type).some(({ effect }) => effect.who === 'unit') ||
+      this.effects(this.foeOf(f), type).some(
+        ({ effect }) => effect.who === 'foe',
+      )
+    )
+  }
+
+  run(): CombatResult {
+    const { a, d } = this
+    this.computeTriangle()
+    const before = { a: a.hp, d: d.hp }
+    const cooldowns = { a: a.cooldown, d: d.cooldown }
+
+    const aoe = this.areaOfEffect()
+    for (const f of [a, d]) f.startHp = f.hp
+    this.computePhantoms()
+    this.computeStats()
+    for (const f of [a, d]) f.followUp = this.outspeeds(f)
+
+    const canCounter = this.canCounter()
+    const counts = {
+      a: this.strikesPerAttack(a),
+      d: canCounter ? this.strikesPerAttack(d) : 0,
+    }
+    const order = this.order(canCounter)
+    const single = {
+      a: this.forecastDamage(a, d),
+      d: canCounter ? this.forecastDamage(d, a) : null,
+    }
+    for (const f of [a, d]) {
+      if (f === d && !canCounter) continue
+      const foe = this.foeOf(f)
+      for (const { effect } of this.effects(f, 'hurt_before_combat')) {
+        const hit = effect.who === 'unit' ? f : foe
+        hit.hp = Math.max(1, hit.hp - effect.value)
+      }
+    }
+
+    this.fight(order)
+    this.liveHp = true
+
+    const side = (
+      f: Fighter,
+      key: 'a' | 'd',
+      aoeDamage: number | null,
+    ): CombatSide => ({
+      id: f.unit.id,
+      hpBefore: before[key],
+      hpAfter: f.hp,
+      aoeDamage,
+      damage: single[key],
+      strikes: order.filter((o) => o.by === f).length * counts[key],
+      visibleStats: f.visible,
+      combatStats: f.stats!,
+      triangle: f.triangle,
+      effective: this.isEffective(f),
+      cooldownBefore: cooldowns[key],
+      cooldownAfter: f.cooldown,
+    })
+    const ignored = [a, d].flatMap((f) =>
+      Object.values(f.unit.skills).flatMap((id) =>
+        this.world.db
+          .skill(id)
+          .ignored.map((item) => ({ unit: f.unit.id, ...item })),
+      ),
+    )
+    return {
+      forecast: {
+        attacker: side(a, 'a', aoe),
+        defender: side(d, 'd', null),
+        sequence: this.sequence,
+        ignored: [...ignored, ...this.extraIgnored],
+      },
+      view: this.view,
+    }
+  }
+
+  // --- before the strikes ---
+
+  private computeTriangle() {
+    const { a, d } = this
+    const beats: Record<string, string> = {
+      Red: 'Green',
+      Green: 'Blue',
+      Blue: 'Red',
+    }
+    const wins = (f: Fighter, foe: Fighter) =>
+      beats[f.hero.color] === foe.hero.color ||
+      this.effects(f, 'triangle_advantage').some(
+        ({ effect }) => effect.color === foe.hero.color.toLowerCase(),
+      )
+    const result = Number(wins(a, d)) - Number(wins(d, a))
+    a.triangle = result as -1 | 0 | 1
+    d.triangle = (0 - result) as -1 | 0 | 1
+  }
+
+  private areaOfEffect(): number | null {
+    const { a, d } = this
+    if (a.special !== 'aoe' || a.cooldown !== 0) return null
+    if (this.suffers(a, 'prevent_special')) return null
+    const rule = a.rules.find((r) => r.effect.type === 'special_aoe')!
+    const { percent } = rule.effect as EffectOf<'special_aoe'>
+    const base = Math.max(0, a.visible.atk - this.mitigation(a, d, d.visible))
+    let fixed = 0
+    for (const { effect } of this.effects(a, 'damage')) {
+      if (effect.specialOnly) fixed += this.hundredths(effect.value, a)
+    }
+    const damage = reduceByPercents(
+      percentOf(base, percent) + Math.trunc(fixed / 100),
+      [
+        ...this.dodges(d),
+        ...this.effects(d, 'reduce')
+          .filter(({ effect }) => effect.aoe && effect.percent !== undefined)
+          .map(({ effect }) => effect.percent!),
+      ].map((p) => [p]),
+    )
+    d.hp = Math.max(1, d.hp - damage)
+    d.damageTaken += damage
+    a.triggered = true
+    a.cooldown = a.maxCooldown
+    if (this.world.foes(a.unit).length > 1) {
+      this.extraIgnored.push({
+        unit: a.unit.id,
+        skillId: rule.skillId,
+        skill: this.world.db.skill(rule.skillId).name,
+        text: 'damage to the other foes in the area of the Special',
+        kind: 'combat',
+      })
+    }
+    return damage
+  }
+
+  private computePhantoms() {
+    for (const f of [this.a, this.d]) {
+      for (const { effect } of this.effects(f, 'phantom_stat')) {
+        const target = this.side(f, effect.who).phantom
+        target[effect.stat] = Math.max(target[effect.stat], effect.value)
+      }
+    }
+  }
+
+  /**
+   * Neutralizations first: a neutralized bonus does not count for the skills reading bonuses. Then the
+   * in-combat changes, whose conditions and amounts read the stats from before the combat.
+   */
+  private computeStats() {
+    const { world, view } = this
+    const fighters = [this.a, this.d]
+    const neutralizations = fighters.flatMap((f) =>
+      this.effects(f, 'neutralize_stats').map(({ effect }) => ({
+        effect,
+        on: this.side(f, effect.who),
+      })),
+    )
+    for (const { effect, on } of neutralizations)
+      effect.stats.forEach((stat) => on.neutralized[effect.what].add(stat))
+
+    const changes = new Map(fighters.map((f) => [f, zero()]))
+    for (const owner of world.living) {
+      const own = fighters.find((f) => f.unit.id === owner.id)
+      const foe = own && this.foeOf(own).unit
+      for (const rule of own ? own.rules : world.rules(owner)) {
+        const { effect } = rule
+        if (rule.when !== 'combat' || effect.type !== 'combat_stats') continue
+        // the skills of the other units only count through their areas
+        const area =
+          effect.target.who === 'allies' || effect.target.who === 'foes'
+        if (!own && !area) continue
+        const targets = world.targets(effect.target, owner, foe)
+        const hit = fighters.filter((f) =>
+          targets.some((u) => u.id === f.unit.id),
+        )
+        if (hit.length === 0) continue
+        const applies = world.applies(rule, owner, foe, own && view)
+        if (applies === undefined && !own) {
+          this.extraIgnored.push({
+            unit: owner.id,
+            skillId: rule.skillId,
+            skill: world.db.skill(rule.skillId).name,
+            text: `condition for units in combat: ${JSON.stringify(rule.if)}`,
+            kind: 'combat',
+          })
+        }
+        if (!applies) continue
+        const value =
+          effect.sign * world.value(effect.value, owner, foe, own && view)
+        for (const f of hit) {
+          for (const stat of effect.stats) changes.get(f)![stat] += value
+        }
+      }
+    }
+
+    for (const f of fighters) {
+      const bonuses = view.counted(f.unit.id, 'bonuses')
+      const penalties = view.counted(f.unit.id, 'penalties')
+      const stats = zero()
+      for (const stat of COMBAT_STATS) {
+        stats[stat] = Math.max(
+          0,
+          f.unit.stats[stat] +
+            bonuses[stat] -
+            penalties[stat] +
+            changes.get(f)![stat],
+        )
+      }
+      f.stats = stats
+    }
+  }
+
+  private neutralizes(f: Fighter, ...what: string[]): boolean {
+    return this.effects(f, 'neutralize').some(({ effect }) =>
+      what.includes(effect.what),
+    )
+  }
+
+  private outspeeds(f: Fighter): boolean {
+    const foe = this.foeOf(f)
+    let guaranteed = 0
+    let prevented = 0
+    for (const giver of [f, foe]) {
+      for (const { effect } of this.effects(giver, 'follow_up')) {
+        if (this.side(giver, effect.who) !== f) continue
+        if (effect.value > 0) guaranteed++
+        else prevented++
+      }
+    }
+    if (this.neutralizes(foe, 'follow_up_blockers', 'foe_follow_up_guarantee'))
+      guaranteed = 0
+    if (this.neutralizes(f, 'follow_up_blockers', 'unit_follow_up_prevention'))
+      prevented = 0
+    if (guaranteed !== prevented) return guaranteed > prevented
+    let threshold = 5
+    for (const { effect } of this.effects(f, 'follow_up_threshold'))
+      threshold += effect.value
+    return f.stats!.spd - foe.stats!.spd >= threshold
+  }
+
+  private canCounter(): boolean {
+    const { a, d } = this
+    const range = this.world.range(d.unit)
+    if (range === 0) return false
+    if (
+      range !== distance(a.unit.position, d.unit.position) &&
+      !this.has(d, 'counter_any_range')
+    )
+      return false
+    return (
+      !this.suffers(d, 'prevent_counter') ||
+      this.neutralizes(d, 'unit_counter_prevention')
+    )
+  }
+
+  private strikesPerAttack(f: Fighter): number {
+    const foe = this.foeOf(f)
+    return this.effects(f, 'attacks_twice').some(
+      (e) => e.effect.who === 'unit',
+    ) || this.effects(foe, 'attacks_twice').some((e) => e.effect.who === 'foe')
+      ? 2
+      : 1
+  }
+
+  private order(canCounter: boolean): { by: Fighter; kind: StrikeKind }[] {
+    const { a, d } = this
+    const fixed =
+      this.has(a, 'disable_priority_change') ||
+      this.has(d, 'disable_priority_change')
+    const vantage = !fixed && canCounter && this.has(d, 'vantage')
+    const early = (f: Fighter) => !fixed && this.has(f, 'desperation')
+    const attack = [{ by: a, kind: 'first' as StrikeKind }]
+    const counter = canCounter ? [{ by: d, kind: 'first' as StrikeKind }] : []
+    const attackAgain = a.followUp
+      ? [{ by: a, kind: 'follow_up' as StrikeKind }]
+      : []
+    const counterAgain =
+      canCounter && d.followUp
+        ? [{ by: d, kind: 'follow_up' as StrikeKind }]
+        : []
+
+    const first = early(a) ? [...attack, ...attackAgain] : attack
+    const second = early(d) ? [...counter, ...counterAgain] : counter
+    return [
+      ...(vantage ? [...second, ...first] : [...first, ...second]),
+      ...(early(a) ? [] : attackAgain),
+      ...(early(d) ? [] : counterAgain),
+    ]
+  }
+
+  // --- strikes ---
+
+  private fight(order: { by: Fighter; kind: StrikeKind }[]) {
+    const started = new Set<string>()
+    for (const { by, kind } of order) {
+      for (let i = 0; i < this.strikesPerAttack(by); i++) {
+        if (this.a.hp === 0 || this.d.hp === 0) return
+        const key = `${by.unit.id} ${kind}`
+        if (!started.has(key)) {
+          started.add(key)
+          this.moveCooldowns(by, kind)
+        }
+        this.strike(by, this.foeOf(by), kind)
+      }
+    }
+  }
+
+  /** "Special cooldown count-1 to unit before unit's first attack". */
+  private moveCooldowns(by: Fighter, kind: StrikeKind) {
+    for (const giver of [this.a, this.d]) {
+      const foe = this.foeOf(giver)
+      for (const { effect } of this.effects(giver, 'cooldown')) {
+        if (!effect.before || effect.before.strike !== kind) continue
+        if (this.side(giver, effect.before.who) !== by) continue
+        const targets = this.world.targets(effect.target, giver.unit, foe.unit)
+        for (const f of [giver, foe]) {
+          if (f.cooldown === null || !targets.includes(f.unit)) continue
+          f.cooldown = clamp(f.cooldown + effect.value, 0, f.maxCooldown)
+        }
+      }
+    }
+  }
+
+  private strike(by: Fighter, to: Fighter, kind: StrikeKind) {
+    const special =
+      by.special === 'offensive' &&
+      by.cooldown === 0 &&
+      !this.suffers(by, 'prevent_special')
+    const shield =
+      to.special === 'defensive' &&
+      to.cooldown === 0 &&
+      !this.suffers(to, 'prevent_special') &&
+      this.shieldPercent(to) > 0
+    const damage = this.damage(by, to, kind, special, shield)
+
+    let left = to.hp - damage
+    if (left <= 0) left = this.survives(to) ? 1 : 0
+    to.hp = left
+    to.damageTaken += damage
+
+    let healed = 0
+    if (!this.suffers(by, 'prevent_heal')) {
+      let heal = 0
+      const sources: Rule['when'][] = special
+        ? ['on_hit', 'on_special']
+        : ['on_hit']
+      for (const when of sources) {
+        for (const { effect } of this.effects(by, 'heal', when)) {
+          const targets = this.world.targets(effect.target, by.unit, to.unit)
+          if (targets.includes(by.unit))
+            heal += Math.trunc(this.hundredths(effect.value, by) / 100)
+        }
+      }
+      if (special) {
+        for (const { effect } of this.effects(
+          by,
+          'special_drain',
+          'on_special',
+        ))
+          heal += percentOf(damage, effect.percent)
+      }
+      const hp = Math.min(by.unit.stats.hp, by.hp + heal)
+      healed = hp - by.hp
+      by.hp = hp
+    }
+
+    // Miracle resets its own cooldown in `survives`
+    const reset =
+      to.special === 'none' && to.survived && to.cooldown === to.maxCooldown
+    this.charge(by, special, true)
+    if (!reset) this.charge(to, shield, false)
+    by.triggered ||= special
+    to.triggered ||= shield
+    by.strikes++
+    this.sequence.push({
+      by: by.unit.id,
+      damage,
+      special,
+      shield,
+      hpLeft: to.hp,
+      healed,
+    })
+  }
+
+  private survives(f: Fighter): boolean {
+    if (f.hp <= 1 || f.survived) return false
+    // the Special is only used when no other skill saves the unit
+    const rules = this.effects(f, 'survive', 'would_die').sort(
+      (x, y) =>
+        Number(x.rule.skillId === f.unit.skills.special) -
+        Number(y.rule.skillId === f.unit.skills.special),
+    )
+    for (const { rule } of rules) {
+      if (rule.skillId === f.unit.skills.special) {
+        if (f.cooldown !== 0 || this.suffers(f, 'prevent_special')) continue
+        f.cooldown = f.maxCooldown
+        f.triggered = true
+      }
+      f.survived = true
+      return true
+    }
+    return false
+  }
+
+  private charge(f: Fighter, triggered: boolean, attacking: boolean) {
+    if (f.cooldown === null) return
+    if (triggered) {
+      f.cooldown = f.maxCooldown
+      return
+    }
+    const foe = this.foeOf(f)
+    let up = 0
+    let down = 0
+    for (const giver of [f, foe]) {
+      for (const { effect } of this.effects(giver, 'charge')) {
+        if (this.side(giver, effect.who) !== f) continue
+        if (effect.during === 'own_attack' && !attacking) continue
+        if (effect.during === 'foe_attack' && attacking) continue
+        // only the highest value applies
+        up = Math.max(up, effect.value)
+        down = Math.max(down, -effect.value)
+      }
+    }
+    if (
+      this.neutralizes(
+        f,
+        'special_charge_effects',
+        'unit_special_charge_penalty',
+      )
+    )
+      down = 0
+    if (
+      this.neutralizes(
+        foe,
+        'special_charge_effects',
+        'foe_special_charge_bonus',
+      )
+    )
+      up = 0
+    f.cooldown = Math.max(0, f.cooldown - Math.max(0, 1 + up - down))
+  }
+
+  // --- damage ---
+
+  private targetedStat(f: Fighter): 'def' | 'res' {
+    return ['Tome', 'Staff', 'Breath'].includes(f.hero.weapon) ? 'res' : 'def'
+  }
+
+  private isEffective(f: Fighter): boolean {
+    const foe = this.foeOf(f)
+    const shielded = new Set(
+      this.effects(foe, 'neutralize_effective').flatMap(
+        (e) => e.effect.against,
+      ),
+    )
+    return this.effects(f, 'effective').some(({ effect }) =>
+      effect.against.some((c) => !shielded.has(c) && isOfClass(foe.hero, c)),
+    )
+  }
+
+  private dodges(f: Fighter): number[] {
+    const foe = this.foeOf(f)
+    return this.effects(f, 'dodge').map(({ effect }) => {
+      const read = (x: Fighter) =>
+        (x.stats ?? x.visible)[effect.stat] + x.phantom[effect.stat]
+      return clamp(
+        (read(f) - read(foe)) * effect.multiplier,
+        0,
+        effect.multiplier * 10,
+      )
+    })
+  }
+
+  private shieldPercent(f: Fighter): number {
+    const gap = distance(this.a.unit.position, this.d.unit.position)
+    const rule = f.rules.find((r) => r.effect.type === 'special_shield')
+    if (!rule) return 0
+    const applies =
+      rule.if.length === 0
+        ? gap === 1
+        : this.world.applies(rule, f.unit, this.foeOf(f).unit, this.view)
+    return applies ? (rule.effect as EffectOf<'special_shield'>).percent : 0
+  }
+
+  /** Def or Res, whichever the attack is compared to. */
+  private mitigation(by: Fighter, to: Fighter, stats: CombatStats): number {
+    if (this.has(by, 'lower_def_res') && !this.has(to, 'disable_lower_def_res'))
+      return Math.min(stats.def, stats.res)
+    return this.has(by, 'target_res') ? stats.res : stats[this.targetedStat(by)]
+  }
+
+  /** Atk after effectiveness and weapon triangle, minus Def or Res. May be negative. */
+  private rawBase(by: Fighter, to: Fighter): number {
+    let atk = by.stats!.atk
+    if (this.isEffective(by)) atk += percentOf(atk, 50)
+    atk += percentOf(atk, 20) * by.triangle
+    return atk - this.mitigation(by, to, to.stats!)
+  }
+
+  private staff(by: Fighter, damage: number): number {
+    return by.hero.weapon === 'Staff' ? percentOf(damage, 50) : damage
+  }
+
+  /** The number the game shows: without Special, reductions and effects which change during the combat. */
+  private forecastDamage(by: Fighter, to: Fighter): number {
+    let fixed = 0
+    for (const { rule, effect } of this.effects(by, 'damage')) {
+      if (!effect.specialOnly && !isSituational(rule))
+        fixed += this.hundredths(effect.value, by)
+    }
+    const base = Math.max(0, this.rawBase(by, to))
+    return Math.max(0, this.staff(by, base + Math.trunc(fixed / 100)))
+  }
+
+  private damage(
+    by: Fighter,
+    to: Fighter,
+    kind: StrikeKind,
+    special: boolean,
+    shield: boolean,
+  ): number {
+    let damage = this.rawBase(by, to)
+    let fixed = 0
+    if (special) {
+      const base = Math.max(0, damage)
+      const mitigation = this.mitigation(by, to, to.stats!)
+      let boost = 0
+      for (const { effect } of this.effects(
+        by,
+        'special_defense_percent',
+        'on_special',
+      ))
+        boost += mitigation * effect.percent
+      for (const { effect } of this.effects(
+        by,
+        'special_damage_percent',
+        'on_special',
+      ))
+        boost += base * effect.percent
+      for (const { rule, effect } of this.effects(by, 'damage', 'on_special')) {
+        const value = this.hundredths(effect.value, by)
+        if (rule.skillId === by.unit.skills.special) boost += value
+        else fixed += value
+      }
+      damage += Math.trunc(boost / 100)
+    }
+    for (const { effect } of this.effects(by, 'damage')) {
+      if (special || !effect.specialOnly)
+        fixed += this.hundredths(effect.value, by)
+    }
+    damage = this.staff(by, Math.max(0, damage) + Math.trunc(fixed / 100))
+    return this.reduced(by, to, damage, kind, special, shield)
+  }
+
+  private reduced(
+    by: Fighter,
+    to: Fighter,
+    damage: number,
+    kind: StrikeKind,
+    special: boolean,
+    shield: boolean,
+  ): number {
+    let flat = 0
+    const percents: number[][] = []
+    const ignores =
+      this.has(by, 'ignore_reduction') ||
+      (special && this.has(by, 'ignore_reduction', 'on_special'))
+    const pierces = this.effects(by, 'pierce_reduction').map(
+      ({ effect }) => 100 - effect.percent,
+    )
+    // the reductions of a Special skill are not concerned by "non-Special" neutralizations
+    const add = (percent: number, fromSpecialSkill: boolean) => {
+      if (fromSpecialSkill) percents.push([percent])
+      else if (!ignores) percents.push([percent, ...pierces])
+    }
+    for (const { rule, effect } of this.effects(to, 'reduce')) {
+      if (effect.fromSpecial && !special) continue
+      if (effect.strikes === 'first' && kind !== 'first') continue
+      if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
+      if (effect.strikes === 'second_onward' && by.strikes === 0) continue
+      if (effect.uses !== undefined) {
+        const used = to.uses.get(rule) ?? 0
+        if (used >= effect.uses) continue
+        to.uses.set(rule, used + 1)
+      }
+      if (effect.percent !== undefined)
+        add(effect.percent, rule.skillId === to.unit.skills.special)
+      if (effect.flat) flat += this.hundredths(effect.flat, to)
+    }
+    for (const percent of this.dodges(to)) add(percent, false)
+    if (shield) percents.push([this.shieldPercent(to)])
+    return Math.max(
+      0,
+      reduceByPercents(damage, percents) - Math.trunc(flat / 100),
+    )
+  }
+}
+
+/**
+ * Multiply all reductions, then round up once. Each reduction is a product of percentages: 30% halved
+ * is [30, 50]. Exact, because 0.7 × 0.7 is not 0.49 in floating point.
+ */
+function reduceByPercents(damage: number, reductions: number[][]): number {
+  let numerator = BigInt(damage)
+  let denominator = 1n
+  for (const factors of reductions) {
+    const whole = 100n ** BigInt(factors.length)
+    const part = factors.reduce((product, p) => product * BigInt(p), 1n)
+    numerator *= whole - part
+    denominator *= whole
+  }
+  return Number((numerator + denominator - 1n) / denominator)
+}
+
+/** Whether a condition can change during the combat: the forecast number leaves these effects out. */
+function isSituational(rule: Rule): boolean {
+  const changes = (c: Rule['if'][number]): boolean =>
+    c.type === 'all' || c.type === 'any'
+      ? c.items.some(changes)
+      : c.type.startsWith('special_')
+  return rule.if.some(changes)
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}

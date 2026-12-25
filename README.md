@@ -1,0 +1,100 @@
+# feh-battle-simulator
+
+Battle engine for Fire Emblem Heroes. It takes two teams on a map, plays one action at a time and returns the new
+state, with everything that happened. Pure functions over plain JSON, no dependency: it runs in a browser, on a
+server or in a terminal.
+
+- Heroes, stats and kits come from [feh-data](https://github.com/matxx/feh-data).
+- Skill effects come from the `skill-effects.json` of feh-skill-effects.
+- The rules of the game are written down, with their sources, in [docs/rules.md](docs/rules.md).
+
+An effect the engine does not know is never guessed: it is listed in the `ignored` field of the forecast. When
+that list has an item of kind `combat`, the result may differ from the game.
+
+## Usage
+
+```ts
+import { createDatabase, createEngine } from 'feh-battle-simulator'
+
+const db = createDatabase({
+  units,
+  unitsStats,
+  skills,
+  skillsUnits,
+  skillEffects,
+})
+const engine = createEngine(db)
+
+let { state, events } = engine.createBattle({
+  map: { width: 6, height: 8, walls: [{ x: 1, y: 0 }] },
+  player: [
+    {
+      id: 'ike',
+      heroId: 'PID_アイク',
+      skills: db.kit('PID_アイク', 'base'),
+      position: { x: 0, y: 2 },
+    },
+  ],
+  enemy: [
+    {
+      id: 'camilla',
+      heroId: 'PID_カミラ',
+      skills: db.kit('PID_カミラ', 'base'),
+      position: { x: 0, y: 0 },
+    },
+  ],
+})
+
+const action = {
+  type: 'attack',
+  unit: 'ike',
+  to: { x: 0, y: 1 },
+  target: 'camilla',
+}
+const forecast = engine.preview(state, action) // the panel the game shows before a fight
+;({ state, events } = engine.apply(state, action))
+;({ state, events } = engine.apply(state, { type: 'end_phase' }))
+```
+
+- `db.kit(heroId, kit)`: `weapon` (the PRF weapon), `prfs` (every PRF skill) or `base` (the skills the hero comes
+  with). A PRF weapon has its effect refine in `weapon` and `prfs`, not in `base`. Slots without a skill are absent.
+- `apply` and `preview` never change the state they receive. A forbidden action throws `IllegalActionError`.
+- Units are neutral, 5★, level 40, without merges. `stats` in the setup overrides the final stats.
+- In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
+
+## Command line
+
+```sh
+npm install && npm run build
+node dist/cli.js units camilla
+node dist/cli.js kit "Ike Young Mercenary" --kit prfs
+node dist/cli.js preview "Ike Young Mercenary" "Camilla Bewitching" --cooldown 0
+node dist/cli.js apply request.json
+```
+
+`apply` reads `{ "setup" }` or `{ "state", "action" }` and prints the new state and its events.
+
+The data is read from `FEH_DATA` (the `data` folder of feh-data) and `FEH_SKILL_EFFECTS` (`skill-effects.json`) if
+set, else from `feh-data` and `feh-skill-effects` checked out next to this repo.
+
+## Development
+
+Node 22. `npm test`, `npm run typecheck`, `npm run prettier`. `test/wiki.test.ts` replays the worked examples of the
+wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is not there.
+
+| File                              | Content                           |
+| --------------------------------- | --------------------------------- |
+| `src/types.ts`                    | States, actions, events, forecast |
+| `src/data.ts`                     | Database, kits, search            |
+| `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules       |
+| `src/world.ts`                    | Areas, targets, conditions        |
+| `src/combat.ts`                   | One combat                        |
+| `src/engine.ts`                   | Turns and actions                 |
+
+## Not done yet
+
+- Movement range, terrain and movement skills: a unit can be sent to any free space.
+- Assists, Duo and Harmonized Skills, Canto, extra actions, Savior.
+- Effects of the named statuses (they are recorded, and conditions can read them).
+- Damage of area-of-effect Specials to the foes around the target.
+- Merges, Dragonflowers, traits, supports and blessings.

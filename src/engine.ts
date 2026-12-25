@@ -1,0 +1,400 @@
+/** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
+import { clamp, resolveCombat } from './combat.js'
+import type { When } from './compile.js'
+import type { Database } from './data.js'
+import {
+  SLOTS,
+  STATS,
+  type Action,
+  type ActionResult,
+  type BattleEvent,
+  type BattleSetup,
+  type BattleState,
+  type CombatForecast,
+  type CombatStats,
+  type Position,
+  type SkillSet,
+  type Stats,
+  type Team,
+  type UnitSetup,
+  type UnitState,
+} from './types.js'
+import { distance, World, type CombatView } from './world.js'
+
+export class IllegalActionError extends Error {}
+
+export interface Engine {
+  /** The state at the start of turn 1, after the start-of-turn effects. */
+  createBattle(setup: BattleSetup): ActionResult
+  /** The forecast of an attack; changes nothing. */
+  preview(
+    state: BattleState,
+    action: Extract<Action, { type: 'attack' }>,
+  ): CombatForecast
+  /** Never changes the given state. */
+  apply(state: BattleState, action: Action): ActionResult
+  /** The stats of a hero with these skills, as on its status page. */
+  stats(heroId: string, skills: SkillSet): Stats
+}
+
+export function createEngine(db: Database): Engine {
+  const other = (team: Team): Team => (team === 'player' ? 'enemy' : 'player')
+  const zero = (): CombatStats => ({ atk: 0, spd: 0, def: 0, res: 0 })
+  const world = (state: BattleState) => new World(db, state.units, state.turn)
+
+  function stats(heroId: string, skills: SkillSet): Stats {
+    const result = { ...db.hero(heroId).stats }
+    for (const id of Object.values(skills)) {
+      const skill = db.skill(id)
+      if (skill.slot === 'weapon') result.atk += skill.might
+      for (const { effect } of skill.rules) {
+        if (effect.type !== 'permanent_stats') continue
+        for (const stat of STATS) result[stat] += effect.stats[stat] ?? 0
+      }
+    }
+    return result
+  }
+
+  function createUnit(setup: UnitSetup, team: Team, index: number): UnitState {
+    const skills: SkillSet = {}
+    for (const slot of SLOTS) {
+      const id = setup.skills[slot]
+      if (!id) continue
+      const category = db.skill(id).slot
+      if (category !== slot)
+        throw new IllegalActionError(`${id} is a ${category}, not a ${slot}`)
+      skills[slot] = id
+    }
+    const unit: UnitState = {
+      id: setup.id ?? `${team}-${index + 1}`,
+      team,
+      heroId: setup.heroId,
+      name: db.hero(setup.heroId).name,
+      skills,
+      position: { ...setup.position },
+      stats: { ...stats(setup.heroId, skills), ...setup.stats },
+      hp: 0,
+      cooldown: null,
+      bonuses: zero(),
+      penalties: zero(),
+      positiveStatuses: [],
+      negativeStatuses: [],
+      transformed: false,
+      acted: false,
+    }
+    unit.hp = clamp(setup.hp ?? unit.stats.hp, 1, unit.stats.hp)
+    if (skills.special) {
+      const max = new World(db, [unit], 1).maxCooldown(unit)
+      unit.cooldown = clamp(setup.cooldown ?? max, 0, max)
+    }
+    return unit
+  }
+
+  function createBattle(setup: BattleSetup): ActionResult {
+    const state: BattleState = {
+      schema: 1,
+      map: {
+        width: setup.map?.width ?? 6,
+        height: setup.map?.height ?? 8,
+        walls: setup.map?.walls ?? [],
+      },
+      turn: 1,
+      phase: 'player',
+      units: [
+        ...setup.player.map((u, i) => createUnit(u, 'player', i)),
+        ...setup.enemy.map((u, i) => createUnit(u, 'enemy', i)),
+      ],
+    }
+    if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
+      throw new IllegalActionError('two units have the same id')
+    for (const unit of state.units) checkSpace(state, unit, unit.position)
+    const events: BattleEvent[] = []
+    startPhase(state, events)
+    return { state, events }
+  }
+
+  function startPhase(state: BattleState, events: BattleEvent[]) {
+    events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
+    for (const unit of state.units) {
+      if (unit.team !== state.phase) continue
+      unit.acted = false
+      unit.bonuses = zero()
+      unit.positiveStatuses = []
+    }
+    runMoment(
+      state,
+      events,
+      state.units.flatMap((unit) => {
+        const own = unit.team === state.phase
+        const moments: When[] = own
+          ? ['turn_start', 'phase_start']
+          : ['phase_start', 'foe_phase_start']
+        return moments.map((when) => ({ unit, when }))
+      }),
+    )
+  }
+
+  /** Run the effects of a moment outside combat. All are decided on the state before any of them applies. */
+  function runMoment(
+    state: BattleState,
+    events: BattleEvent[],
+    moments: { unit: UnitState; when: When; foe?: UnitState }[],
+    combat?: CombatView,
+  ) {
+    const w = world(state)
+    const apply: (() => void)[] = []
+    /** Healing and damage of the moment are added up; damage alone never defeats a unit. */
+    const hp = new Map<
+      UnitState,
+      { delta: number; by: string; skillId: string }
+    >()
+
+    for (const { unit, when, foe } of moments) {
+      if (unit.hp <= 0) continue
+      let transforms: boolean | undefined
+      for (const rule of w.rules(unit)) {
+        if (rule.when !== when) continue
+        const { effect, skillId } = rule
+        const applies = w.applies(rule, unit, foe, combat) === true
+        if (effect.type === 'transform') transforms ||= applies
+        if (!applies || !('target' in effect)) continue
+        const targets = w
+          .targets(effect.target, unit, foe)
+          .filter((u) => u.hp > 0)
+        const source = { by: unit.id, skillId }
+        for (const target of targets) {
+          switch (effect.type) {
+            case 'visible_stats': {
+              const value = Math.abs(w.value(effect.value, unit, foe, combat))
+              const { kind } = effect
+              apply.push(() => {
+                const current =
+                  target[kind === 'bonus' ? 'bonuses' : 'penalties']
+                const changed: Partial<CombatStats> = {}
+                for (const stat of effect.stats) {
+                  // only the highest value counts
+                  if (value <= current[stat]) continue
+                  current[stat] = value
+                  changed[stat] = value
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind,
+                    stats: changed,
+                  })
+              })
+              break
+            }
+            case 'status':
+              apply.push(() => {
+                const list = effect.positive
+                  ? target.positiveStatuses
+                  : target.negativeStatuses
+                if (list.includes(effect.status)) return
+                list.push(effect.status)
+                events.push({
+                  type: 'status',
+                  unit: target.id,
+                  ...source,
+                  status: effect.status,
+                  positive: effect.positive,
+                })
+              })
+              break
+            case 'cooldown':
+              apply.push(() => {
+                if (target.cooldown === null) return
+                const from = target.cooldown
+                target.cooldown = clamp(
+                  from + effect.value,
+                  0,
+                  w.maxCooldown(target),
+                )
+                if (target.cooldown !== from)
+                  events.push({
+                    type: 'cooldown_changed',
+                    unit: target.id,
+                    ...source,
+                    from,
+                    to: target.cooldown,
+                  })
+              })
+              break
+            case 'heal':
+            case 'hurt': {
+              const value = w.value(effect.value, unit, foe, combat)
+              const entry = hp.get(target) ?? { delta: 0, ...source }
+              entry.delta += effect.type === 'heal' ? value : -value
+              hp.set(target, entry)
+            }
+          }
+        }
+      }
+      if (transforms !== undefined && transforms !== unit.transformed) {
+        const transformed = transforms
+        apply.push(() => {
+          unit.transformed = transformed
+          events.push({ type: 'transformed', unit: unit.id, transformed })
+        })
+      }
+    }
+    apply.forEach((run) => run())
+    for (const [unit, { delta, by, skillId }] of hp) {
+      const from = unit.hp
+      unit.hp = clamp(from + delta, 1, unit.stats.hp)
+      if (unit.hp !== from)
+        events.push({
+          type: 'hp_changed',
+          unit: unit.id,
+          by,
+          skillId,
+          from,
+          to: unit.hp,
+        })
+    }
+  }
+
+  function checkSpace(state: BattleState, unit: UnitState, to: Position) {
+    const { width, height, walls } = state.map
+    const inside =
+      Number.isInteger(to.x) &&
+      Number.isInteger(to.y) &&
+      to.x >= 0 &&
+      to.y >= 0 &&
+      to.x < width &&
+      to.y < height
+    if (!inside)
+      throw new IllegalActionError(`(${to.x}, ${to.y}) is not on the map`)
+    const taken =
+      walls.some((p) => distance(p, to) === 0) ||
+      state.units.some(
+        (u) => u.hp > 0 && u.id !== unit.id && distance(u.position, to) === 0,
+      )
+    if (taken) throw new IllegalActionError(`(${to.x}, ${to.y}) is not free`)
+  }
+
+  function find(state: BattleState, id: string): UnitState {
+    const unit = state.units.find((u) => u.id === id)
+    if (!unit) throw new IllegalActionError(`unknown unit: ${id}`)
+    if (unit.hp <= 0) throw new IllegalActionError(`${id} is defeated`)
+    return unit
+  }
+
+  /** Move the unit in `state`, after checking it may act. */
+  function moveUnit(
+    state: BattleState,
+    id: string,
+    to: Position | undefined,
+    events: BattleEvent[],
+  ): { unit: UnitState; moved: boolean } {
+    const unit = find(state, id)
+    if (unit.team !== state.phase)
+      throw new IllegalActionError(`it is not the phase of ${id}`)
+    if (unit.acted) throw new IllegalActionError(`${id} has already acted`)
+    const moved = !!to && distance(unit.position, to) > 0
+    if (to && moved) {
+      checkSpace(state, unit, to)
+      events.push({
+        type: 'moved',
+        unit: id,
+        from: unit.position,
+        to: { ...to },
+      })
+      unit.position = { ...to }
+    }
+    return { unit, moved }
+  }
+
+  function startAttack(
+    state: BattleState,
+    action: Extract<Action, { type: 'attack' }>,
+    events: BattleEvent[],
+  ) {
+    const { unit, moved } = moveUnit(state, action.unit, action.to, events)
+    const target = find(state, action.target)
+    if (target.team === unit.team)
+      throw new IllegalActionError(`${target.id} is not a foe of ${unit.id}`)
+    const w = world(state)
+    const range = w.range(unit)
+    if (range === 0) throw new IllegalActionError(`${unit.id} has no weapon`)
+    if (distance(unit.position, target.position) !== range)
+      throw new IllegalActionError(
+        `${target.id} is not ${range} space(s) away from ${unit.id}`,
+      )
+    return { unit, target, ...resolveCombat(w, unit, target, moved) }
+  }
+
+  function finishAction(unit: UnitState) {
+    unit.acted = true
+    unit.penalties = zero()
+    unit.negativeStatuses = []
+  }
+
+  function preview(
+    state: BattleState,
+    action: Extract<Action, { type: 'attack' }>,
+  ): CombatForecast {
+    return startAttack(structuredClone(state), action, []).forecast
+  }
+
+  function apply(previous: BattleState, action: Action): ActionResult {
+    const state = structuredClone(previous)
+    const events: BattleEvent[] = []
+
+    switch (action.type) {
+      case 'move': {
+        const { unit } = moveUnit(state, action.unit, action.to, events)
+        finishAction(unit)
+        runMoment(state, events, [{ unit, when: 'after_action' }])
+        break
+      }
+      case 'attack': {
+        const { unit, target, forecast, view } = startAttack(
+          state,
+          action,
+          events,
+        )
+        events.push({ type: 'combat', forecast })
+        for (const [u, side] of [
+          [unit, forecast.attacker],
+          [target, forecast.defender],
+        ] as const) {
+          u.hp = side.hpAfter
+          u.cooldown = side.cooldownAfter
+          if (u.hp === 0) events.push({ type: 'defeated', unit: u.id })
+        }
+        // before the effects of this combat, which last through the next action
+        finishAction(unit)
+        runMoment(
+          state,
+          events,
+          [
+            { unit, when: 'after_combat', foe: target },
+            { unit: target, when: 'after_combat', foe: unit },
+          ],
+          view,
+        )
+        runMoment(state, events, [{ unit, when: 'after_action' }])
+        break
+      }
+      case 'end_phase':
+        for (const unit of state.units) {
+          if (unit.team === state.phase && !unit.acted) finishAction(unit)
+        }
+        if (state.phase === 'enemy') state.turn++
+        state.phase = other(state.phase)
+        startPhase(state, events)
+        break
+      default:
+        throw new IllegalActionError(
+          `unknown action: ${JSON.stringify(action satisfies never)}`,
+        )
+    }
+    return { state, events }
+  }
+
+  return { createBattle, preview, apply, stats }
+}
