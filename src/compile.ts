@@ -31,7 +31,7 @@ export interface Target {
   of?: Side | 'another_foe'
   /** Only the units with this status, or of this movement type. */
   status?: string
-  move?: string
+  move?: string | string[]
   /** Only the units with, for example, Res < unit's Res. */
   filter?: { stat: CombatStat; op: Op }
 }
@@ -64,6 +64,7 @@ export type Condition =
       rows?: number
       negated: boolean
       hp?: { op: Op; value: number }
+      move?: string
     }
   | { type: 'adjacent_allies'; op: Op; value: number }
   | { type: 'only_beast_dragon_adjacent' }
@@ -113,6 +114,53 @@ export type Condition =
 export type Strikes =
   'all' | 'first' | 'follow_up' | 'second_onward' | 'next' | 'none'
 
+/** `Canto (2)`, `Canto (Rem. +1; Min 2)`, `Canto (Ally 2)`... */
+export interface CantoEffect {
+  type: 'canto'
+  kind:
+    | { type: 'fixed'; spaces: number }
+    | { type: 'remaining' | 'distance' | 'recall' }
+    | { type: 'ally'; allyWithin: number; within: number }
+    | { type: 'square'; radius: number }
+  plus: number
+  min?: number
+  max?: number
+  /** From this turn to that one. */
+  turns?: [number, number]
+}
+
+/** What changes where units can go. */
+export type MapEffect =
+  | CantoEffect
+  | { type: 'canto_control' }
+  | { type: 'extra_movement'; value: number }
+  | { type: 'gravity' | 'stall' | 'pass' | 'leap' | 'pathfinder' }
+  | { type: 'ignore_terrain' }
+  /** For foes with this Range, or all of them. */
+  | { type: 'obstruct' | 'prevent_warp'; within: number; range?: number }
+  | { type: 'difficult_terrain'; within?: number; diagonal?: boolean }
+  | {
+      type: 'warp'
+      within: number
+      allyWithin?: number
+      /** Around the unit itself, instead of an ally. */
+      ofUnit?: boolean
+      hp?: { op: Op; value: number }
+      enteredCombat?: boolean
+      /** The move types of the ally. */
+      move?: string | string[]
+    }
+  | {
+      type: 'guidance'
+      within: number
+      allyWithin: number
+      unobstructed: boolean
+      /** The move types which can use it. */
+      move?: string | string[]
+    }
+  /** Charge: in a line. */
+  | { type: 'dash'; spaces: number; unobstructed: boolean }
+
 export type Effect =
   | { type: 'permanent_stats'; stats: Partial<Stats> }
   | {
@@ -131,6 +179,7 @@ export type Effect =
     }
   | { type: 'status'; target: Target; status: string; positive: boolean }
   | { type: 'max_cooldown'; value: number }
+  | MapEffect
   | {
       type: 'cooldown'
       target: Target
@@ -248,6 +297,8 @@ export type When =
   | 'phase_start_late'
   | 'foe_phase_start_late'
   | 'after_action'
+  /** At any moment outside combat: movement. */
+  | 'map'
   | 'combat'
   | 'on_special'
   | 'on_hit'
@@ -311,13 +362,7 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 /** Effects on the map: no direct part in a combat. */
 const MAP_EFFECTS = new Set([
   'another_action',
-  'extra_movement',
-  'obstruct',
-  'warp',
-  'pass',
   're_enable_canto',
-  'guidance',
-  'gravity',
   'swap',
   'move_away',
   'duo_reset',
@@ -329,9 +374,6 @@ const MAP_EFFECTS = new Set([
   // Savior is not simulated: who fights is chosen by the caller
   'disable_foe_savior',
   'neutralize_extra_movement',
-  'ignore_terrain',
-  'prevent_warp',
-  'difficult_terrain',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -348,6 +390,14 @@ const MAP_CONDITIONS = new Set([
 ])
 
 const HARMLESS_NOTES = [
+  // movement: see movement.ts
+  /^(in either case, )?[dD]oes not affect foes with Pass skills( or warp effects from structures, like camps and fortresses in Rival Domains)?$/,
+  /^that turn only$/i,
+  /^only highest value applied$/,
+  /^does not stack$/i,
+  /^moving over (this|these) spaces? costs \+1 movement$/,
+  /^does not apply to "cannot be slowed by terrain" effects$/,
+  /^movement cost cannot exceed unit's allowed movement$/,
   /^excluding area-of-effect Specials$/,
   /^"?first attack"? normally means/,
   /^from skills like Fortify, Rally, etc\.?$/,
@@ -420,7 +470,11 @@ export function compileStatus(name: string, body: unknown[]): CompiledSkill {
     rules: [],
     ignored: [],
   }
-  if (name !== 'Panic') new Compiler(status, { body: [body as Node[]] }).run()
+  const movement = movementKeyword(name)
+  if (movement)
+    status.rules.push({ skillId: name, when: 'map', if: [], effect: movement })
+  else if (name !== 'Panic')
+    new Compiler(status, { body: [body as Node[]] }).run()
   return status
 }
 
@@ -629,6 +683,43 @@ class Compiler {
         ctx.conditions.length > 0 ? { if: ctx.conditions, effect: node } : node,
         kind,
       )
+    if (MOBILITY.has(node.type) && (ctx.timing || scope === 'next_action')) {
+      // "at start of turn, unit can move 1 extra space": a status
+      const kind = node.type === 'gravity' ? 'inflict' : 'grant'
+      this.effect(asStatus(node, kind), parent)
+      return
+    }
+    if (
+      node.type === 'extra_movement' &&
+      ctx.conditions.some((c) => c.type === 'transforms')
+    ) {
+      this.effect(
+        { ...asStatus(node, 'grant'), timing: 'after_start_of_turn' },
+        parent,
+      )
+      return
+    }
+    const movement = mapEffect(node, ctx.conditions)
+    if (movement) {
+      const reader: ValueReader = {
+        variables: ctx.variables,
+        target,
+        condition: (c) => condition(c, true, reader),
+      }
+      const conditions = ctx.conditions
+        .flatMap(flattenAll)
+        .filter((c) => c.type !== 'any_ally_hp')
+        .map((c) => condition(c, true, reader))
+      if (ctx.timing || ctx.group || conditions.some(hasUnknown))
+        return ignore('map')
+      this.skill.rules.push({
+        skillId: this.skill.id,
+        when: 'map',
+        if: conditions,
+        effect: movement,
+      })
+      return
+    }
     if (MAP_EFFECTS.has(node.type) || isMapKeyword(node)) return ignore('map')
     // what an Assist does when it is used; its passive effects have a moment
     if (this.skill.slot === 'assist' && !ctx.timing && scope !== 'combat') {
@@ -701,7 +792,7 @@ class Compiler {
       read: (value, changed) => parseValue(value, reader(changed)),
       uses: ctx.uses?.count,
     })
-    if (!effects) return ignore()
+    if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
     const limited = hasLimit(node)
     const changes = (n: Node) =>
@@ -999,8 +1090,11 @@ class Compiler {
       const to = target(node.target)
       if (!to) return null
       if (item.type === 'status' || item.type === 'effect') {
+        const status = isExtraMovement(item)
+          ? 'Mobility increased'
+          : (item.status ?? item.effect)
         if (permanents.length > 0) {
-          this.ignore({ text: item.status ?? item.effect }, 'map')
+          this.ignore({ text: status }, 'map')
           continue
         }
         if (when === 'combat') return null
@@ -1008,7 +1102,7 @@ class Compiler {
           effect: {
             type: 'status',
             target: to,
-            status: item.status ?? item.effect,
+            status,
             positive: node.type === 'grant',
           },
         })
@@ -1618,6 +1712,7 @@ function condition(
         rows: node.rows,
         negated: node.negated ?? false,
         hp: node.ally_hp,
+        ...(node.move && { move: node.move }),
       }
     case 'adjacent_allies':
       return { type: 'adjacent_allies', op: node.op, value: node.value }
@@ -1739,6 +1834,161 @@ function mentions(node: Node, types: Set<string>): boolean {
   return [...(node.any ?? []), ...(node.all ?? [])].some((n: Node) =>
     mentions(n, types),
   )
+}
+
+/** Effects written as such in some skills, and as a status in others. */
+const MOBILITY = new Set(['extra_movement', 'gravity'])
+
+function asStatus(node: Node, type: 'grant' | 'inflict'): Node {
+  const { value: _value, ...rest } = node
+  let status = 'Gravity'
+  if (type === 'grant')
+    status = node.value === 2 ? 'Gallop' : 'Mobility increased'
+  return { ...rest, type, items: [{ type: 'status', status }] }
+}
+
+/** Statuses which only change where units go: nothing for this combat. */
+function isMovementOnly(node: Node): boolean {
+  const movement = (item: Node) =>
+    item.type === 'status'
+      ? movementKeyword(item.status) !== null
+      : item.type === 'effect' &&
+        (item.body as Node[]).every((clause) =>
+          (clause.effects ?? [{}]).every((e: Node) => mapEffect(e, [])),
+        )
+  return node.items?.length > 0 && (node.items as Node[]).every(movement)
+}
+
+/** `"unit can move 1 extra space"`, granted in quotes. */
+function isExtraMovement(item: Node): boolean {
+  const effects = item.body?.length === 1 ? item.body[0].effects : null
+  return (
+    effects?.length === 1 &&
+    effects[0].type === 'extra_movement' &&
+    effects[0].value === 1
+  )
+}
+
+/** The keywords and statuses about movement: `Pathfinder`, `Gravity`, `Canto (Rem. +1; Min 2)`... */
+export function movementKeyword(name: string): MapEffect | null {
+  switch (name) {
+    case 'Mobility increased':
+      return { type: 'extra_movement', value: 1 }
+    case 'Gallop':
+      return { type: 'extra_movement', value: 2 }
+    case 'Gravity':
+      return { type: 'gravity' }
+    case 'Stall':
+      return { type: 'stall' }
+    case 'Pathfinder':
+      return { type: 'pathfinder' }
+    case 'Leap':
+      return { type: 'leap' }
+    case 'Charge':
+      return { type: 'dash', spaces: 3, unobstructed: false }
+    case 'True Charge':
+      return { type: 'dash', spaces: 3, unobstructed: true }
+    case 'Canto Control':
+      return { type: 'canto_control' }
+    default:
+      return cantoKeyword(name)
+  }
+}
+
+function cantoKeyword(name: string): CantoEffect | null {
+  const text = /^Canto \((.+)\)$/.exec(name)?.[1]
+  if (!text) return null
+  const canto = (kind: CantoEffect['kind'], more = {}): CantoEffect => ({
+    type: 'canto',
+    kind,
+    plus: 0,
+    ...more,
+  })
+  if (/^\d$/.test(text)) return canto({ type: 'fixed', spaces: Number(text) })
+  if (text === 'Recall') return canto({ type: 'recall' })
+  const ally = /^Ally (\d)(?:, (\d))?$/.exec(text)
+  if (ally)
+    return canto({
+      type: 'ally',
+      allyWithin: Number(ally[1]),
+      within: Number(ally[2] ?? 1),
+    })
+  const square = /^Unit (\d)[x×]\1$/.exec(text)
+  if (square)
+    return canto({ type: 'square', radius: (Number(square[1]) - 1) / 2 })
+  const moved =
+    /^(Rem|Dist)\.(?: \+(\d))?(?:; ((?:(?:Max|Min) \d(?:, )?)+))?$/.exec(text)
+  if (!moved) return null
+  const limit = (word: string) => {
+    const found = new RegExp(`${word} (\\d)`).exec(moved[3] ?? '')?.[1]
+    return found ? Number(found) : undefined
+  }
+  const [min, max] = [limit('Min'), limit('Max')]
+  return canto(
+    { type: moved[1] === 'Rem' ? 'remaining' : 'distance' },
+    {
+      plus: Number(moved[2] ?? 0),
+      ...(min !== undefined && { min }),
+      ...(max !== undefined && { max }),
+    },
+  )
+}
+
+/** A movement effect which is always on. */
+function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
+  const hurt = conditions.find((c) => c.type === 'any_ally_hp')
+  const spaces = (n: unknown): n is number => typeof n === 'number'
+  if (hurt && node.type !== 'warp') return null
+  switch (node.type) {
+    case 'keyword': {
+      const effect = movementKeyword(node.keyword)
+      return effect?.type === 'canto' && node.turns
+        ? { ...effect, turns: node.turns }
+        : effect
+    }
+    case 'extra_movement':
+      return node.target?.who === 'unit' && spaces(node.value)
+        ? { type: 'extra_movement', value: node.value }
+        : null
+    case 'pass':
+      return { type: 'pass' }
+    case 'ignore_terrain':
+      return { type: 'ignore_terrain' }
+    case 'obstruct':
+    case 'prevent_warp':
+      if (!spaces(node.within) || (node.who && node.who !== 'foes')) return null
+      return { type: node.type, within: node.within, range: node.range }
+    case 'difficult_terrain':
+      if (!node.diagonal && !spaces(node.within)) return null
+      return {
+        type: 'difficult_terrain',
+        within: node.within,
+        diagonal: node.diagonal,
+      }
+    case 'guidance':
+      if (!spaces(node.within) || !spaces(node.ally_within)) return null
+      return {
+        type: 'guidance',
+        within: node.within,
+        allyWithin: node.ally_within,
+        unobstructed: node.unobstructed ?? false,
+        ...(node.move && { move: node.move }),
+      }
+    case 'warp':
+      if (!spaces(node.within)) return null
+      if (node.of !== undefined && node.of !== 'unit' && !hurt) return null
+      return {
+        type: 'warp',
+        within: node.within,
+        allyWithin: node.ally_within,
+        ...(node.of === 'unit' && { ofUnit: true }),
+        ...(hurt && { hp: { op: hurt.op, value: hurt.value } }),
+        ...(node.entered_combat && { enteredCombat: true }),
+        ...(node.move && { move: node.move }),
+      }
+    default:
+      return null
+  }
 }
 
 function isMapKeyword(node: Node): boolean {

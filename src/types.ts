@@ -40,8 +40,30 @@ export interface UnitSetup {
   cooldown?: number
 }
 
+export type Terrain =
+  | 'plain'
+  | 'forest'
+  | 'trench'
+  | 'mountain'
+  | 'water'
+  | 'wall'
+  /** Walls and structures which one hit, or two, destroy. */
+  | 'breakable'
+  | 'breakable_2'
+  | 'defensive'
+  | 'defensive_forest'
+  | 'defensive_trench'
+
+export interface BattleMap {
+  width: number
+  height: number
+  /** `terrain[y][x]`; the row 0 is where player units start in the game, at the bottom. */
+  terrain: Terrain[][]
+}
+
 export interface BattleSetup {
-  map?: { width: number; height: number; walls?: Position[] }
+  /** Default: 6×8, only plains. */
+  map?: BattleMap
   player: UnitSetup[]
   enemy: UnitSetup[]
 }
@@ -69,21 +91,39 @@ export interface UnitState {
   acted: boolean
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
+  /** Canto triggers once per phase. */
+  cantoUsed: boolean
 }
 
 export interface BattleState {
   schema: 1
-  map: { width: number; height: number; walls: Position[] }
+  map: BattleMap
   turn: number
   phase: Team
   /** Defeated units stay in the list with 0 HP. */
   units: UnitState[]
+  /** A unit has acted and may move again: only this move, or the end of the phase, comes next. */
+  canto: { unit: string; to: Position[] } | null
 }
 
 export type Action =
+  /** Also the move of Canto; the unit stays there with its own position. */
   | { type: 'move'; unit: string; to: Position }
   | { type: 'attack'; unit: string; target: string; to?: Position }
+  /** Hit a breakable space. */
+  | { type: 'break'; unit: string; at: Position; to?: Position }
   | { type: 'end_phase' }
+
+/** What a unit can do from where it is. */
+export interface Reach {
+  /** Spaces of normal movement. */
+  movement: number
+  moves: { to: Position; cost: number; warp: boolean }[]
+  /** The foes it can attack, and where from. */
+  attacks: { target: string; from: Position[] }[]
+  /** The breakable spaces it can hit, and where from. */
+  breaks: { at: Position; from: Position[] }[]
+}
 
 export interface Strike {
   by: string
@@ -183,6 +223,8 @@ export type BattleEvent =
       stats: boolean
     }
   | { type: 'transformed'; unit: string; transformed: boolean }
+  | { type: 'canto'; unit: string; to: Position[] }
+  | { type: 'broken'; by: string; at: Position; terrain: Terrain }
   | { type: 'defeated'; unit: string }
 
 export interface ActionResult {

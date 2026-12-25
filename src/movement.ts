@@ -1,0 +1,346 @@
+/** Where a unit can go: its movement, the skills which change it, warps and Canto. */
+import type { Effect } from './compile.js'
+import { isOnMap, terrainAt } from './terrain.js'
+import type { BattleMap, MoveType, Position, UnitState } from './types.js'
+import { distance, type World } from './world.js'
+
+const MOVEMENT: Record<MoveType, number> = {
+  Infantry: 2,
+  Armored: 1,
+  Cavalry: 3,
+  Flying: 2,
+}
+const DIRECTIONS = [
+  [0, 1],
+  [0, -1],
+  [1, 0],
+  [-1, 0],
+] as const
+
+export interface Destination {
+  to: Position
+  /** Movement spent; 0 for a warp. */
+  cost: number
+  warp: boolean
+}
+
+/** What a unit did before Canto. */
+export interface MoveMade {
+  from: Position
+  cost: number
+  warp: boolean
+  /** The movement it had. */
+  movement: number
+  /** Canto Control was active. */
+  controlled: boolean
+}
+
+type Of<T extends Effect['type']> = Extract<Effect, { type: T }>
+
+const key = ({ x, y }: Position) => `${x},${y}`
+
+export class Movement {
+  constructor(
+    private world: World,
+    private map: BattleMap,
+  ) {}
+
+  /** The effects of a type which act on the map now. */
+  private effects<T extends Effect['type']>(unit: UnitState, type: T): Of<T>[] {
+    return this.world
+      .rules(unit)
+      .filter(
+        (rule) =>
+          rule.when === 'map' &&
+          rule.effect.type === type &&
+          this.world.applies(rule, unit) === true,
+      )
+      .map((rule) => rule.effect as Of<T>)
+  }
+
+  private has(unit: UnitState, type: Effect['type']): boolean {
+    return this.effects(unit, type).length > 0
+  }
+
+  isControlled(unit: UnitState): boolean {
+    return this.has(unit, 'canto_control')
+  }
+
+  /** Spaces of normal movement. */
+  movement(unit: UnitState): number {
+    const boosted = this.effects(unit, 'extra_movement')
+    if (this.has(unit, 'gravity')) return 1
+    if (
+      this.has(unit, 'stall') &&
+      this.world.hasStatus(unit, 'Mobility increased')
+    )
+      return 1
+    return (
+      MOVEMENT[this.world.hero(unit).moveType] +
+      Math.max(0, ...boosted.map((e) => e.value))
+    )
+  }
+
+  /** Every space the unit can go to, its own included. */
+  destinations(unit: UnitState): Destination[] {
+    return merge([
+      ...this.walk(unit, this.movement(unit)),
+      ...this.warps(unit).map((to) => ({ to, cost: 0, warp: true })),
+    ])
+  }
+
+  /** The spaces of Canto, or null when the unit does not have it. */
+  canto(unit: UnitState, made: MoveMade): Destination[] | null {
+    const cantos = this.effects(unit, 'canto').filter(
+      ({ turns }) =>
+        !turns || (this.world.turn >= turns[0] && this.world.turn <= turns[1]),
+    )
+    if (cantos.length === 0) return null
+    let spaces = -1
+    let warps: Position[] = []
+    for (const { kind, plus, min, max } of cantos) {
+      switch (kind.type) {
+        case 'fixed':
+          spaces = Math.max(spaces, kind.spaces)
+          break
+        case 'remaining':
+        case 'distance': {
+          let value = distance(made.from, unit.position)
+          if (kind.type === 'remaining')
+            value = made.warp ? 0 : Math.max(0, made.movement - made.cost)
+          // "if unit used a movement skill that warped them, unit can move 1 space"
+          else if (made.warp && min !== undefined) value = -plus
+          value = Math.max(min ?? 0, value + plus)
+          spaces = Math.max(spaces, Math.min(max ?? value, value))
+          break
+        }
+        case 'ally':
+          warps = warps.concat(
+            this.nearAllies(unit, kind.allyWithin, kind.within),
+          )
+          break
+        case 'square':
+          warps = warps.concat(
+            this.spaces(
+              (p) =>
+                Math.max(
+                  Math.abs(p.x - unit.position.x),
+                  Math.abs(p.y - unit.position.y),
+                ) <= kind.radius,
+            ),
+          )
+          break
+        case 'recall':
+          warps.push(made.from)
+      }
+    }
+    if (made.controlled || this.isControlled(unit)) {
+      if (this.world.range(unit) !== 1) return null
+      spaces = 1
+      warps = []
+    }
+    const limit = Math.max(0, spaces)
+    return merge([
+      ...this.walk(unit, limit),
+      // "cannot warp a distance greater than unit would be able to move with normal Canto movement"
+      ...this.warps(unit)
+        .filter((to) => distance(unit.position, to) <= limit)
+        .concat(warps.filter((to) => this.canWarpTo(unit, to, false)))
+        .map((to) => ({ to, cost: 0, warp: true })),
+    ])
+  }
+
+  private spaces(test: (p: Position) => boolean): Position[] {
+    const found: Position[] = []
+    for (let y = 0; y < this.map.height; y++)
+      for (let x = 0; x < this.map.width; x++)
+        if (test({ x, y })) found.push({ x, y })
+    return found
+  }
+
+  private unitAt(p: Position): UnitState | undefined {
+    return this.world.living.find((u) => distance(u.position, p) === 0)
+  }
+
+  private isFree(unit: UnitState, p: Position): boolean {
+    const there = this.unitAt(p)
+    return !there || there.id === unit.id
+  }
+
+  private terrainCost(unit: UnitState, p: Position): number | null {
+    return terrainAt(this.map, p).cost[this.world.hero(unit).moveType]
+  }
+
+  /** The spaces foes keep the unit from moving through, or from warping into. */
+  private blocked(
+    unit: UnitState,
+    type: 'obstruct' | 'prevent_warp',
+  ): (p: Position) => boolean {
+    if (this.has(unit, 'pass')) return () => false
+    const range = this.world.range(unit)
+    const areas = this.world.foes(unit).flatMap((foe) =>
+      this.effects(foe, type)
+        .filter((e) => e.range === undefined || e.range === range)
+        .map((e) => ({ center: foe.position, within: e.within })),
+    )
+    return (p) => areas.some((a) => distance(a.center, p) <= a.within)
+  }
+
+  private walk(unit: UnitState, movement: number): Destination[] {
+    const steady = this.has(unit, 'ignore_terrain')
+    const pass = this.has(unit, 'pass')
+    const leap = this.has(unit, 'leap')
+    const obstructed = this.blocked(unit, 'obstruct')
+    const foes = this.world.foes(unit)
+    const hindered = foes.flatMap((foe) =>
+      this.effects(foe, 'difficult_terrain').map((e) => ({ foe, ...e })),
+    )
+    const difficult = (p: Position) =>
+      hindered.some(({ foe, within, diagonal }) => {
+        const dx = Math.abs(foe.position.x - p.x)
+        const dy = Math.abs(foe.position.y - p.y)
+        return diagonal
+          ? dx === 1 && dy === 1
+          : within !== undefined && dx + dy <= within
+      })
+    const pathfinders = new Set(
+      this.world
+        .allies(unit)
+        .filter((ally) => this.has(ally, 'pathfinder'))
+        .map((ally) => key(ally.position)),
+    )
+    const enter = (p: Position): number | null => {
+      const terrain = this.terrainCost(unit, p)
+      if (terrain === null) return null
+      if (pathfinders.has(key(p))) return 0
+      if (steady) return 1
+      // "movement cost cannot exceed unit's allowed movement"
+      return difficult(p)
+        ? Math.min(terrain + 1, Math.max(terrain, movement))
+        : terrain
+    }
+
+    /** `leaping`: above a space where the unit cannot stay. */
+    type Step = { p: Position; cost: number; leaping: boolean }
+    const best = new Map<string, Step>()
+    const queue: Step[] = [{ p: unit.position, cost: 0, leaping: false }]
+    while (queue.length > 0) {
+      queue.sort((a, b) => a.cost - b.cost)
+      const step = queue.shift()!
+      const id = `${key(step.p)}${step.leaping ? '^' : ''}`
+      if (best.has(id)) continue
+      best.set(id, step)
+      const start = distance(step.p, unit.position) === 0
+      if (!start && obstructed(step.p)) continue
+      for (const [dx, dy] of DIRECTIONS) {
+        const p = { x: step.p.x + dx, y: step.p.y + dy }
+        if (!isOnMap(this.map, p)) continue
+        const there = this.unitAt(p)
+        if (there && there.team !== unit.team && !pass) continue
+        let cost = enter(p)
+        const leaping = cost === null
+        if (leaping) {
+          const flying = terrainAt(this.map, p).cost.Flying
+          if (!leap || step.leaping || flying === null) continue
+          cost = flying
+        }
+        if (step.cost + cost! <= movement)
+          queue.push({ p, cost: step.cost + cost!, leaping })
+      }
+    }
+    return [...best.values()]
+      .filter((s) => !s.leaping && this.isFree(unit, s.p))
+      .map(({ p, cost }) => ({ to: p, cost, warp: false }))
+  }
+
+  private canWarpTo(unit: UnitState, p: Position, unobstructed: boolean) {
+    return (
+      isOnMap(this.map, p) &&
+      this.isFree(unit, p) &&
+      this.terrainCost(unit, p) !== null &&
+      (unobstructed || !this.blocked(unit, 'prevent_warp')(p))
+    )
+  }
+
+  private nearAllies(
+    unit: UnitState,
+    allyWithin: number | undefined,
+    within: number,
+    accepts: (ally: UnitState) => boolean = () => true,
+  ): Position[] {
+    const allies = this.world
+      .allies(unit)
+      .filter(
+        (ally) =>
+          distance(ally.position, unit.position) <= (allyWithin ?? Infinity) &&
+          accepts(ally),
+      )
+    return this.spaces((p) =>
+      allies.some((ally) => distance(ally.position, p) <= within),
+    )
+  }
+
+  private warps(unit: UnitState): Position[] {
+    const usual: Position[] = []
+    const sure: Position[] = []
+    for (const e of this.effects(unit, 'warp')) {
+      if (e.ofUnit)
+        usual.push(
+          ...this.spaces((p) => distance(p, unit.position) <= e.within),
+        )
+      else
+        usual.push(
+          ...this.nearAllies(
+            unit,
+            e.allyWithin,
+            e.within,
+            (ally) =>
+              this.world.isOfMove(ally, e.move) &&
+              (!e.hp || this.world.hpPercentIs(ally, e.hp.op, e.hp.value)) &&
+              (!e.enteredCombat || ally.combats.own + ally.combats.foe > 0),
+          ),
+        )
+    }
+    for (const ally of this.world.allies(unit)) {
+      for (const e of this.effects(ally, 'guidance')) {
+        if (
+          distance(ally.position, unit.position) > e.allyWithin ||
+          !this.world.isOfMove(unit, e.move)
+        )
+          continue
+        const area = this.spaces((p) => distance(p, ally.position) <= e.within)
+        ;(e.unobstructed ? sure : usual).push(...area)
+      }
+    }
+    for (const e of this.effects(unit, 'dash')) {
+      const stops = e.unobstructed
+        ? () => false
+        : this.blocked(unit, 'obstruct')
+      for (const [dx, dy] of DIRECTIONS) {
+        for (let n = 1; n <= e.spaces; n++) {
+          const p = { x: unit.position.x + dx * n, y: unit.position.y + dy * n }
+          const there = this.unitAt(p)
+          if (
+            !isOnMap(this.map, p) ||
+            (there && there.team !== unit.team) ||
+            this.terrainCost(unit, p) === null
+          )
+            break
+          ;(e.unobstructed ? sure : usual).push(p)
+          if (stops(p)) break
+        }
+      }
+    }
+    return [
+      ...usual.filter((p) => this.canWarpTo(unit, p, false)),
+      ...sure.filter((p) => this.canWarpTo(unit, p, true)),
+    ]
+  }
+}
+
+/** Each space once, walking rather than warping when both are possible. */
+function merge(list: Destination[]): Destination[] {
+  const found = new Map<string, Destination>()
+  for (const d of list) if (!found.has(key(d.to))) found.set(key(d.to), d)
+  return [...found.values()]
+}

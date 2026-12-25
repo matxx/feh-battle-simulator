@@ -142,7 +142,7 @@ describe('a turn', () => {
     const moved = engine.apply(enemy, {
       type: 'move',
       unit: 'e1',
-      to: { x: 3, y: 5 },
+      to: { x: 0, y: 3 },
     }).state
     expect(def(moved)).toEqual([0, 7, 0])
   })
@@ -166,7 +166,15 @@ describe('a turn', () => {
 
 describe('illegal actions', () => {
   const { engine, state } = battle({
-    map: { width: 6, height: 8, walls: [{ x: 1, y: 0 }] },
+    map: {
+      width: 6,
+      height: 8,
+      terrain: Array.from({ length: 8 }, (_, y) =>
+        Array.from({ length: 6 }, (_, x) =>
+          x === 1 && y === 0 ? 'wall' : 'plain',
+        ),
+      ),
+    },
     player: [unit('p1', 0, 0)],
     enemy: [unit('e1', 0, 2)],
   })

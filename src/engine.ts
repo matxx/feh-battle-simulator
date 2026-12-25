@@ -14,6 +14,8 @@ import {
   type CombatForecast,
   type CombatStats,
   type Position,
+  type Reach,
+  type BattleMap,
   type SkillSet,
   type Stats,
   type Team,
@@ -21,6 +23,8 @@ import {
   type UnitState,
 } from './types.js'
 import { percentOf } from './values.js'
+import { Movement, type MoveMade } from './movement.js'
+import { isOnMap, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type CombatView } from './world.js'
 
 export class IllegalActionError extends Error {}
@@ -33,6 +37,8 @@ export interface Engine {
     state: BattleState,
     action: Extract<Action, { type: 'attack' }>,
   ): CombatForecast
+  /** Where a unit can go and what it can attack from there, even when it is not its phase. */
+  reach(state: BattleState, unit: string): Reach
   /** Never changes the given state. */
   apply(state: BattleState, action: Action): ActionResult
   /** The stats of a hero with these skills, as on its status page. */
@@ -42,7 +48,9 @@ export interface Engine {
 export function createEngine(db: Database): Engine {
   const other = (team: Team): Team => (team === 'player' ? 'enemy' : 'player')
   const zero = (): CombatStats => ({ atk: 0, spd: 0, def: 0, res: 0 })
-  const world = (state: BattleState) => new World(db, state.units, state.turn)
+  const world = (state: BattleState) =>
+    new World(db, state.units, state.turn, state.map)
+  const movement = (state: BattleState) => new Movement(world(state), state.map)
 
   function stats(heroId: string, skills: SkillSet): Stats {
     const result = { ...db.hero(heroId).stats }
@@ -85,6 +93,7 @@ export function createEngine(db: Database): Engine {
       transformed: false,
       acted: false,
       combats: { own: 0, foe: 0 },
+      cantoUsed: false,
     }
     unit.hp = clamp(setup.hp ?? unit.stats.hp, 1, unit.stats.hp)
     if (skills.special) {
@@ -94,20 +103,31 @@ export function createEngine(db: Database): Engine {
     return unit
   }
 
+  function createMap(map: BattleMap | undefined): BattleMap {
+    if (!map) {
+      const row = () => Array.from({ length: 6 }, () => 'plain' as const)
+      return { width: 6, height: 8, terrain: Array.from({ length: 8 }, row) }
+    }
+    const { width, height, terrain } = map
+    if (
+      terrain.length !== height ||
+      terrain.some((r) => r.length !== width || r.some((t) => !TERRAINS[t]))
+    )
+      throw new IllegalActionError('the terrain does not match the map')
+    return structuredClone({ width, height, terrain })
+  }
+
   function createBattle(setup: BattleSetup): ActionResult {
     const state: BattleState = {
       schema: 1,
-      map: {
-        width: setup.map?.width ?? 6,
-        height: setup.map?.height ?? 8,
-        walls: setup.map?.walls ?? [],
-      },
+      map: createMap(setup.map),
       turn: 1,
       phase: 'player',
       units: [
         ...setup.player.map((u, i) => createUnit(u, 'player', i)),
         ...setup.enemy.map((u, i) => createUnit(u, 'enemy', i)),
       ],
+      canto: null,
     }
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
       throw new IllegalActionError('two units have the same id')
@@ -123,6 +143,7 @@ export function createEngine(db: Database): Engine {
       if (state.phase === 'player') unit.combats = { own: 0, foe: 0 }
       if (unit.team !== state.phase) continue
       unit.acted = false
+      unit.cantoUsed = false
       unit.bonuses = zero()
       unit.positiveStatuses = []
     }
@@ -341,18 +362,11 @@ export function createEngine(db: Database): Engine {
   }
 
   function checkSpace(state: BattleState, unit: UnitState, to: Position) {
-    const { width, height, walls } = state.map
-    const inside =
-      Number.isInteger(to.x) &&
-      Number.isInteger(to.y) &&
-      to.x >= 0 &&
-      to.y >= 0 &&
-      to.x < width &&
-      to.y < height
-    if (!inside)
+    if (!isOnMap(state.map, to))
       throw new IllegalActionError(`(${to.x}, ${to.y}) is not on the map`)
+    const { moveType } = db.hero(unit.heroId)
     const taken =
-      walls.some((p) => distance(p, to) === 0) ||
+      terrainAt(state.map, to).cost[moveType] === null ||
       state.units.some(
         (u) => u.hp > 0 && u.id !== unit.id && distance(u.position, to) === 0,
       )
@@ -372,14 +386,29 @@ export function createEngine(db: Database): Engine {
     id: string,
     to: Position | undefined,
     events: BattleEvent[],
-  ): { unit: UnitState; spaces: number } {
+  ): { unit: UnitState; spaces: number; made: MoveMade } {
     const unit = find(state, id)
+    if (state.canto)
+      throw new IllegalActionError(`${state.canto.unit} has to end its Canto`)
     if (unit.team !== state.phase)
       throw new IllegalActionError(`it is not the phase of ${id}`)
     if (unit.acted) throw new IllegalActionError(`${id} has already acted`)
+    const m = movement(state)
+    const made: MoveMade = {
+      from: unit.position,
+      cost: 0,
+      warp: false,
+      movement: m.movement(unit),
+      controlled: m.isControlled(unit),
+    }
     const spaces = to ? distance(unit.position, to) : 0
     if (to && spaces > 0) {
       checkSpace(state, unit, to)
+      const found = m.destinations(unit).find((d) => distance(d.to, to) === 0)
+      if (!found)
+        throw new IllegalActionError(`${id} cannot reach (${to.x}, ${to.y})`)
+      made.cost = found.cost
+      made.warp = found.warp
       events.push({
         type: 'moved',
         unit: id,
@@ -388,7 +417,7 @@ export function createEngine(db: Database): Engine {
       })
       unit.position = { ...to }
     }
-    return { unit, spaces }
+    return { unit, spaces, made }
   }
 
   function startAttack(
@@ -396,7 +425,12 @@ export function createEngine(db: Database): Engine {
     action: Extract<Action, { type: 'attack' }>,
     events: BattleEvent[],
   ) {
-    const { unit, spaces } = moveUnit(state, action.unit, action.to, events)
+    const { unit, spaces, made } = moveUnit(
+      state,
+      action.unit,
+      action.to,
+      events,
+    )
     const target = find(state, action.target)
     if (target.team === unit.team)
       throw new IllegalActionError(`${target.id} is not a foe of ${unit.id}`)
@@ -407,7 +441,63 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError(
         `${target.id} is not ${range} space(s) away from ${unit.id}`,
       )
-    return { unit, target, ...resolveCombat(w, unit, target, spaces) }
+    return { unit, target, made, ...resolveCombat(w, unit, target, spaces) }
+  }
+
+  /** After an attack or a hit on a structure: Canto if the unit has it, else the end of its action. */
+  function endAction(
+    state: BattleState,
+    unit: UnitState,
+    made: MoveMade,
+    events: BattleEvent[],
+  ) {
+    const to =
+      unit.hp > 0 && !unit.cantoUsed
+        ? movement(state)
+            .canto(unit, made)
+            ?.map((d) => d.to)
+        : null
+    if (to && to.length > 1) {
+      unit.cantoUsed = true
+      state.canto = { unit: unit.id, to }
+      events.push({ type: 'canto', unit: unit.id, to })
+      return
+    }
+    runMoment(state, events, [{ unit, when: 'after_action' }])
+  }
+
+  function reach(state: BattleState, id: string): Reach {
+    const unit = find(state, id)
+    const m = movement(state)
+    if (state.canto?.unit === id)
+      return {
+        movement: m.movement(unit),
+        moves: state.canto.to.map((to) => ({ to, cost: 0, warp: false })),
+        attacks: [],
+        breaks: [],
+      }
+    const moves = m.destinations(unit)
+    const range = world(state).range(unit)
+    const from = (at: Position) =>
+      moves
+        .filter((d) => range > 0 && distance(d.to, at) === range)
+        .map((d) => d.to)
+    const breaks = state.map.terrain.flatMap((row, y) =>
+      row.flatMap((terrain, x) =>
+        TERRAINS[terrain].broken
+          ? [{ at: { x, y }, from: from({ x, y }) }]
+          : [],
+      ),
+    )
+    return {
+      movement: m.movement(unit),
+      moves,
+      attacks: state.units
+        .filter((u) => u.hp > 0 && u.team !== unit.team)
+        .map((u) => ({ target: u.id, from: from(u.position) }))
+        .filter((a) => a.from.length > 0),
+      breaks: breaks.filter((b) => b.from.length > 0),
+    }
   }
 
   function finishAction(unit: UnitState) {
@@ -429,13 +519,34 @@ export function createEngine(db: Database): Engine {
 
     switch (action.type) {
       case 'move': {
+        if (state.canto) {
+          const { unit: id, to } = state.canto
+          const unit = find(state, id)
+          if (action.unit !== id)
+            throw new IllegalActionError(`${id} has to end its Canto`)
+          if (!to.some((p) => distance(p, action.to) === 0))
+            throw new IllegalActionError(
+              `${id} cannot reach (${action.to.x}, ${action.to.y})`,
+            )
+          if (distance(unit.position, action.to) > 0)
+            events.push({
+              type: 'moved',
+              unit: id,
+              from: unit.position,
+              to: { ...action.to },
+            })
+          unit.position = { ...action.to }
+          state.canto = null
+          runMoment(state, events, [{ unit, when: 'after_action' }])
+          break
+        }
         const { unit } = moveUnit(state, action.unit, action.to, events)
         finishAction(unit)
         runMoment(state, events, [{ unit, when: 'after_action' }])
         break
       }
       case 'attack': {
-        const { unit, target, forecast, view } = startAttack(
+        const { unit, target, made, forecast, view } = startAttack(
           state,
           action,
           events,
@@ -463,10 +574,33 @@ export function createEngine(db: Database): Engine {
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
-        runMoment(state, events, [{ unit, when: 'after_action' }])
+        endAction(state, unit, made, events)
+        break
+      }
+      case 'break': {
+        const { unit, made } = moveUnit(state, action.unit, action.to, events)
+        const { at } = action
+        const range = world(state).range(unit)
+        const terrain =
+          isOnMap(state.map, at) && terrainAt(state.map, at).broken
+        if (!terrain)
+          throw new IllegalActionError(`(${at.x}, ${at.y}) is not breakable`)
+        if (range === 0 || distance(unit.position, at) !== range)
+          throw new IllegalActionError(
+            `(${at.x}, ${at.y}) is not ${range} space(s) away from ${unit.id}`,
+          )
+        state.map.terrain[at.y]![at.x] = terrain
+        events.push({ type: 'broken', by: unit.id, at: { ...at }, terrain })
+        finishAction(unit)
+        endAction(state, unit, made, events)
         break
       }
       case 'end_phase':
+        if (state.canto) {
+          const unit = find(state, state.canto.unit)
+          state.canto = null
+          runMoment(state, events, [{ unit, when: 'after_action' }])
+        }
         for (const unit of state.units) {
           if (unit.team === state.phase && !unit.acted) finishAction(unit)
         }
@@ -482,5 +616,5 @@ export function createEngine(db: Database): Engine {
     return { state, events }
   }
 
-  return { createBattle, preview, apply, stats }
+  return { createBattle, preview, reach, apply, stats }
 }

@@ -791,9 +791,15 @@ class Combat {
 
   /** Def or Res, whichever the attack is compared to. */
   private mitigation(by: Fighter, to: Fighter, stats: CombatStats): number {
+    let stat = this.has(by, 'target_res')
+      ? stats.res
+      : stats[this.targetedStat(by)]
     if (this.has(by, 'lower_def_res') && !this.has(to, 'disable_lower_def_res'))
-      return Math.min(stats.def, stats.res)
-    return this.has(by, 'target_res') ? stats.res : stats[this.targetedStat(by)]
+      stat = Math.min(stats.def, stats.res)
+    // the area-of-effect Special comes before the combat
+    return to.stats
+      ? stat + percentOf(stat, this.world.terrainDefense(to.unit))
+      : stat
   }
 
   /** Atk after effectiveness and weapon triangle, minus Def or Res. May be negative. */

@@ -9,7 +9,9 @@ import {
   type Target,
 } from './compile.js'
 import type { Database, Hero } from './data.js'
+import { terrainAt } from './terrain.js'
 import type {
+  BattleMap,
   CombatStat,
   CombatStats,
   Position,
@@ -70,7 +72,13 @@ export class World {
     readonly db: Database,
     readonly units: UnitState[],
     readonly turn: number,
+    private map?: BattleMap,
   ) {}
+
+  /** Percentage of Def and Res added by the space. */
+  terrainDefense(unit: UnitState): number {
+    return this.map ? terrainAt(this.map, unit.position).defense : 0
+  }
 
   get living(): UnitState[] {
     return this.units.filter((u) => u.hp > 0)
@@ -117,6 +125,17 @@ export class World {
       }),
     )
     return [...this.rules(unit).filter((rule) => !rule.group), ...given]
+  }
+
+  /** Always true without a move type. */
+  isOfMove(unit: UnitState, move: string | string[] | undefined): boolean {
+    return (
+      !move || [move].flat().includes(this.hero(unit).moveType.toLowerCase())
+    )
+  }
+
+  hpPercentIs(unit: UnitState, op: Op, percent: number): boolean {
+    return compare(unit.hp * 100, op, percent * unit.stats.hp)
   }
 
   hasStatus(unit: UnitState, name: string): boolean {
@@ -249,7 +268,7 @@ export class World {
             filter.op,
             this.visibleStats(owner)[filter.stat],
           )) &&
-        (!target.move || this.hero(u).moveType.toLowerCase() === target.move) &&
+        this.isOfMove(u, target.move) &&
         (!target.status || this.hasStatus(u, target.status)),
     )
     if (target.of === 'another_foe') {
@@ -344,6 +363,7 @@ export class World {
         const found = pool.some(
           (u) =>
             this.inArea(subject.position, u.position, condition) &&
+            (!condition.move || isOfClass(this.hero(u), condition.move)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
         return found !== condition.negated

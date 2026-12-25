@@ -1,4 +1,9 @@
-import { compileSkill, compileStatus, type CompiledSkill } from './compile.js'
+import {
+  compileSkill,
+  compileStatus,
+  movementKeyword,
+  type CompiledSkill,
+} from './compile.js'
 import {
   SLOTS,
   STATS,
@@ -163,7 +168,11 @@ export function createDatabase(raw: RawData): Database {
       const missing = (s: CompiledSkill) =>
         s.ignored.filter((i) => i.kind !== 'map').length
       result =
-        [...(definitions.get(name)?.values() ?? [])]
+        // the statuses about movement are known without a definition
+        [
+          ...(definitions.get(name)?.values() ??
+            (movementKeyword(name) ? [[]] : [])),
+        ]
           .map((body) => compileStatus(name, body))
           .sort((a, b) => missing(a) - missing(b))[0] ?? null
       statuses.set(name, result)

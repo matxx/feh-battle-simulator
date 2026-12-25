@@ -26,7 +26,6 @@ const db = createDatabase({
 const engine = createEngine(db)
 
 let { state, events } = engine.createBattle({
-  map: { width: 6, height: 8, walls: [{ x: 1, y: 0 }] },
   player: [
     {
       id: 'ike',
@@ -45,6 +44,8 @@ let { state, events } = engine.createBattle({
   ],
 })
 
+engine.reach(state, 'ike') // where it can go, whom it can attack and from where
+
 const action = {
   type: 'attack',
   unit: 'ike',
@@ -59,6 +60,12 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 - `db.kit(heroId, kit)`: `weapon` (the PRF weapon), `prfs` (every PRF skill) or `base` (the skills the hero comes
   with). A PRF weapon has its effect refine in `weapon` and `prfs`, not in `base`. Slots without a skill are absent.
 - `apply` and `preview` never change the state they receive. A forbidden action throws `IllegalActionError`.
+- The map is `{ width, height, terrain }`, `terrain[y][x]` being `plain`, `forest`, `trench`, `mountain`, `water`,
+  `wall`, `breakable`, `breakable_2`, `defensive`, `defensive_forest` or `defensive_trench`. Without `map`: 6×8 plains.
+  `gameMap(field)` reads a map of the game (`SRPGMap` of feh-assets-json).
+- `reach` also works for units which are not in their phase, to show what foes threaten.
+- When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
+  to stay), or `end_phase`.
 - Units are neutral, 5★, level 40, without merges. `stats` in the setup overrides the final stats.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
@@ -88,13 +95,15 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 | `src/data.ts`                     | Database, kits, search            |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules       |
 | `src/world.ts`                    | Areas, targets, conditions        |
+| `src/terrain.ts`                  | Kinds of spaces, maps of the game |
+| `src/movement.ts`                 | Movement range, warps, Canto      |
 | `src/combat.ts`                   | One combat                        |
 | `src/engine.ts`                   | Turns and actions                 |
 
 ## Not done yet
 
-- Movement range, terrain and movement skills: a unit can be sent to any free space.
-- Assists, Duo and Harmonized Skills, Canto, extra actions, Savior.
+- Divine Veins, structures of Aether Raids and Rival Domains.
+- Assists, Duo and Harmonized Skills, extra actions, Savior, movement after combat.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Merges, Dragonflowers, traits, supports and blessings.

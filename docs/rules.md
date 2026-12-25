@@ -52,6 +52,33 @@ initiated them.
 [Great Talent](https://feheroes.fandom.com/wiki/Great_Talent) raises the stats of the unit until the end of the battle.
 It is not a bonus. Each stat stops at the limit of the skill, and at 99. With several skills, the highest limit counts.
 
+## Movement
+
+- Infantry and flying units have 2 spaces, armored 1, cavalry 3. The cost of each terrain is the one of the game files:
+  a forest costs 2 to infantry and stops cavalry, a trench costs 3 to cavalry, only flying units go over mountains and
+  water.
+- A unit goes through its allies, not its foes unless it has [Pass](https://feheroes.fandom.com/wiki/Pass).
+- [Mobility increased](https://feheroes.fandom.com/wiki/Mobility_increased) and Gallop do not add up: the highest counts.
+  Gravity has priority over both; Stall restricts to 1 space the units with Mobility increased only.
+- Obstruct and Bulwark stop the movement _through_ a space: a unit can enter it, not go further. It can leave the space
+  where it starts.
+- Difficult terrain costs 1 more, at most the movement of the unit.
+- [Pathfinder](https://feheroes.fandom.com/wiki/Pathfinder): the space of the unit costs 0 to allies who can enter it.
+- [Leap](https://feheroes.fandom.com/wiki/Leap): over one space which only flying units can enter.
+- [Warps](https://feheroes.fandom.com/wiki/Warp) ignore costs, Gravity and Obstruct. Only effects against warps stop
+  them, unless the unit has Pass. The space must be free and one the unit can stand on. Charge is a warp in a line, which
+  foes, blocking terrain and Obstruct stop.
+- Defensive terrain adds 30% of the Def or Res which is attacked, during combat.
+
+### Canto
+
+[Canto](https://feheroes.fandom.com/wiki/Canto) comes after the after-combat effects, once per phase; the effects "after
+unit acts" wait for its end.
+
+- "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and the end.
+- Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
+- Canto Control: 1 space with Range 1, no Canto with Range 2.
+
 ## Before the strikes
 
 1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats.
@@ -101,5 +128,9 @@ The sources above do not settle these points:
 - whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
+- whether an infantry unit with Gravity can enter a forest (it cannot here);
+- whether Pass lets Charge go through foes (it does not here);
+- whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
+- the rounding of the 30% of defensive terrain (rounded down here);
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).
