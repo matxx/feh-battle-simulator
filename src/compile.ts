@@ -14,11 +14,13 @@ import {
 } from './types.js'
 
 export interface Target {
-  who: 'unit' | 'foe' | 'allies' | 'foes'
+  who: 'unit' | 'foe' | 'allies' | 'foes' | 'nearest_foes'
   include?: Side
   within?: number
   rows?: number
   cardinal?: boolean
+  /** With `nearest_foes`: also the foes at this distance of them. */
+  splash?: number
   /** Center of the area, default `unit`. */
   of?: Side
 }
@@ -70,6 +72,7 @@ export type Condition =
   | { type: 'can_follow_up'; who: Side }
   | { type: 'moved_and_initiates'; who: Side | 'either' }
   | { type: 'attacked'; who: Side }
+  | { type: 'can_trigger_special'; who: Side }
 
 export type Strikes = 'all' | 'first' | 'follow_up' | 'second_onward'
 
@@ -154,6 +157,7 @@ export type Effect =
   | { type: 'hurt'; target: Target; value: Value }
   | { type: 'hurt_before_combat'; who: Side; value: number }
   | { type: 'survive' }
+  | { type: 'staff_full_damage' }
   | { type: 'transform' }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
@@ -179,6 +183,8 @@ export interface Rule {
   when: When
   if: Condition[]
   effect: Effect
+  /** "For allies within 2 spaces...": who has the effect instead of the owner. For foes, their opponent has it. */
+  group?: Target
 }
 
 export type SpecialKind = 'offensive' | 'defensive' | 'aoe' | 'none'
@@ -192,7 +198,8 @@ export interface CompiledSkill {
   cooldown: number | null
   special: SpecialKind
   rules: Rule[]
-  ignored: Omit<IgnoredEffect, 'unit'>[]
+  /** `area`: may concern the combats of other units. */
+  ignored: (Omit<IgnoredEffect, 'unit'> & { area?: boolean })[]
 }
 
 type Node = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -291,11 +298,28 @@ export function compileSkill(
       effect: { type: 'permanent_stats', stats: { hp: 3 } },
     })
   }
-  if (entry) new Compiler(skill, entry).run()
+  if (entry) new Compiler(skill, entry.effects as CompilerInput).run()
   if (skill.special === 'none' && skill.slot === 'special') {
     skill.special = specialKind(skill.rules)
   }
   return skill
+}
+
+/** Run a status from its definition. Panic is not here: it changes the bonuses themselves, see World. */
+export function compileStatus(name: string, body: unknown[]): CompiledSkill {
+  const status: CompiledSkill = {
+    id: name,
+    name,
+    slot: 'status',
+    might: 0,
+    range: 0,
+    cooldown: null,
+    special: 'none',
+    rules: [],
+    ignored: [],
+  }
+  if (name !== 'Panic') new Compiler(status, { body: [body as Node[]] }).run()
+  return status
 }
 
 function specialKind(rules: Rule[]): SpecialKind {
@@ -318,16 +342,22 @@ interface Context {
   scope?: string
   conditions: Node[]
   notes: Node[]
+  group?: Target
+}
+
+interface CompilerInput {
+  body: Node[][]
+  glossary?: Record<string, Node[]>
 }
 
 class Compiler {
   constructor(
     private skill: CompiledSkill,
-    private entry: RawSkillEffects,
+    private input: CompilerInput,
   ) {}
 
   run() {
-    for (const paragraph of this.entry.effects.body as Node[][]) {
+    for (const paragraph of this.input.body) {
       for (const sentence of paragraph) {
         this.clause(sentence, { conditions: [], notes: [] })
       }
@@ -340,13 +370,23 @@ class Compiler {
       skill: this.skill.name,
       text: describe(node),
       kind,
+      ...((this.inGroup || concernsOthers(node)) && { area: true }),
     })
   }
 
+  private inGroup = false
+
   private clause(node: Node, parent: Context) {
-    if (node.rule) return
-    if (node.style !== undefined || node.for) {
+    if (node.rule) {
+      this.rule(node, parent)
+      return
+    }
+    if (node.style !== undefined) {
       this.ignore(node)
+      return
+    }
+    if (node.for) {
+      this.group(node, parent)
       return
     }
     const ctx: Context = {
@@ -354,6 +394,7 @@ class Compiler {
       scope: node.scope ?? parent.scope,
       conditions: node.if ? [...parent.conditions, node.if] : parent.conditions,
       notes: [...parent.notes, ...(node.notes ?? [])],
+      group: parent.group,
     }
     if (!node.effects) {
       // a sentence of another shape, such as a skill given to other units
@@ -371,20 +412,75 @@ class Compiler {
     for (const note of node.notes ?? []) this.note(note)
   }
 
+  /** A sentence known by a name: how a skill works, rather than an effect. */
+  private rule(node: Node, ctx: Context) {
+    if (node.rule === 'text') this.note(node)
+    if (node.rule !== 'staff_full_damage') return
+    if (ctx.conditions.length > 0 || ctx.group) this.ignore({ text: node.rule })
+    else
+      this.skill.rules.push({
+        skillId: this.skill.id,
+        when: 'combat',
+        if: [],
+        effect: { type: 'staff_full_damage' },
+      })
+  }
+
+  /** "For allies within 2 spaces of unit, ...": the rest, as the skill of each unit of the group. */
+  private group(node: Node, parent: Context) {
+    const { for: area, ...rest } = node
+    const group = target(area)
+    const clause =
+      group &&
+      (group.who === 'allies' || group.who === 'foes') &&
+      group.of === undefined &&
+      !parent.group &&
+      // conditions on the owner, which is not in this combat
+      parent.conditions.length === 0
+        ? asMember(rest, group.who)
+        : null
+    if (!clause) {
+      this.ignore(node)
+      return
+    }
+    this.inGroup = true
+    this.clause(clause, { ...parent, group: group! })
+    this.inGroup = false
+  }
+
   private note(note: Node | string) {
     const text = typeof note === 'string' ? note : note.text
     if (text === undefined || HARMLESS_NOTES.some((p) => p.test(text))) return
     this.ignore({ text }, 'note')
   }
 
-  private effect(node: Node, ctx: Context) {
+  private effect(raw: Node, parent: Context) {
+    // what the target clause also tells: a condition, a moment
+    const { when: given, scope: moment, ...who } = raw.target ?? {}
+    const node: Node = raw.target ? { ...raw, target: who } : raw
+    if (moment !== undefined) node.scope ??= moment
+    const ctx: Context = given
+      ? { ...parent, conditions: [...parent.conditions, given] }
+      : parent
+    // how to read the amount of the previous sentence
+    if (INDEPENDENT.includes(node.type)) return
+    if (node.type === 'keyword' && !ctx.group) {
+      const definition = this.input.glossary?.[node.keyword]
+      if (
+        definition &&
+        !/"type":"(text|keyword)"/.test(JSON.stringify(definition))
+      ) {
+        for (const sentence of definition) this.clause(sentence, ctx)
+        return
+      }
+    }
     const scope: string | undefined = node.scope ?? ctx.scope
     const ignore = (kind?: IgnoredEffect['kind']) =>
       this.ignore(
         ctx.conditions.length > 0 ? { if: ctx.conditions, effect: node } : node,
         kind,
       )
-    if (MAP_EFFECTS.has(node.type) || isCanto(node)) return ignore('map')
+    if (MAP_EFFECTS.has(node.type) || isMapKeyword(node)) return ignore('map')
     if (ctx.conditions.some((c) => mentions(c, MAP_CONDITIONS)))
       return ignore('map')
 
@@ -401,6 +497,16 @@ class Compiler {
       else if (condition.type === 'stat_check' && node.type === 'phantom_stat')
         continue
       else atoms.push(condition)
+    }
+    // the target of an attack; for other actions, such as assists, it is not the foe
+    if (
+      (ctx.timing === 'after_combat' || scope === 'after_combat') &&
+      this.skill.slot !== 'assist' &&
+      node.target
+    ) {
+      node.target = { ...node.target }
+      if (node.target.of === 'target') node.target.of = 'foe'
+      if (node.target.include === 'target') node.target.include = 'foe'
     }
     const visible = ctx.timing === 'start_of_combat'
     const conditions = atoms.map((atom) => condition(atom, visible))
@@ -421,6 +527,7 @@ class Compiler {
       timing = { when: [trigger] }
     }
     if (timing.if) conditions.push(timing.if)
+    if (ctx.group && !GROUP_MOMENTS.includes(timing.when[0]!)) return ignore()
 
     const notes = [...ctx.notes, ...((node.notes ?? []) as Node[])]
     const effects = this.translate(node, {
@@ -451,6 +558,7 @@ class Compiler {
           when: moment,
           if: conditions,
           effect,
+          ...(ctx.group && { group: ctx.group }),
         })
       }
     }
@@ -487,6 +595,15 @@ class Compiler {
         const value = node.value
         const to = target(node.target ?? { who: 'unit' })
         if (typeof value !== 'number' || !to) return null
+        if (ctx.scope === 'before_first_attack') {
+          if (to.who !== 'unit' && to.who !== 'foe') return null
+          return one({
+            type: 'cooldown',
+            target: to,
+            value,
+            before: { who: to.who, strike: 'first' },
+          })
+        }
         if (node.before === undefined) {
           return ctx.when === 'combat'
             ? null
@@ -524,6 +641,13 @@ class Compiler {
           value,
           specialOnly: node.type === 'special_damage',
         })
+      }
+
+      // "foe suffers +10 damage"
+      case 'damage_taken': {
+        const value = parseValue(node.value)
+        if (!value || node.who !== 'foe') return null
+        return one({ type: 'damage', value, specialOnly: false })
       }
 
       case 'pierce_damage_reduction':
@@ -639,7 +763,12 @@ class Compiler {
         })
         continue
       }
-      const value = parseValue(item.value)
+      const value = parseValue(
+        item.value,
+        item.type === 'stat_change' && (to.who === 'unit' || to.who === 'foe')
+          ? to.who
+          : undefined,
+      )
       if (!value || item.stats.includes('hp')) return null
       const formula = typeof item.value === 'object'
       if (item.type === 'stat_change') {
@@ -787,10 +916,12 @@ const TARGET_KEYS = new Set([
   'cardinal',
   'map',
   'of',
+  'splash',
 ])
 
 function target(node: Node): Target | null {
-  if (!['unit', 'foe', 'allies', 'foes'].includes(node.who)) return null
+  if (!['unit', 'foe', 'allies', 'foes', 'nearest_foes'].includes(node.who))
+    return null
   if (Object.keys(node).some((key) => !TARGET_KEYS.has(key))) return null
   if (node.of !== undefined && node.of !== 'unit' && node.of !== 'foe')
     return null
@@ -843,6 +974,143 @@ function isMapMoment(when: When): boolean {
   ].includes(when)
 }
 
+/** Sentences such as "calculates each stat bonus independently". */
+const INDEPENDENT = ['stat_bonus_independent', 'stat_penalty_independent']
+
+/** Moments of a combat: a group clause is not run at the other ones. */
+const GROUP_MOMENTS: When[] = [
+  'combat',
+  'on_special',
+  'on_hit',
+  'would_die',
+  'after_combat',
+]
+
+/** Effects a group of foes may have: the others could be for the owner of the skill. */
+const FOE_GROUP_EFFECTS = new Set([
+  'grant',
+  'inflict',
+  'neutralize',
+  'pierce_damage_reduction',
+  'damage_taken',
+  'special_charge',
+  'cooldown_count',
+  'prevent_follow_up',
+  'follow_up',
+  'prevent_counter',
+  'prevent_heal',
+  'fixed_damage',
+])
+/** Conditions which are about the member of the group even without naming it. */
+const MEMBER_CONDITIONS = new Set([
+  'special_triggers',
+  'special_cooldown_max',
+  'odd_turn',
+  'even_turn',
+])
+
+/**
+ * Rewrite a group clause from the point of view of the member in combat: `unit` becomes the ally of the group,
+ * or the opponent of the foe of the group. Null when a part could be about the owner of the skill.
+ */
+function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
+  const allies = group === 'allies'
+  const names = allies ? ['ally', 'unit_or_ally'] : []
+  const rename = (who: unknown) =>
+    names.includes(who as string) ? 'unit' : who
+  let certain = true
+
+  const atom = (node: Node): Node => {
+    if (node.any) return { ...node, any: node.any.map(atom) }
+    if (node.all) return { ...node, all: node.all.map(atom) }
+    const known = [...names, 'foe']
+    if (
+      node.type !== 'text' &&
+      !(allies && MEMBER_CONDITIONS.has(node.type)) &&
+      (!known.includes(node.who) ||
+        (node.other !== undefined && !known.includes(node.other)))
+    )
+      certain = false
+    return {
+      ...node,
+      ...(node.who !== undefined && { who: rename(node.who) }),
+      ...(node.other !== undefined && { other: rename(node.other) }),
+    }
+  }
+  const effect = (node: Node): Node => {
+    if (node.effects) return visit(node)
+    if (node.type === 'text') return node
+    const values = [node.value, ...(node.items ?? []).map((i: Node) => i.value)]
+    // "20% of unit's Res": of the owner
+    if (
+      values.some(
+        (v) => typeof v === 'object' && /unit/.test(JSON.stringify(v)),
+      )
+    )
+      certain = false
+    const to = node.target?.who
+    if (to === 'allies' || to === 'foes') certain = false
+    if (!allies) {
+      if (!FOE_GROUP_EFFECTS.has(node.type) || to === 'unit') certain = false
+      if (['heal', 'cooldown_count', 'fixed_damage'].includes(node.type) && !to)
+        certain = false
+      if (
+        node.type === 'neutralize' &&
+        node.who !== 'foe' &&
+        !String(node.what).startsWith('foe_')
+      )
+        certain = false
+    }
+    // the highest value of several units with this skill: only the charge does it
+    if (hasNoStack(node) && node.type !== 'special_charge') certain = false
+    return {
+      ...node,
+      ...(node.who !== undefined && { who: rename(node.who) }),
+      ...(node.what === 'ally_counter_prevention' && {
+        what: 'unit_counter_prevention',
+      }),
+      ...(node.before && {
+        before: allies
+          ? node.before.replace(/^(unit's or ally's|ally's) /, "unit's ")
+          : node.before,
+      }),
+      ...(node.target && {
+        target: {
+          ...node.target,
+          who: rename(to),
+          ...(node.target.when && { when: atom(node.target.when) }),
+        },
+      }),
+    }
+  }
+  const visit = (node: Node): Node => {
+    if (node.for) certain = false
+    const effects = (node.effects ?? []) as Node[]
+    if (hasNoStack(node) && !effects.some((e) => e.type === 'special_charge'))
+      certain = false
+    return {
+      ...node,
+      ...(node.if && { if: atom(node.if) }),
+      ...(node.effects && { effects: effects.map(effect) }),
+      ...(node.also && { also: node.also.map(visit) }),
+    }
+  }
+  const result = visit(clause)
+  return certain ? result : null
+}
+
+function hasNoStack(node: Node): boolean {
+  return (node.notes ?? []).some((n: Node) => n.type === 'no_stack')
+}
+
+/** Whether an effect may change the combat of units other than the owner. */
+function concernsOthers(node: Node): boolean {
+  const who = [node.for, node.gain, node.target, node.effect?.target].map(
+    (t) => t?.who,
+  )
+  return who.includes('allies') || who.includes('foes')
+}
+
 const isSide = (who: unknown): who is Side => who === 'unit' || who === 'foe'
 
 function condition(node: Node, visible: boolean): Condition {
@@ -873,6 +1141,7 @@ function condition(node: Node, visible: boolean): Condition {
     case 'special_triggered':
     case 'can_follow_up':
     case 'attacked':
+    case 'can_trigger_special':
       return isSide(who) ? { type: node.type, who } : unknown
     case 'hp_percent':
       return isSide(who)
@@ -1035,8 +1304,13 @@ function mentions(node: Node, types: Set<string>): boolean {
   )
 }
 
-function isCanto(node: Node): boolean {
-  return node.type === 'keyword' && String(node.keyword).startsWith('Canto')
+function isMapKeyword(node: Node): boolean {
+  return (
+    node.type === 'keyword' &&
+    /^(Canto|Pathfinder$|Leap$|Smite$|Shove$|Reposition$|Distant Swap$|Foul Play$)/.test(
+      node.keyword,
+    )
+  )
 }
 
 /** A short text for an ignored node. */

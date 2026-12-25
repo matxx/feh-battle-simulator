@@ -18,9 +18,10 @@ export function skill(
   raw: Partial<RawSkill>,
   body: Sentence[] = [],
   description = '',
+  glossary: Record<string, Sentence[]> = {},
 ): string {
   skillsRaw.push({ id, name: id, category: 'passivea', ...raw })
-  effectsRaw.push({ id, description, effects: { body: [body], glossary: {} } })
+  effectsRaw.push({ id, description, effects: { body: [body], glossary } })
   return id
 }
 

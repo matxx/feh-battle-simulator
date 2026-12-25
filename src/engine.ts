@@ -152,7 +152,8 @@ export function createEngine(db: Database): Engine {
     for (const { unit, when, foe } of moments) {
       if (unit.hp <= 0) continue
       let transforms: boolean | undefined
-      for (const rule of w.rules(unit)) {
+      const rules = foe ? w.combatRules(unit, foe) : w.rules(unit)
+      for (const rule of rules) {
         if (rule.when !== when) continue
         const { effect, skillId } = rule
         const applies = w.applies(rule, unit, foe, combat) === true

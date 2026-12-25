@@ -95,6 +95,6 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 
 - Movement range, terrain and movement skills: a unit can be sent to any free space.
 - Assists, Duo and Harmonized Skills, Canto, extra actions, Savior.
-- Effects of the named statuses (they are recorded, and conditions can read them).
+- Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Merges, Dragonflowers, traits, supports and blessings.

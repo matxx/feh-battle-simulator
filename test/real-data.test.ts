@@ -9,15 +9,7 @@ import { defaultPaths, loadDatabase } from '../src/node.js'
  * In-combat stats typed as permanent by feh-skill-effects. When this list fails because a skill is fixed there,
  * remove it from here; never add a workaround in the engine.
  */
-const KNOWN_PARSER_ERRORS: string[] = [
-  'SID_ニザヴェリルの理槍',
-  'SID_ルネスの礼剣_一',
-  'SID_海角の星槍_一',
-  'SID_猛き狼の弓_一',
-  'SID_絶氷ニフル_一',
-  'SID_聖なる弓',
-  'SID_透き通る玻璃の弓_一',
-]
+const KNOWN_PARSER_ERRORS: string[] = []
 
 const paths = defaultPaths()
 const available =

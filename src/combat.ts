@@ -79,8 +79,8 @@ class Combat {
     defender: UnitState,
     attackerMoved: boolean,
   ) {
-    this.a = this.fighter(attacker)
-    this.d = this.fighter(defender)
+    this.a = this.fighter(attacker, defender)
+    this.d = this.fighter(defender, attacker)
     const get = (id: string) => (id === this.a.unit.id ? this.a : this.d)
     this.view = {
       attackerId: attacker.id,
@@ -96,6 +96,12 @@ class Combat {
       phantom: (id, stat) => get(id).phantom[stat],
       counted: (id, what) => {
         const f = get(id)
+        // an ally whose bonuses a skill reads: neutralizations only concern the fighters
+        if (f.unit.id !== id)
+          return world.counted(
+            world.units.find((u) => u.id === id)!,
+            what,
+          )
         const stats = world.counted(f.unit, what)
         for (const stat of f.neutralized[what]) stats[stat] = 0
         return stats
@@ -109,10 +115,10 @@ class Combat {
     }
   }
 
-  private fighter(unit: UnitState): Fighter {
+  private fighter(unit: UnitState, foe: UnitState): Fighter {
     const { world } = this
     const maxCooldown = world.maxCooldown(unit)
-    const rules = world.rules(unit)
+    const rules = world.combatRules(unit, foe)
     return {
       unit,
       hero: world.hero(unit),
@@ -238,13 +244,14 @@ class Combat {
       cooldownBefore: cooldowns[key],
       cooldownAfter: f.cooldown,
     })
-    const ignored = [a, d].flatMap((f) =>
-      Object.values(f.unit.skills).flatMap((id) =>
-        this.world.db
-          .skill(id)
-          .ignored.map((item) => ({ unit: f.unit.id, ...item })),
-      ),
-    )
+    const ignored = this.world.living.flatMap((unit) => {
+      const fights = unit === a.unit || unit === d.unit
+      return this.world
+        .sources(unit)
+        .flatMap((source) => source.ignored)
+        .filter((item) => fights || item.area)
+        .map(({ area: _area, ...item }) => ({ unit: unit.id, ...item }))
+    })
     return {
       forecast: {
         attacker: side(a, 'a', aoe),
@@ -343,6 +350,8 @@ class Combat {
       for (const rule of own ? own.rules : world.rules(owner)) {
         const { effect } = rule
         if (rule.when !== 'combat' || effect.type !== 'combat_stats') continue
+        // already among the rules of the fighters concerned
+        if (!own && rule.group) continue
         // the skills of the other units only count through their areas
         const area =
           effect.target.who === 'allies' || effect.target.who === 'foes'
@@ -363,10 +372,11 @@ class Combat {
           })
         }
         if (!applies) continue
-        const value =
-          effect.sign * world.value(effect.value, owner, foe, own && view)
-        for (const f of hit) {
-          for (const stat of effect.stats) changes.get(f)![stat] += value
+        for (const stat of effect.stats) {
+          const value =
+            effect.sign *
+            world.value(effect.value, owner, foe, own && view, stat)
+          for (const f of hit) changes.get(f)![stat] += value
         }
       }
     }
@@ -676,7 +686,9 @@ class Combat {
   }
 
   private staff(by: Fighter, damage: number): number {
-    return by.hero.weapon === 'Staff' ? percentOf(damage, 50) : damage
+    return by.hero.weapon === 'Staff' && !this.has(by, 'staff_full_damage')
+      ? percentOf(damage, 50)
+      : damage
   }
 
   /** The number the game shows: without Special, reductions and effects which change during the combat. */

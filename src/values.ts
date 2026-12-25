@@ -23,6 +23,16 @@ type Term =
   | { type: 'damage_taken'; percent: number }
   | { type: 'max_cooldown'; times: number }
   | { type: 'total'; what: 'bonuses' | 'penalties'; who: Side; times: number }
+  /** The bonus or penalty on the stat being changed; with `within`, the highest among nearby allies. */
+  | {
+      type: 'same_stat'
+      what: 'bonuses' | 'penalties'
+      who: Side
+      percent: number
+      within?: number
+      self: boolean
+    }
+  | { type: 'statuses'; positive: boolean; who: Side; times: number }
 
 const STAT = '(?:HP|Atk|Spd|Def|Res)'
 const PATTERNS: [RegExp, (m: RegExpMatchArray) => Term][] = [
@@ -101,14 +111,76 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => Term][] = [
       times: Number(m[3] ?? 1),
     }),
   ],
+  // the text also says "excluding stat bonuses", see `parseValue`
+  [
+    /^number of 【?(Bonus|Penalty)】? effects active on (unit|foe)(?: × (\d+))?$/,
+    (m) => ({
+      type: 'statuses',
+      positive: m[1] === 'Bonus',
+      who: m[2] as Side,
+      times: Number(m[3] ?? 1),
+    }),
+  ],
+]
+
+/** Amounts which differ for each stat. */
+const SAME_STAT_PATTERNS: [
+  RegExp,
+  (m: RegExpMatchArray, target: Side) => Term,
+][] = [
+  [
+    /^(?:(\d+)% of )?current (bonus|penalty) on each of (unit|foe)'s stats(?: × (\d+))?$/,
+    (m) => ({
+      type: 'same_stat',
+      what: m[2] === 'bonus' ? 'bonuses' : 'penalties',
+      who: m[3] as Side,
+      percent: Number(m[1] ?? 100) * Number(m[4] ?? 1),
+      self: true,
+    }),
+  ],
+  [
+    /^(?:any )?current (bonus|penalty) on each of those stats(?: × (\d+))?$/,
+    (m, target) => ({
+      type: 'same_stat',
+      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
+      who: target,
+      percent: 100 * Number(m[2] ?? 1),
+      self: true,
+    }),
+  ],
+  [
+    /^highest (bonus|penalty) on each stat between (unit and )?allies within (\d+) spaces of unit$/,
+    (m) => ({
+      type: 'same_stat',
+      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
+      who: 'unit',
+      percent: 100,
+      within: Number(m[3]),
+      self: !!m[2],
+    }),
+  ],
+  [
+    /^highest (bonus|penalty) on each stat between target and foes within (\d+) spaces of target$/,
+    (m, target) => ({
+      type: 'same_stat',
+      what: m[1] === 'bonus' ? 'bonuses' : 'penalties',
+      who: target,
+      percent: 100,
+      within: Number(m[2]),
+      self: true,
+    }),
+  ],
 ]
 
 function stat(name: string): CombatStat | 'hp' {
   return name.toLowerCase() as CombatStat | 'hp'
 }
 
-/** Read a value node of feh-skill-effects; null when it is not understood. */
-export function parseValue(raw: unknown): Value | null {
+/**
+ * Read a value node of feh-skill-effects; null when it is not understood. `target`: whose stats change, when
+ * the amount may differ for each stat.
+ */
+export function parseValue(raw: unknown, target?: Side): Value | null {
   if (typeof raw === 'number') return { terms: [{ type: 'const', value: raw }] }
   if (typeof raw !== 'object' || raw === null) return null
   const node = raw as Record<string, unknown>
@@ -132,12 +204,18 @@ export function parseValue(raw: unknown): Value | null {
     }
   }
   if (typeof node.expr !== 'string') return null
-  const expr = node.expr.replace(/ when Special triggers$/, '')
+  let expr = node.expr.replace(/ when Special triggers$/, '')
+  if (/^number of 【?(Bonus|Penalty)/.test(expr)) {
+    // without this text, a stat bonus could count as an effect
+    const excluded = /,? excluding stat (bonuses|penalties),?/
+    if (!excluded.test(expr)) return null
+    expr = expr.replace(excluded, '')
+  }
   // "A × 3, + 5", "5 + A", "A - 4"
   const pieces = expr.split(/,? ([+-]) /)
   const terms: Term[] = []
   for (let i = 0; i < pieces.length; i += 2) {
-    const term = parseTerm(pieces[i]!.trim())
+    const term = parseTerm(pieces[i]!.trim(), target)
     if (!term) return null
     if (pieces[i - 1] === '-') {
       if (term.type !== 'const') return null
@@ -148,7 +226,11 @@ export function parseValue(raw: unknown): Value | null {
   return { terms, ...limits }
 }
 
-function parseTerm(text: string): Term | null {
+function parseTerm(text: string, target?: Side): Term | null {
+  for (const [pattern, build] of target ? SAME_STAT_PATTERNS : []) {
+    const match = text.match(pattern)
+    if (match) return build(match, target!)
+  }
   for (const [pattern, build] of PATTERNS) {
     const match = text.match(pattern)
     if (match) return build(match)
@@ -164,6 +246,13 @@ export interface ValueContext {
     rows?: number
   }): number
   total(who: Side, what: 'bonuses' | 'penalties'): number
+  sameStat(term: {
+    what: 'bonuses' | 'penalties'
+    who: Side
+    within?: number
+    self: boolean
+  }): number
+  statuses(who: Side, positive: boolean): number
   damageTaken: number
   maxCooldown: number
 }
@@ -195,6 +284,10 @@ function evaluateTerm(term: Term, ctx: ValueContext): number {
       return ctx.maxCooldown * term.times * 100
     case 'total':
       return ctx.total(term.who, term.what) * term.times * 100
+    case 'same_stat':
+      return ctx.sameStat(term) * term.percent
+    case 'statuses':
+      return ctx.statuses(term.who, term.positive) * term.times * 100
   }
 }
 

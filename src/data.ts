@@ -1,4 +1,4 @@
-import { compileSkill, type CompiledSkill } from './compile.js'
+import { compileSkill, compileStatus, type CompiledSkill } from './compile.js'
 import {
   SLOTS,
   STATS,
@@ -41,7 +41,7 @@ export interface RawSkillUnit {
 export interface RawSkillEffects {
   id: string
   description: string
-  effects: { body: unknown[]; glossary?: unknown }
+  effects: { body: unknown[]; glossary?: Record<string, unknown[]> }
 }
 
 export interface RawData {
@@ -68,6 +68,8 @@ export interface Database {
   skills: ReadonlyMap<string, RawSkill>
   hero(id: string): Hero
   skill(id: string): CompiledSkill
+  /** A status effect, from its definition in the descriptions; null when no skill defines it. */
+  status(name: string): CompiledSkill | null
   kit(heroId: string, kit: KitName): SkillSet
   /** Heroes with, for each word of the query, a word of their name starting with it. */
   search(query: string): Hero[]
@@ -131,6 +133,31 @@ export function createDatabase(raw: RawData): Database {
     return result
   }
 
+  const definitions = new Map<string, Map<string, unknown[]>>()
+  for (const { effects } of raw.skillEffects) {
+    for (const [name, body] of Object.entries(effects.glossary ?? {})) {
+      const known = definitions.get(name) ?? new Map<string, unknown[]>()
+      known.set(JSON.stringify(body), body)
+      definitions.set(name, known)
+    }
+  }
+  const statuses = new Map<string, CompiledSkill | null>()
+
+  /** The same status is worded in several ways: keep the wording understood best. */
+  function status(name: string): CompiledSkill | null {
+    let result = statuses.get(name)
+    if (result === undefined) {
+      const missing = (s: CompiledSkill) =>
+        s.ignored.filter((i) => i.kind !== 'map').length
+      result =
+        [...(definitions.get(name)?.values() ?? [])]
+          .map((body) => compileStatus(name, body))
+          .sort((a, b) => missing(a) - missing(b))[0] ?? null
+      statuses.set(name, result)
+    }
+    return result
+  }
+
   /** The best skill of each slot, among those a hero learns. */
   function ownSkills(heroId: string): Map<Slot, RawSkill> {
     hero(heroId)
@@ -174,7 +201,7 @@ export function createDatabase(raw: RawData): Database {
     })
   }
 
-  return { heroes, skills, hero, skill, kit, search }
+  return { heroes, skills, hero, skill, status, kit, search }
 }
 
 function rank(skill: RawSkill): number {

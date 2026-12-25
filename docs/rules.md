@@ -12,13 +12,28 @@ Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki
 3. Special: + its damage. "Boosts damage dealt by X%" uses the result of step 2, at least 0. "Treats Def/Res as if
    reduced by X%" adds X% of that stat.
 4. At least 0, then + fixed damage. The fractions of all effects add up before rounding down.
-5. Staff: half, rounded down.
+5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
    X%" changes each percentage, except those of a Special skill.
 7. − fixed reductions, added up then rounded down. At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special and without the effects which depend on the Special
 being ready.
+
+## Skills of other units
+
+- "For allies within X spaces of unit...": each ally of the group has the effect in its own combats, as if it were
+  its skill. "For foes...": whoever fights a foe of the group has it. Areas are read when the combat starts, and
+  again after it.
+- The effects of several units add up, except the Special charge, where only the highest value counts.
+- When a condition or an amount could be about the owner of the skill, the sentence goes to `ignored`.
+
+## Statuses
+
+- A status is run from its own definition in the descriptions, as a skill of the unit which has it. Panic is the
+  exception: it changes the bonuses themselves.
+- "Number of Bonus (or Penalty) effects active, excluding stat bonuses" counts the statuses of the unit.
+- "Current bonus on each stat" is read stat by stat, and is 0 when that bonus is neutralized.
 
 ## Before the strikes
 
@@ -53,4 +68,6 @@ The sources above do not settle these points:
 - the order of the last two attacks when Vantage triggers and both units follow up;
 - the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
 - whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
+- whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
+- whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).

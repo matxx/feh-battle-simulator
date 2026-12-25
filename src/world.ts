@@ -2,6 +2,7 @@
 import {
   isOfClass,
   WEAPONS,
+  type CompiledSkill,
   type Condition,
   type Op,
   type Rule,
@@ -76,12 +77,32 @@ export class World {
   rules(unit: UnitState): Rule[] {
     let rules = this.rulesById.get(unit.id)
     if (!rules) {
-      rules = Object.values(unit.skills).flatMap(
-        (id) => this.db.skill(id).rules,
-      )
+      rules = this.sources(unit).flatMap((s) => s.rules)
       this.rulesById.set(unit.id, rules)
     }
     return rules
+  }
+
+  /** The skills and the statuses of a unit. */
+  sources(unit: UnitState): CompiledSkill[] {
+    return [
+      ...Object.values(unit.skills).map((id) => this.db.skill(id)),
+      ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
+        (name) => this.db.status(name) ?? [],
+      ),
+    ]
+  }
+
+  /** The rules of a fighter, with those the skills of other units give it ("For allies within 2 spaces..."). */
+  combatRules(unit: UnitState, foe: UnitState): Rule[] {
+    const given = this.living.flatMap((owner) =>
+      this.rules(owner).filter(({ group }) => {
+        if (!group) return false
+        const member = group.who === 'allies' ? unit : foe
+        return this.targets(group, owner).some((u) => u.id === member.id)
+      }),
+    )
+    return [...this.rules(unit).filter((rule) => !rule.group), ...given]
   }
 
   range(unit: UnitState): number {
@@ -157,6 +178,19 @@ export class World {
   targets(target: Target, owner: UnitState, foe?: UnitState): UnitState[] {
     if (target.who === 'unit') return [owner]
     if (target.who === 'foe') return foe ? [foe] : []
+    if (target.who === 'nearest_foes') {
+      const gap = (u: UnitState) => distance(u.position, owner.position)
+      const foes = this.foes(owner)
+      const least = Math.min(...foes.map(gap))
+      const nearest = foes.filter(
+        (u) => gap(u) === least && least <= (target.within ?? Infinity),
+      )
+      return foes.filter((u) =>
+        nearest.some(
+          (n) => distance(n.position, u.position) <= (target.splash ?? 0),
+        ),
+      )
+    }
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
     const pool = target.who === 'allies' ? this.allies(owner) : this.foes(owner)
@@ -308,6 +342,15 @@ export class World {
         return combat?.canFollowUp(subject.id)
       case 'attacked':
         return combat?.struck(subject.id)
+      case 'can_trigger_special': {
+        if (!subject.skills.special) return false
+        const special = this.db.skill(subject.skills.special)
+        if (special.special !== 'none') return special.special === 'offensive'
+        // Miracle; otherwise a Special which is not understood
+        return special.rules.some((r) => r.effect.type === 'survive')
+          ? false
+          : undefined
+      }
     }
   }
 
@@ -321,8 +364,9 @@ export class World {
     owner: UnitState,
     foe?: UnitState,
     combat?: CombatView,
+    stat?: CombatStat,
   ): number {
-    return Math.trunc(this.hundredths(value, owner, foe, combat) / 100)
+    return Math.trunc(this.hundredths(value, owner, foe, combat, stat) / 100)
   }
 
   hundredths(
@@ -330,6 +374,8 @@ export class World {
     owner: UnitState,
     foe?: UnitState,
     combat?: CombatView,
+    /** The stat being changed, for the amounts which differ for each stat. */
+    changed?: CombatStat,
   ): number {
     return evaluate(value, {
       stat: (who, stat, visible) => {
@@ -348,6 +394,28 @@ export class World {
         if (!u) return 0
         const stats = combat?.counted(u.id, what) ?? this.counted(u, what)
         return Object.values(stats).reduce((a, b) => a + b, 0)
+      },
+      sameStat: ({ who, what, within, self }) => {
+        const u = who === 'unit' ? owner : foe
+        if (!u || !changed) return 0
+        const pool = within
+          ? this.allies(u).filter(
+              (ally) => distance(ally.position, u.position) <= within,
+            )
+          : []
+        if (self) pool.push(u)
+        return Math.max(
+          0,
+          ...pool.map(
+            (x) =>
+              (combat?.counted(x.id, what) ?? this.counted(x, what))[changed],
+          ),
+        )
+      },
+      statuses: (who, positive) => {
+        const u = who === 'unit' ? owner : foe
+        if (!u) return 0
+        return (positive ? u.positiveStatuses : u.negativeStatuses).length
       },
       damageTaken: combat?.damageTaken(owner.id) ?? 0,
       maxCooldown: this.maxCooldown(owner),
