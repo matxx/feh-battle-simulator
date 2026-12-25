@@ -145,6 +145,15 @@ export function createDatabase(raw: RawData): Database {
       definitions.set(name, known)
     }
   }
+  // `grants "foe cannot make a follow-up attack" to unit`: the text is the name of the status
+  const quoted = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null) return
+    const { effect, body } = node as { effect?: unknown; body?: unknown[] }
+    if (typeof effect === 'string' && body)
+      definitions.set(effect, new Map([[JSON.stringify(body), body]]))
+    Object.values(node).forEach(quoted)
+  }
+  raw.skillEffects.forEach((entry) => quoted(entry.effects))
   const statuses = new Map<string, CompiledSkill | null>()
 
   /** The same status is worded in several ways: keep the wording understood best. */

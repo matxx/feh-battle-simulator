@@ -67,6 +67,8 @@ export interface UnitState {
   greatTalent: CombatStats
   transformed: boolean
   acted: boolean
+  /** Combats of the turn, by who started them. */
+  combats: { own: number; foe: number }
 }
 
 export interface BattleState {
@@ -171,6 +173,14 @@ export type BattleEvent =
       skillId: string
       from: number
       to: number
+    }
+  | {
+      type: 'cleansed'
+      unit: string
+      by: string
+      skillId: string
+      statuses: string[]
+      stats: boolean
     }
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'defeated'; unit: string }

@@ -1,8 +1,9 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
 import { clamp, resolveCombat } from './combat.js'
-import type { When } from './compile.js'
+import type { Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
+  COMBAT_STATS,
   SLOTS,
   STATS,
   type Action,
@@ -19,6 +20,7 @@ import {
   type UnitSetup,
   type UnitState,
 } from './types.js'
+import { percentOf } from './values.js'
 import { distance, World, type CombatView } from './world.js'
 
 export class IllegalActionError extends Error {}
@@ -82,6 +84,7 @@ export function createEngine(db: Database): Engine {
       greatTalent: zero(),
       transformed: false,
       acted: false,
+      combats: { own: 0, foe: 0 },
     }
     unit.hp = clamp(setup.hp ?? unit.stats.hp, 1, unit.stats.hp)
     if (skills.special) {
@@ -117,21 +120,27 @@ export function createEngine(db: Database): Engine {
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     for (const unit of state.units) {
+      if (state.phase === 'player') unit.combats = { own: 0, foe: 0 }
       if (unit.team !== state.phase) continue
       unit.acted = false
       unit.bonuses = zero()
       unit.positiveStatuses = []
     }
-    runMoment(
-      state,
-      events,
-      state.units.flatMap((unit) => {
-        const own = unit.team === state.phase
-        const moments: When[] = own
-          ? ['turn_start', 'phase_start']
-          : ['phase_start', 'foe_phase_start']
-        return moments.map((when) => ({ unit, when }))
-      }),
+    const run = (own: When[], foe: When[]) =>
+      runMoment(
+        state,
+        events,
+        state.units.flatMap((unit) =>
+          (unit.team === state.phase ? own : foe).map((when) => ({
+            unit,
+            when,
+          })),
+        ),
+      )
+    run(['turn_start', 'phase_start'], ['phase_start', 'foe_phase_start'])
+    run(
+      ['turn_start_late', 'phase_start_late'],
+      ['phase_start_late', 'foe_phase_start_late'],
     )
   }
 
@@ -150,10 +159,25 @@ export function createEngine(db: Database): Engine {
       { delta: number; by: string; skillId: string }
     >()
 
-    for (const { unit, when, foe } of moments) {
+    type Turn = { unit: UnitState; when: When; foe?: UnitState; rules: Rule[] }
+    const turns = moments.flatMap(({ unit, when, foe }): Turn[] => {
+      if (foe) return [{ unit, foe, when, rules: w.combatRules(unit, foe) }]
+      const rules = w.rules(unit).filter((r) => r.when === when)
+      return [
+        { unit, foe, when, rules: rules.filter((r) => !r.group) },
+        // "at start of turn, for allies within 2 spaces": each of them has the effect
+        ...rules.flatMap((rule) =>
+          rule.group && unit.hp > 0
+            ? w
+                .targets(rule.group, unit)
+                .map((member) => ({ unit: member, foe, when, rules: [rule] }))
+            : [],
+        ),
+      ]
+    })
+    for (const { unit, when, foe, rules } of turns) {
       if (unit.hp <= 0) continue
       let transforms: boolean | undefined
-      const rules = foe ? w.combatRules(unit, foe) : w.rules(unit)
       for (const rule of rules) {
         if (rule.when !== when) continue
         const { effect, skillId } = rule
@@ -187,6 +211,33 @@ export function createEngine(db: Database): Engine {
                     kind,
                     stats: changed,
                   })
+              })
+              break
+            }
+            case 'cleanse': {
+              const removed = target.negativeStatuses.slice(0, effect.statuses)
+              const { penalties } = structuredClone(target)
+              if (
+                removed.length === 0 &&
+                !(effect.stats && Object.values(penalties).some((v) => v > 0))
+              )
+                break
+              apply.push(() => {
+                target.negativeStatuses = target.negativeStatuses.filter(
+                  (s) => !removed.includes(s),
+                )
+                // a penalty of the same moment stays
+                if (effect.stats)
+                  for (const stat of COMBAT_STATS)
+                    if (target.penalties[stat] === penalties[stat])
+                      target.penalties[stat] = 0
+                events.push({
+                  type: 'cleansed',
+                  unit: target.id,
+                  ...source,
+                  statuses: removed,
+                  stats: effect.stats,
+                })
               })
               break
             }
@@ -254,7 +305,12 @@ export function createEngine(db: Database): Engine {
             case 'hurt': {
               const value = w.value(effect.value, unit, foe, combat)
               const entry = hp.get(target) ?? { delta: 0, ...source }
-              entry.delta += effect.type === 'heal' ? value : -value
+              const rate = () =>
+                target === unit || target === foe
+                  ? (combat?.healRate(target.id) ?? w.healRate(target))
+                  : w.healRate(target)
+              entry.delta +=
+                effect.type === 'heal' ? percentOf(value, rate()) : -value
               hp.set(target, entry)
             }
           }
@@ -404,6 +460,9 @@ export function createEngine(db: Database): Engine {
           ],
           view,
         )
+        // after the effects which ask whether this combat was the first
+        unit.combats.own++
+        target.combats.foe++
         runMoment(state, events, [{ unit, when: 'after_action' }])
         break
       }

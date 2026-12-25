@@ -40,6 +40,9 @@ export interface CombatView {
   readyAtStart(id: string): boolean
   triggered(id: string): boolean
   struck(id: string): boolean
+  strikes(id: string): number
+  /** The percentage of a healing the unit receives. */
+  healRate(id: string): number
   damageTaken(id: string): number
 }
 
@@ -116,6 +119,26 @@ export class World {
     return [...this.rules(unit).filter((rule) => !rule.group), ...given]
   }
 
+  hasStatus(unit: UnitState, name: string): boolean {
+    return (
+      unit.positiveStatuses.includes(name) ||
+      unit.negativeStatuses.includes(name)
+    )
+  }
+
+  /** Outside combat: 0 with Deep Wounds, unless a skill reduces it. */
+  healRate(unit: UnitState): number {
+    const effects = this.rules(unit)
+      .filter((r) => !r.group && r.if.length === 0)
+      .map((r) => r.effect)
+    if (!effects.some((e) => e.type === 'prevent_heal' && e.who === 'unit'))
+      return 100
+    return Math.max(
+      0,
+      ...effects.map((e) => (e.type === 'resist_wounds' ? e.percent : 0)),
+    )
+  }
+
   range(unit: UnitState): number {
     return unit.skills.weapon ? this.db.skill(unit.skills.weapon).range : 0
   }
@@ -129,14 +152,25 @@ export class World {
     return Math.max(1, value)
   }
 
+  /** Null Panic keeps the status, without its effect. */
+  panicked(unit: UnitState): boolean {
+    return (
+      unit.negativeStatuses.includes('Panic') &&
+      !this.rules(unit).some(
+        ({ effect, group }) =>
+          !group && effect.type === 'neutralize' && effect.what === 'panic',
+      )
+    )
+  }
+
   bonus(unit: UnitState, stat: CombatStat): number {
     const value = unit.bonuses[stat]
-    return unit.negativeStatuses.includes('Panic') ? -value : value
+    return this.panicked(unit) ? -value : value
   }
 
   /** Bonuses reversed by Panic count as penalties. */
   counted(unit: UnitState, what: 'bonuses' | 'penalties'): CombatStats {
-    const panic = unit.negativeStatuses.includes('Panic')
+    const panic = this.panicked(unit)
     const value = (stat: CombatStat) => {
       if (what === 'bonuses') return panic ? 0 : unit.bonuses[stat]
       return unit.penalties[stat] + (panic ? unit.bonuses[stat] : 0)
@@ -209,12 +243,14 @@ export class World {
       target.who === 'allies' ? this.allies(owner) : this.foes(owner)
     ).filter(
       (u) =>
-        !filter ||
-        compare(
-          this.visibleStats(u)[filter.stat],
-          filter.op,
-          this.visibleStats(owner)[filter.stat],
-        ),
+        (!filter ||
+          compare(
+            this.visibleStats(u)[filter.stat],
+            filter.op,
+            this.visibleStats(owner)[filter.stat],
+          )) &&
+        (!target.move || this.hero(u).moveType.toLowerCase() === target.move) &&
+        (!target.status || this.hasStatus(u, target.status)),
     )
     if (target.of === 'another_foe') {
       const all = this.foes(owner)
@@ -327,10 +363,7 @@ export class World {
           return subject.positiveStatuses.length > 0 || some(subject.bonuses)
         if (condition.status === 'Penalty')
           return subject.negativeStatuses.length > 0 || some(subject.penalties)
-        return (
-          subject.positiveStatuses.includes(condition.status) ||
-          subject.negativeStatuses.includes(condition.status)
-        )
+        return this.hasStatus(subject, condition.status)
       case 'has':
         return some(
           combat?.counted(subject.id, condition.what) ??
@@ -377,6 +410,27 @@ export class World {
         return !!subject.skills.special !== condition.negated
       case 'potent_check':
         return combat && combat.spdMargin(owner.id) + condition.spd >= 0
+      case 'stat_sum_compare': {
+        const other = pick(condition.other)
+        if (!other) return undefined
+        const sum = (u: UnitState, stats: CombatStat[]) => {
+          const inCombat = condition.visible ? null : combat?.stats(u.id)
+          const values = inCombat ?? this.visibleStats(u)
+          return stats.reduce((total, stat) => total + values[stat], 0)
+        }
+        return compare(
+          sum(subject, condition.stats),
+          condition.op,
+          sum(other, condition.otherStats) + condition.plus,
+        )
+      }
+      case 'first_combat': {
+        if (!combat) return undefined
+        const own = combat.attackerId === subject.id
+        if (condition.by && (condition.by === condition.who) !== own)
+          return false
+        return subject.combats[own ? 'own' : 'foe'] === 0
+      }
       case 'attacked':
         return combat?.struck(subject.id)
       case 'value':
@@ -468,6 +522,13 @@ export class World {
         new Set(
           this.targets(target, owner, foe).flatMap((u) => this.hero(u).games),
         ).size,
+      statusTypes: () =>
+        new Set(
+          this.living.flatMap((u) => [
+            ...u.positiveStatuses,
+            ...u.negativeStatuses,
+          ]),
+        ).size,
       greatTalent: (who, stat) => pick(who)?.greatTalent[stat] ?? 0,
       statuses: (who, positive) => {
         const u = pick(who)
@@ -501,6 +562,10 @@ export class World {
       damageTaken: (who) => {
         const u = pick(who)
         return (u && combat?.damageTaken(u.id)) ?? 0
+      },
+      strikes: (who) => {
+        const u = pick(who)
+        return (u && combat?.strikes(u.id)) ?? 0
       },
       check: (condition) => this.check(condition, owner, foe, combat),
     })

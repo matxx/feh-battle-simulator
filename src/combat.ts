@@ -124,6 +124,8 @@ class Combat {
       readyAtStart: (id) => get(id).readyAtStart,
       triggered: (id) => get(id).triggered,
       struck: (id) => get(id).strikes > 0,
+      strikes: (id) => get(id).strikes,
+      healRate: (id) => this.healRate(get(id)),
       damageTaken: (id) => get(id).damageTaken,
     }
   }
@@ -211,6 +213,14 @@ class Combat {
     )
   }
 
+  private healRate(f: Fighter): number {
+    if (!this.suffers(f, 'prevent_heal')) return 100
+    return Math.max(
+      0,
+      ...this.effects(f, 'resist_wounds').map(({ effect }) => effect.percent),
+    )
+  }
+
   run(): CombatResult {
     const { a, d } = this
     this.computeTriangle()
@@ -246,6 +256,14 @@ class Combat {
         const hit = effect.who === 'unit' ? f : foe
         hit.hp = Math.max(1, hit.hp - effect.value)
       }
+    }
+    for (const f of [a, d]) {
+      const amounts = this.effects(f, 'heal_before_combat').map(({ effect }) =>
+        this.whole(effect.value, f),
+      )
+      if (amounts.length === 0) continue
+      const heal = percentOf(Math.max(...amounts), this.healRate(f))
+      f.hp = Math.min(f.unit.stats.hp, f.hp + heal)
     }
 
     this.fight(order)
@@ -292,10 +310,12 @@ class Combat {
 
   // --- before the strikes ---
 
-  /** "Disables skills of all foes excluding foe in combat". */
+  /** "Disables skills of all foes excluding foe in combat", and Feud. */
   private silenceOtherFoes() {
     const fighters = [this.a, this.d]
     for (const f of fighters) {
+      if (this.has(f, 'silence_allies'))
+        for (const u of this.world.allies(f.unit)) this.silenced.add(u)
       if (!this.has(f, 'silence_other_foes')) continue
       for (const u of this.world.foes(f.unit))
         if (u !== this.foeOf(f).unit) this.silenced.add(u)
@@ -340,14 +360,23 @@ class Combat {
       if (effect.specialOnly || effect.value.aoe)
         fixed += this.hundredths(effect.value, a)
     }
-    const damage = reduceByPercents(
-      percentOf(base, percent) + Math.trunc(fixed / 100),
-      [
-        ...this.dodges(d),
-        ...this.effects(d, 'reduce')
-          .filter(({ effect }) => effect.aoe && effect.percent !== undefined)
-          .map(({ effect }) => this.whole(effect.percent!, d)),
-      ].map((p) => [p]),
+    const reductions = this.effects(d, 'reduce')
+      .map(({ effect }) => effect)
+      .filter((effect) => effect.aoe)
+    const flat = reductions.reduce(
+      (sum, { flat }) => sum + (flat ? this.hundredths(flat, d) : 0),
+      0,
+    )
+    const percents = [
+      ...this.dodges(d),
+      ...reductions.flatMap(({ percent: p }) => (p ? [this.whole(p, d)] : [])),
+    ]
+    const damage = Math.max(
+      0,
+      reduceByPercents(
+        percentOf(base, percent) + Math.trunc(fixed / 100),
+        percents.map((p) => [p]),
+      ) - Math.trunc(flat / 100),
     )
     d.hp = Math.max(1, d.hp - damage)
     d.damageTaken += damage
@@ -589,10 +618,17 @@ class Combat {
       !this.suffers(to, 'prevent_special') &&
       this.shieldPercent(to) > 0
     const { raw, reduced } = this.damage(by, to, kind, special, shield)
-    const damage = potent ? percentOf(reduced, potent) : reduced
+    // percentages of the final damage, one after the other
+    const scales = [by, to].flatMap((giver) =>
+      this.effects(giver, 'scale_damage')
+        .filter(({ effect }) => this.side(giver, effect.who) === by)
+        .map(({ effect }) => effect.percent),
+    )
+    if (potent) scales.push(potent)
+    const damage = scales.reduce(percentOf, reduced)
 
     let left = to.hp - damage
-    const before = potent ? percentOf(raw, potent) : raw
+    const before = scales.reduce(percentOf, raw)
     let kept = before - damage
     if (left <= 0) {
       left = this.survives(to) ? 1 : 0
@@ -605,7 +641,8 @@ class Combat {
     to.damageTaken += damage
 
     let healed = 0
-    if (!this.suffers(by, 'prevent_heal')) {
+    const rate = this.healRate(by)
+    if (rate > 0) {
       let heal = 0
       const sources: Rule['when'][] = special
         ? ['on_hit', 'on_special']
@@ -624,7 +661,7 @@ class Combat {
         ))
           heal += percentOf(damage, effect.percent)
       }
-      const hp = Math.min(by.unit.stats.hp, by.hp + heal)
+      const hp = Math.min(by.unit.stats.hp, by.hp + percentOf(heal, rate))
       healed = hp - by.hp
       by.hp = hp
     }
@@ -656,7 +693,11 @@ class Combat {
         Number(x.rule.skillId === f.unit.skills.special) -
         Number(y.rule.skillId === f.unit.skills.special),
     )
+    const onlySpecial =
+      this.neutralizes(this.foeOf(f), 'foe_non_special_miracle') ||
+      this.neutralizes(f, 'unit_non_special_miracle')
     for (const { rule } of rules) {
+      if (onlySpecial && rule.skillId !== f.unit.skills.special) continue
       if (rule.skillId === f.unit.skills.special) {
         if (f.cooldown !== 0 || this.suffers(f, 'prevent_special')) continue
         f.cooldown = f.maxCooldown
@@ -760,8 +801,10 @@ class Combat {
     let atk = by.stats!.atk
     if (this.isEffective(by)) atk += percentOf(atk, 50)
     if (by.triangle !== 0) {
-      const adept = this.effects(by, 'triangle_adept').map(
-        ({ effect }) => effect.percent,
+      const adept = [by, to].flatMap((giver) =>
+        this.effects(giver, 'triangle_adept')
+          .filter(({ effect }) => this.side(giver, effect.who) === by)
+          .map(({ effect }) => effect.percent),
       )
       // Triangle Adept and gem weapons do not add up
       atk += percentOf(atk, 20 + Math.max(0, ...adept)) * by.triangle
@@ -775,6 +818,14 @@ class Combat {
       : damage
   }
 
+  /** Exposure, in hundredths. */
+  private vulnerability(f: Fighter): number {
+    return this.effects(f, 'vulnerable').reduce(
+      (sum, { effect }) => sum + this.hundredths(effect.value, f),
+      0,
+    )
+  }
+
   /** The number the game shows: without Special, reductions and effects which change during the combat. */
   private forecastDamage(by: Fighter, to: Fighter): number {
     let fixed = 0
@@ -782,6 +833,7 @@ class Combat {
       if (!effect.specialOnly && !isSituational(rule))
         fixed += this.hundredths(effect.value, by)
     }
+    fixed += this.vulnerability(to)
     const base = Math.max(0, this.rawBase(by, to))
     return Math.max(0, this.staff(by, base + Math.trunc(fixed / 100)))
   }
@@ -822,6 +874,7 @@ class Combat {
       if (special || !effect.specialOnly)
         fixed += this.hundredths(effect.value, by)
     }
+    fixed += this.vulnerability(to)
     // two of these skills do not deal the same damage twice
     const reflected = this.effects(by, 'reflect').map(
       ({ effect }) => by.reducedDamage[effect.strikes],
@@ -842,6 +895,7 @@ class Combat {
     let flat = 0
     const percents: number[][] = []
     const ignores =
+      this.neutralizes(to, 'unit_non_special_damage_reduction') ||
       this.has(by, 'ignore_reduction') ||
       (special && this.has(by, 'ignore_reduction', 'on_special'))
     const pierces = this.effects(by, 'pierce_reduction').map(
@@ -872,9 +926,12 @@ class Combat {
     }
     for (const percent of this.dodges(to)) add(percent, false)
     if (shield) percents.push([this.shieldPercent(to)])
-    return Math.max(
-      0,
-      reduceByPercents(damage, percents) - Math.trunc(flat / 100),
+    const caps = this.effects(to, 'damage_cap')
+      .filter(({ effect }) => ['all', kind].includes(effect.strikes))
+      .map(({ effect }) => effect.value)
+    return Math.min(
+      ...caps,
+      Math.max(0, reduceByPercents(damage, percents) - Math.trunc(flat / 100)),
     )
   }
 }

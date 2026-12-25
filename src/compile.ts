@@ -29,6 +29,9 @@ export interface Target {
   splash?: number
   /** Center of the area, default `unit`; `another_foe`: those with another foe around. */
   of?: Side | 'another_foe'
+  /** Only the units with this status, or of this movement type. */
+  status?: string
+  move?: string
   /** Only the units with, for example, Res < unit's Res. */
   filter?: { stat: CombatStat; op: Op }
 }
@@ -82,6 +85,18 @@ export type Condition =
   | { type: 'has_special'; who: Side; negated: boolean }
   /** Spd is enough for a follow-up when this much less is necessary. */
   | { type: 'potent_check'; spd: number }
+  | {
+      type: 'stat_sum_compare'
+      who: Side
+      stats: CombatStat[]
+      op: Op
+      other: Side
+      otherStats: CombatStat[]
+      plus: number
+      visible: boolean
+    }
+  /** The first combat of the turn among those started by `by`, or by the one who started this combat. */
+  | { type: 'first_combat'; who: Side; by?: Side }
   | { type: 'moved_and_initiates'; who: Side | 'either' }
   | { type: 'attacked'; who: Side }
   | { type: 'can_trigger_special'; who: Side }
@@ -145,6 +160,10 @@ export type Effect =
         | 'foe_special_charge_bonus'
         | 'special_charge_effects'
         | 'unit_counter_prevention'
+        | 'panic'
+        | 'foe_non_special_miracle'
+        | 'unit_non_special_miracle'
+        | 'unit_non_special_damage_reduction'
     }
   | { type: 'damage'; value: Value; specialOnly: boolean }
   | { type: 'ignore_reduction' }
@@ -184,8 +203,23 @@ export type Effect =
   /** The next attack deals what was reduced from the foe's attacks. */
   | { type: 'reflect'; strikes: 'first' | 'all' }
   /** Added to the 20% of the weapon triangle. */
-  | { type: 'triangle_adept'; percent: number }
+  | { type: 'triangle_adept'; who: Side; percent: number }
+  | {
+      type: 'damage_cap'
+      value: number
+      strikes: 'all' | 'first' | 'follow_up'
+    }
+  /** Deep Wounds: this percentage of the healing is kept. */
+  | { type: 'resist_wounds'; percent: number }
+  /** Remove penalties: `statuses` is how many of the negative statuses, from the first. */
+  | { type: 'cleanse'; target: Target; stats: boolean; statuses: number }
   | { type: 'silence_other_foes' }
+  | { type: 'silence_allies' }
+  /** The foe's attacks deal more damage to the unit. */
+  | { type: 'vulnerable'; value: Value }
+  /** "Calculates damage from foe's attacks at 80%". */
+  | { type: 'scale_damage'; who: Side; percent: number }
+  | { type: 'heal_before_combat'; value: Value }
   | {
       type: 'great_talent'
       target: Target
@@ -209,6 +243,10 @@ export type When =
   | 'turn_start'
   | 'phase_start'
   | 'foe_phase_start'
+  // once the effects of the start of the turn are applied
+  | 'turn_start_late'
+  | 'phase_start_late'
+  | 'foe_phase_start_late'
   | 'after_action'
   | 'combat'
   | 'on_special'
@@ -254,6 +292,9 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   start_of_phase: { when: ['phase_start'] },
   start_of_player_phase: { when: ['turn_start'] },
   start_of_enemy_phase: { when: ['foe_phase_start'] },
+  after_start_of_turn: { when: ['turn_start_late'] },
+  after_start_of_phase: { when: ['phase_start_late'] },
+  after_start_of_enemy_phase: { when: ['foe_phase_start_late'] },
   start_of_combat: { when: ['combat'] },
   combat: { when: ['combat'] },
   after_combat: { when: ['after_combat'] },
@@ -287,6 +328,10 @@ const MAP_EFFECTS = new Set([
   'range_from_weapon',
   // Savior is not simulated: who fights is chosen by the caller
   'disable_foe_savior',
+  'neutralize_extra_movement',
+  'ignore_terrain',
+  'prevent_warp',
+  'difficult_terrain',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -308,6 +353,18 @@ const HARMLESS_NOTES = [
   /^from skills like Fortify, Rally, etc\.?$/,
   /^otherwise, unit reverts$/,
   /^excluding unit$/,
+  /^bonuses converted into penalties$/,
+  /^Even though the effect is neutralized, the Panic status remains/,
+  /^calculates each stat (bonus|penalty) independently$/,
+  /^excluding effects from ?【Phantom】$/,
+  /^does not apply to impassable terrain$/,
+  /^including (from )?area-of-effect Specials$/,
+  /^triggers after effects that deal damage as combat begins$/,
+  /^cannot exceed the unit's maximum Special cooldown$/,
+  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/,
+  // the effects of a moment are all decided before any of them applies
+  /^(does not apply to|excludes) ?【?Penalty】? effects (that are|being) applied at the same time$/,
+  /^neutralizes the first applicable Penalty effects on unit's or ally's list of active effects$/,
   /^even if foe initiates combat, unit attacks twice$/,
   /^triggers even if 0 damage is dealt\.?$/i,
   /^cannot exceed (the )?foe's maximum Special cooldown\.?$/i,
@@ -451,11 +508,17 @@ class Compiler {
       this.group(node, parent)
       return
     }
+    // the limit of a sentence is on its last effect: the others are not concerned
+    const limited = hasLimit(node.effects?.at(-1) ?? {})
+    const own = ((node.notes ?? []) as Node[]).filter(
+      (n) =>
+        !limited || CHANGING_NOTES.test(unreadNote(n.text ?? '', true) ?? ''),
+    )
     const ctx: Context = {
       timing: node.timing ?? parent.timing,
       scope: node.scope ?? parent.scope,
       conditions: node.if ? [...parent.conditions, node.if] : parent.conditions,
-      notes: [...parent.notes, ...(node.notes ?? [])],
+      notes: [...parent.notes, ...own],
       group: parent.group,
       variables: { ...parent.variables, ...node.variables },
       uses: usesOf(node) ?? parent.uses,
@@ -473,7 +536,7 @@ class Compiler {
     for (const also of (node.also ?? []) as Node[]) {
       this.clause(also, { ...ctx, notes: parent.notes })
     }
-    for (const note of node.notes ?? []) this.note(note)
+    for (const note of node.notes ?? []) this.note(note, limited)
   }
 
   /** A sentence known by a name: how a skill works, rather than an effect. */
@@ -528,10 +591,11 @@ class Compiler {
     this.inGroup = false
   }
 
-  private note(note: Node | string) {
+  /** `limited`: the amount this note is about has a limit, read with it. */
+  private note(note: Node | string, limited = false) {
     const text = typeof note === 'string' ? note : note.text
     if (text === undefined) return
-    const unread = unreadNote(text)
+    const unread = unreadNote(text, limited)
     if (unread) this.ignore({ text: unread }, 'note')
   }
 
@@ -566,6 +630,15 @@ class Compiler {
         kind,
       )
     if (MAP_EFFECTS.has(node.type) || isMapKeyword(node)) return ignore('map')
+    // what an Assist does when it is used; its passive effects have a moment
+    if (this.skill.slot === 'assist' && !ctx.timing && scope !== 'combat') {
+      if (
+        !(node.items ?? [node]).some(
+          (i: Node) => i.type === 'stats' || i.type === 'permanent_stats',
+        )
+      )
+        return ignore('map')
+    }
     if (ctx.conditions.some((c) => mentions(c, MAP_CONDITIONS)))
       return ignore('map')
 
@@ -618,7 +691,6 @@ class Compiler {
       timing = { when: [trigger] }
     }
     if (timing.if) conditions.push(timing.if)
-    if (ctx.group && !GROUP_MOMENTS.includes(timing.when[0]!)) return ignore()
 
     const notes = [...ctx.notes, ...((node.notes ?? []) as Node[])]
     const effects = this.translate(node, {
@@ -630,8 +702,11 @@ class Compiler {
       uses: ctx.uses?.count,
     })
     if (!effects) return ignore()
-    if (notes.some((n) => CHANGING_NOTES.test(unreadNote(n.text ?? '') ?? '')))
-      return ignore()
+    // a limit is read with the amount it follows
+    const limited = hasLimit(node)
+    const changes = (n: Node) =>
+      CHANGING_NOTES.test(unreadNote(n.text ?? '', limited) ?? '')
+    if (notes.some(changes)) return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     if (
       ctx.uses &&
@@ -641,7 +716,7 @@ class Compiler {
       return ignore()
     // the parts of a condition the engine cannot check: true only when another part of an "or" is
     if (conditions.some(hasUnknown)) ignore('note')
-    for (const note of (node.notes ?? []) as Node[]) this.note(note)
+    for (const note of (node.notes ?? []) as Node[]) this.note(note, limited)
 
     for (const { effect, when } of effects) {
       for (const moment of when ? [when] : timing.when) {
@@ -710,26 +785,43 @@ class Compiler {
             ? null
             : one({ type: 'cooldown', target: to, value })
         }
-        const before = /^(unit|foe)'s first (attack|follow-up attack)$/.exec(
-          node.before,
-        )
-        if (!before) return null
-        return one({
-          type: 'cooldown',
-          target: to,
-          value,
-          before: {
-            who: before[1] as Side,
-            strike: before[2] === 'attack' ? 'first' : 'follow_up',
+        const moments = String(node.before)
+          .split(' and before ')
+          .map((text) =>
+            /^(unit|foe)'s first (attack|follow-up attack)$/.exec(text),
+          )
+        if (moments.some((m) => m === null)) return null
+        return moments.map((m) => ({
+          effect: {
+            type: 'cooldown',
+            target: to,
+            value,
+            before: {
+              who: m![1] as Side,
+              strike: m![2] === 'attack' ? 'first' : 'follow_up',
+            },
           },
-        })
+        }))
       }
 
       case 'special_charge':
         return this.charge(node)
 
       case 'neutralize':
-        return one(neutralize(node))
+        // Null Panic: the bonuses count again, in and out of combat
+        if (node.what === 'panic' && ctx.when === 'combat')
+          return one({ type: 'neutralize', what: 'panic' }, 'passive')
+        return one(cleanse(node) ?? neutralize(node))
+      case 'damage_cap':
+        return one({
+          type: 'damage_cap',
+          value: node.value,
+          strikes: node.on ?? 'all',
+        })
+      case 'reduce_status_effect':
+        return node.status === 'Deep Wounds'
+          ? one({ type: 'resist_wounds', percent: node.percent })
+          : null
 
       case 'damage':
       case 'special_damage': {
@@ -747,8 +839,12 @@ class Compiler {
       // "foe suffers +10 damage"
       case 'damage_taken': {
         const value = ctx.read(node.value)
-        if (!value || node.who !== 'foe') return null
-        return one({ type: 'damage', value, specialOnly: false })
+        if (!value || !isSide(node.who)) return null
+        return one(
+          node.who === 'foe'
+            ? { type: 'damage', value, specialOnly: false }
+            : { type: 'vulnerable', value },
+        )
       }
 
       case 'pierce_damage_reduction':
@@ -788,6 +884,18 @@ class Compiler {
         return one({ type: 'survive' }, 'would_die')
       case 'reflect_damage':
         return one({ type: 'reflect', strikes: node.strikes })
+      case 'disable_ally_skills':
+        return one({ type: 'silence_allies' })
+      case 'damage_scale':
+        return one({
+          type: 'scale_damage',
+          who: node.who,
+          percent: node.percent,
+        })
+      case 'precombat_heal': {
+        const value = ctx.read(node.value)
+        return one(value && { type: 'heal_before_combat', value })
+      }
       case 'disable_foe_skills_outside_combat':
         return one({ type: 'silence_other_foes' })
       // Triangle Adept: "with advantage, +20%; with disadvantage, -20%"
@@ -795,12 +903,14 @@ class Compiler {
         const triangle = ctx.conditions.find((c) =>
           /^triangle_/.test(c.type),
         )?.type
-        const sign = { triangle_advantage: 1, triangle_disadvantage: -1 }[
-          triangle as string
-        ]
-        if (!sign || node.percent * sign <= 0 || String(node.stats) !== 'atk')
-          return null
-        return one({ type: 'triangle_adept', percent: node.percent * sign })
+        // the foe has the opposite of the unit
+        const sign =
+          { triangle_advantage: 1, triangle_disadvantage: -1 }[
+            triangle as string
+          ]! * (node.who === 'foe' ? -1 : 1)
+        const percent = node.percent * sign
+        if (!(percent > 0) || String(node.stats) !== 'atk') return null
+        return one({ type: 'triangle_adept', who: node.who ?? 'unit', percent })
       }
       case 'great_talent': {
         const to = target(node.target)
@@ -888,9 +998,9 @@ class Compiler {
       if (item.type === 'permanent_stats') continue
       const to = target(node.target)
       if (!to) return null
-      if (item.type === 'status') {
+      if (item.type === 'status' || item.type === 'effect') {
         if (permanents.length > 0) {
-          this.ignore({ text: item.status }, 'map')
+          this.ignore({ text: item.status ?? item.effect }, 'map')
           continue
         }
         if (when === 'combat') return null
@@ -898,7 +1008,7 @@ class Compiler {
           effect: {
             type: 'status',
             target: to,
-            status: item.status,
+            status: item.status ?? item.effect,
             positive: node.type === 'grant',
           },
         })
@@ -1004,6 +1114,20 @@ function permanent(nodes: Node[]): Effect | null {
   return { type: 'permanent_stats', stats }
 }
 
+/** "Neutralizes any Penalty on unit", outside combat. */
+function cleanse(node: Node): Effect | null {
+  const statuses = node.what === 'penalty_effects'
+  if ((!statuses && node.what !== 'stat_penalties') || node.who !== 'unit')
+    return null
+  return {
+    type: 'cleanse',
+    target: { who: 'unit' },
+    // any Penalty: the stats too
+    stats: !statuses || node.stat_penalties === true || !node.count,
+    statuses: statuses ? (node.count ?? Infinity) : 0,
+  }
+}
+
 function neutralize(node: Node): Effect | null {
   switch (node.what) {
     case 'bonuses':
@@ -1019,6 +1143,12 @@ function neutralize(node: Node): Effect | null {
       return { type: 'neutralize_effective', against: node.against }
     case 'foe_non_special_damage_reduction':
       return { type: 'ignore_reduction' }
+    case 'special_charge_penalty':
+      return { type: 'neutralize', what: 'unit_special_charge_penalty' }
+    case 'panic':
+    case 'foe_non_special_miracle':
+    case 'unit_non_special_miracle':
+    case 'unit_non_special_damage_reduction':
     case 'follow_up_blockers':
     case 'follow_up_guarantees':
     case 'unit_follow_up_prevention':
@@ -1044,9 +1174,14 @@ const TARGET_KEYS = new Set([
   'of',
   'splash',
   'filter',
+  'status',
+  'move',
 ])
 
 function target(node: Node): Target | null {
+  // Pair Up is not simulated: the unit is alone
+  if (node.who === 'pair_up_cohort' && node.include === 'unit')
+    return { who: 'unit' }
   if (!['unit', 'foe', 'allies', 'foes', 'nearest_foes'].includes(node.who))
     return null
   if (Object.keys(node).some((key) => !TARGET_KEYS.has(key))) return null
@@ -1065,7 +1200,10 @@ function allowed(effect: Effect, when: When): boolean {
     case 'max_cooldown':
     case 'special_aoe':
       return when === 'passive'
+    case 'neutralize':
+      return when === (effect.what === 'panic' ? 'passive' : 'combat')
     case 'visible_stats':
+    case 'cleanse':
     case 'great_talent':
     case 'status':
       return isMapMoment(when)
@@ -1096,6 +1234,9 @@ function isMapMoment(when: When): boolean {
     'turn_start',
     'phase_start',
     'foe_phase_start',
+    'turn_start_late',
+    'phase_start_late',
+    'foe_phase_start_late',
     'after_action',
     'after_combat',
   ].includes(when)
@@ -1103,15 +1244,6 @@ function isMapMoment(when: When): boolean {
 
 /** Sentences such as "calculates each stat bonus independently". */
 const INDEPENDENT = ['stat_bonus_independent', 'stat_penalty_independent']
-
-/** Moments of a combat: a group clause is not run at the other ones. */
-const GROUP_MOMENTS: When[] = [
-  'combat',
-  'on_special',
-  'on_hit',
-  'would_die',
-  'after_combat',
-]
 
 /** Effects a group of foes may have: the others could be for the owner of the skill. */
 const FOE_GROUP_EFFECTS = new Set([
@@ -1223,7 +1355,32 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
     }
   }
   const result = visit(clause)
-  return certain ? result : null
+  return certain ? (renameValues(result, names) as Node) : null
+}
+
+function conditionAboutOwner(node: Node): boolean {
+  if (node.any || node.all)
+    return [...(node.any ?? []), ...(node.all ?? [])].some(conditionAboutOwner)
+  const known = ['foe', 'ally', 'unit_or_ally']
+  return (
+    !known.includes(node.who) ||
+    (node.other !== undefined && !known.includes(node.other))
+  )
+}
+
+/** "20% of unit's or ally's Spd": the amounts read the member. */
+function renameValues(node: unknown, names: string[]): unknown {
+  if (Array.isArray(node)) return node.map((n) => renameValues(n, names))
+  if (typeof node !== 'object' || node === null) return node
+  return Object.fromEntries(
+    Object.entries(node).map(([key, child]) => {
+      if (!['of', 'who', 'other'].includes(key))
+        return [key, renameValues(child, names)]
+      const own = (who: unknown) =>
+        names.includes(who as string) ? 'unit' : who
+      return [key, Array.isArray(child) ? child.map(own) : own(child)]
+    }),
+  )
 }
 
 /** "20% of unit's Res", "number of allies within 2 spaces": maybe of the owner rather than of the member. */
@@ -1233,12 +1390,17 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
   if (Array.isArray(value)) return value.some((v) => aboutOwner(v, variables))
   if (typeof value !== 'object' || value === null) return false
   const node = value as Node
-  if (node.if || node.count || node.among || node.difference) return true
+  if (node.count || node.among || node.difference) return true
+  if (node.if && conditionAboutOwner(node.if)) return true
   if (node.variable) return aboutOwner(node.variable, variables)
   if (node.of !== undefined)
-    return [node.of].flat().some((who) => who !== 'foe' && who !== 'changed')
+    // a member named in the text is not the owner
+    return [node.of]
+      .flat()
+      .some((who) => !['foe', 'changed', 'ally', 'unit_or_ally'].includes(who))
   if (node.max_cooldown || node.cooldown || node.damage_taken) return true
   if (node.spaces_moved) return node.spaces_moved !== 'initiator'
+  if (node.great_talent && node.of === undefined) return true
   return [
     'formula',
     'cases',
@@ -1298,15 +1460,17 @@ const READ_NOTES = [
 ]
 
 /** The parts of a note the engine does not know, or null. */
-function unreadNote(text: string): string | null {
+function unreadNote(text: string, limited = false): string | null {
   const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
   if (HARMLESS_NOTES.some((p) => p.test(text))) return null
   const parts = text
+    // kept with the amount it limits
     .split(/; |\. (?=[A-Z])/)
     .map((part) => part.replace(/\.$/, ''))
     .filter(
       (part) =>
         !HARMLESS_NOTES.some((p) => p.test(part)) &&
+        !(limited && /^(max|min):? \+?\d+%?$/.test(part)) &&
         !(defines ? READ_NOTES : READ_NOTES.slice(3)).some((p) =>
           p.test(part),
         ) &&
@@ -1314,6 +1478,15 @@ function unreadNote(text: string): string | null {
         !(READ_NOTES[1]!.test(text) && /grants \+\d+$/.test(part)),
     )
   return parts.length > 0 ? parts.join('; ') : null
+}
+
+/** An amount with its `max` or `min`. */
+function hasLimit(node: Node): boolean {
+  return [
+    node.value,
+    node.percent,
+    ...(node.items ?? []).map((i: Node) => i.value),
+  ].some((v) => v?.max !== undefined || v?.min !== undefined)
 }
 
 function hasNoStack(node: Node): boolean {
@@ -1370,7 +1543,27 @@ function condition(
         ? { type: node.type, who, negated: node.negated ?? false }
         : unknown
     case 'potent_check':
-      return { type: 'potent_check', spd: node.spd }
+      return who === 'unit' ? { type: 'potent_check', spd: node.spd } : unknown
+    case 'count_compare': {
+      const value = parseValue(node, reader)
+      return value
+        ? { type: 'value', value, op: node.op, than: node.value }
+        : unknown
+    }
+    case 'stat_sum_compare':
+      if (!isSide(who) || !isSide(node.other)) return unknown
+      return {
+        type: 'stat_sum_compare',
+        who,
+        stats: node.stats,
+        op: node.op,
+        other: node.other,
+        otherStats: node.other_stats,
+        plus: node.plus,
+        visible: visible && node.at !== 'combat',
+      }
+    case 'first_combat_of_turn':
+      return isSide(who) ? { type: 'first_combat', who, by: node.by } : unknown
     case 'hp_percent':
       return isSide(who)
         ? { type: 'hp_percent', who, op: node.op, value: node.value }

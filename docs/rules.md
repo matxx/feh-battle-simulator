@@ -37,6 +37,16 @@ being ready.
 - "Number of Bonus (or Penalty) effects active, excluding stat bonuses" counts the statuses of the unit.
 - "Current bonus on each stat" is read stat by stat, and is 0 when that bonus is neutralized.
 
+- An effect granted in quotes ("foe cannot make a follow-up attack") is a status too, named by its text.
+- Panic neutralized (Null Panic): the bonuses count again, the status stays.
+- Deep Wounds: no healing, unless a skill reduces its effect; then that percentage is healed.
+
+## Start of turn
+
+"After start-of-turn skills trigger" is a second moment: it sees what the first one gave, and removes it when it
+neutralizes penalties. "First combat this turn" counts the combats of the unit since the start of the player phase, by who
+initiated them.
+
 ## Great Talent
 
 [Great Talent](https://feheroes.fandom.com/wiki/Great_Talent) raises the stats of the unit until the end of the battle.
@@ -68,6 +78,8 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
 - "Unit's next attack deals damage = total damage reduced" ([source](https://feheroes.fandom.com/wiki/Reflex)): all
   reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
   When the unit survives with 1 HP, all the damage but 1 counts as reduced.
+- "Reduces damage to a maximum of X" comes after every other reduction.
+- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
 - A skill that survives a fatal strike is used before the Special Miracle.
 
 ## After combat
@@ -89,4 +101,5 @@ The sources above do not settle these points:
 - whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
+- the rounding of "calculates damage at X%" (rounded down after each percentage here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).

@@ -27,6 +27,8 @@ type Formula =
     }
   | { type: 'difference'; stat: CombatStat; start: boolean }
   | { type: 'count' | 'titles'; target: Target }
+  /** Different statuses active on the map. */
+  | { type: 'status_types' }
   | { type: 'great_talent'; stats: CombatStat[]; of: Side }
   | { type: 'statuses'; positive: boolean; of: Side[] }
   | {
@@ -40,7 +42,10 @@ type Formula =
   /** The bonus or penalty on the stat being changed. */
   | { type: 'each'; kind: Kind; who?: Side; among?: Target }
   | { type: 'spaces_moved'; who: Side | 'initiator' }
-  | { type: 'max_cooldown' | 'cooldown' | 'damage_taken'; who: Side }
+  | {
+      type: 'max_cooldown' | 'cooldown' | 'damage_taken' | 'strikes'
+      who: Side
+    }
   /** X, Y or Z: the first case whose condition is met. */
   | { type: 'variable'; cases: { if?: Condition; value: Value }[] }
 
@@ -124,6 +129,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
   }
+  if ('status_types' in node) return { type: 'status_types' }
   if ('titles' in node) {
     const target = reader.target(node.titles as Raw)
     return target && { type: 'titles', target }
@@ -184,7 +190,12 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       type: 'spaces_moved',
       who: node.spaces_moved as Side | 'initiator',
     }
-  for (const type of ['max_cooldown', 'cooldown', 'damage_taken'] as const) {
+  for (const type of [
+    'max_cooldown',
+    'cooldown',
+    'damage_taken',
+    'strikes',
+  ] as const) {
     if (!(type in node)) continue
     const who = side(node[type])
     return who && { type, who }
@@ -242,6 +253,7 @@ export interface ValueContext {
   difference(stat: CombatStat, start: boolean): number
   count(target: Target): number
   titles(target: Target): number
+  statusTypes(): number
   greatTalent(who: Side, stat: CombatStat): number
   statuses(who: Side, positive: boolean): number
   total(who: Side, kind: Kind, stat?: CombatStat): number
@@ -251,6 +263,8 @@ export interface ValueContext {
   maxCooldown(who: Side): number
   cooldown(who: Side): number
   damageTaken(who: Side): number
+  /** Attacks made so far in the combat. */
+  strikes(who: Side): number
   check(condition: Condition): boolean | undefined
 }
 
@@ -288,6 +302,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return Math.abs(ctx.difference(node.stat, node.start)) * 100
     case 'count':
       return ctx.count(node.target) * 100
+    case 'status_types':
+      return ctx.statusTypes() * 100
     case 'titles':
       return ctx.titles(node.target) * 100
     case 'great_talent':
@@ -323,6 +339,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.cooldown(node.who) * 100
     case 'damage_taken':
       return ctx.damageTaken(node.who) * 100
+    case 'strikes':
+      return ctx.strikes(node.who) * 100
   }
 }
 
