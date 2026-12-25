@@ -102,6 +102,17 @@ export function isOnMap(map: BattleMap, { x, y }: Position): boolean {
   )
 }
 
+/** Every space of the map which passes the test. */
+export function spacesOf(
+  map: BattleMap,
+  test: (p: Position) => boolean,
+): Position[] {
+  const found: Position[] = []
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++) if (test({ x, y })) found.push({ x, y })
+  return found
+}
+
 export function terrainAt(map: BattleMap, { x, y }: Position): TerrainInfo {
   return TERRAINS[map.terrain[y]![x]!]
 }

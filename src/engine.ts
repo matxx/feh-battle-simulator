@@ -21,11 +21,20 @@ import {
   type Team,
   type UnitSetup,
   type UnitState,
+  type VeinSpace,
 } from './types.js'
 import { percentOf } from './values.js'
 import { Movement, type MoveMade } from './movement.js'
-import { isOnMap, TERRAINS, terrainAt } from './terrain.js'
+import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type CombatView } from './world.js'
+
+/** Damage outside combat which does not come from a skill of the moment. */
+interface Hurt {
+  unit: UnitState
+  value: number
+  by: string
+  skillId: string
+}
 
 export class IllegalActionError extends Error {}
 
@@ -49,7 +58,7 @@ export function createEngine(db: Database): Engine {
   const other = (team: Team): Team => (team === 'player' ? 'enemy' : 'player')
   const zero = (): CombatStats => ({ atk: 0, spd: 0, def: 0, res: 0 })
   const world = (state: BattleState) =>
-    new World(db, state.units, state.turn, state.map)
+    new World(db, state.units, state.turn, state.map, state.veins)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
   function stats(heroId: string, skills: SkillSet): Stats {
@@ -121,6 +130,7 @@ export function createEngine(db: Database): Engine {
     const state: BattleState = {
       schema: 1,
       map: createMap(setup.map),
+      veins: [],
       turn: 1,
       phase: 'player',
       units: [
@@ -147,7 +157,9 @@ export function createEngine(db: Database): Engine {
       unit.bonuses = zero()
       unit.positiveStatuses = []
     }
-    const run = (own: When[], foe: When[]) =>
+    for (const vein of state.veins) if (vein.team === state.phase) vein.turns--
+    state.veins = state.veins.filter((v) => v.turns > 0)
+    const run = (own: When[], foe: When[], hurt?: Hurt[]) =>
       runMoment(
         state,
         events,
@@ -157,12 +169,38 @@ export function createEngine(db: Database): Engine {
             when,
           })),
         ),
+        undefined,
+        hurt,
       )
-    run(['turn_start', 'phase_start'], ['phase_start', 'foe_phase_start'])
+    run(
+      ['turn_start', 'phase_start'],
+      ['phase_start', 'foe_phase_start'],
+      veinDamage(state),
+    )
     run(
       ['turn_start_late', 'phase_start_late'],
       ['phase_start_late', 'foe_phase_start_late'],
     )
+  }
+
+  /** Divine Veins which hurt the foes standing on them at the start of their phase. */
+  function veinDamage(state: BattleState): Hurt[] {
+    const w = world(state)
+    return w.living
+      .filter((unit) => unit.team === state.phase)
+      .flatMap((unit) =>
+        (w.veinOn(unit, 'foes')?.rules ?? []).flatMap(
+          ({ effect, when, skillId }) =>
+            effect.type === 'hurt' && when === 'foe_phase_start'
+              ? {
+                  unit,
+                  value: w.value(effect.value, unit),
+                  by: w.veinAt(unit.position)!.by,
+                  skillId,
+                }
+              : [],
+        ),
+      )
   }
 
   /** Run the effects of a moment outside combat. All are decided on the state before any of them applies. */
@@ -171,14 +209,19 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
     moments: { unit: UnitState; when: When; foe?: UnitState }[],
     combat?: CombatView,
+    hurt: Hurt[] = [],
   ) {
     const w = world(state)
     const apply: (() => void)[] = []
+    const veins: VeinSpace[] = []
     /** Healing and damage of the moment are added up; damage alone never defeats a unit. */
     const hp = new Map<
       UnitState,
       { delta: number; by: string; skillId: string }
     >()
+
+    for (const { unit, value, by, skillId } of hurt)
+      hp.set(unit, { delta: -value, by, skillId })
 
     type Turn = { unit: UnitState; when: When; foe?: UnitState; rules: Rule[] }
     const turns = moments.flatMap(({ unit, when, foe }): Turn[] => {
@@ -204,6 +247,29 @@ export function createEngine(db: Database): Engine {
         const { effect, skillId } = rule
         const applies = w.applies(rule, unit, foe, combat) === true
         if (effect.type === 'transform') transforms ||= applies
+        if (applies && effect.type === 'apply_vein') {
+          const at = w.veinSpaces(effect.area, unit, foe).filter((p) => {
+            const { broken } = terrainAt(state.map, p)
+            const there = w.living.find((u) => distance(u.position, p) === 0)
+            const has = (list: VeinSpace[]) =>
+              list.some(
+                (v) => v.vein === effect.notOnVein && distance(v.at, p) === 0,
+              )
+            return (
+              state.map.terrain[p.y]![p.x] !== 'wall' &&
+              !(effect.notOnBreakable && broken) &&
+              !(effect.notOnFoes && there && there.team !== unit.team) &&
+              !has(state.veins) &&
+              !has(veins)
+            )
+          })
+          const { vein, turns } = effect
+          for (const p of at)
+            veins.push({ at: p, vein, team: unit.team, by: unit.id, turns })
+          if (at.length > 0)
+            events.push({ type: 'vein', by: unit.id, skillId, vein, at })
+          continue
+        }
         if (!applies || !('target' in effect)) continue
         const targets = w
           .targets(effect.target, unit, foe)
@@ -346,6 +412,7 @@ export function createEngine(db: Database): Engine {
       }
     }
     apply.forEach((run) => run())
+    applyVeins(state, veins)
     for (const [unit, { delta, by, skillId }] of hp) {
       const from = unit.hp
       unit.hp = clamp(from + delta, 1, unit.stats.hp)
@@ -361,16 +428,24 @@ export function createEngine(db: Database): Engine {
     }
   }
 
+  /** A vein replaces the one of the space; several at the same moment cancel each other. */
+  function applyVeins(state: BattleState, veins: VeinSpace[]) {
+    const alone = veins.filter(
+      (v) => !veins.some((o) => o !== v && distance(o.at, v.at) === 0),
+    )
+    state.veins = [
+      ...state.veins.filter(
+        (v) => !alone.some((o) => distance(o.at, v.at) === 0),
+      ),
+      ...alone,
+    ]
+  }
+
   function checkSpace(state: BattleState, unit: UnitState, to: Position) {
     if (!isOnMap(state.map, to))
       throw new IllegalActionError(`(${to.x}, ${to.y}) is not on the map`)
-    const { moveType } = db.hero(unit.heroId)
-    const taken =
-      terrainAt(state.map, to).cost[moveType] === null ||
-      state.units.some(
-        (u) => u.hp > 0 && u.id !== unit.id && distance(u.position, to) === 0,
-      )
-    if (taken) throw new IllegalActionError(`(${to.x}, ${to.y}) is not free`)
+    if (!movement(state).canStay(unit, to))
+      throw new IllegalActionError(`(${to.x}, ${to.y}) is not free`)
   }
 
   function find(state: BattleState, id: string): UnitState {
@@ -461,6 +536,7 @@ export function createEngine(db: Database): Engine {
       unit.cantoUsed = true
       state.canto = { unit: unit.id, to }
       events.push({ type: 'canto', unit: unit.id, to })
+      runMoment(state, events, [{ unit, when: 'before_canto' }])
       return
     }
     runMoment(state, events, [{ unit, when: 'after_action' }])
@@ -482,12 +558,8 @@ export function createEngine(db: Database): Engine {
       moves
         .filter((d) => range > 0 && distance(d.to, at) === range)
         .map((d) => d.to)
-    const breaks = state.map.terrain.flatMap((row, y) =>
-      row.flatMap((terrain, x) =>
-        TERRAINS[terrain].broken
-          ? [{ at: { x, y }, from: from({ x, y }) }]
-          : [],
-      ),
+    const breaks = spacesOf(state.map, (p) => isBreakable(state, unit, p)).map(
+      (at) => ({ at, from: from(at) }),
     )
     return {
       movement: m.movement(unit),
@@ -498,6 +570,41 @@ export function createEngine(db: Database): Engine {
         .filter((a) => a.from.length > 0),
       breaks: breaks.filter((b) => b.from.length > 0),
     }
+  }
+
+  /** A structure, or the ice of the foes; not under a unit, which is hit instead. */
+  function isBreakable(state: BattleState, unit: UnitState, at: Position) {
+    const w = world(state)
+    return (
+      !w.living.some((u) => distance(u.position, at) === 0) &&
+      (terrainAt(state.map, at).broken !== undefined || w.isIced(unit, at))
+    )
+  }
+
+  function breakSpace(
+    state: BattleState,
+    unit: UnitState,
+    at: Position,
+    events: BattleEvent[],
+  ) {
+    const w = world(state)
+    if (!w.isIced(unit, at)) {
+      const terrain = terrainAt(state.map, at).broken!
+      state.map.terrain[at.y]![at.x] = terrain
+      events.push({ type: 'broken', by: unit.id, at: { ...at }, terrain })
+      return
+    }
+    const ice = w.veinAt(at)!
+    const { becomes } = db.vein(ice.vein)!
+    events.push({
+      type: 'vein_broken',
+      by: unit.id,
+      at: { ...at },
+      vein: ice.vein,
+      becomes,
+    })
+    if (becomes) ice.vein = becomes
+    else state.veins = state.veins.filter((v) => v !== ice)
   }
 
   function finishAction(unit: UnitState) {
@@ -581,16 +688,13 @@ export function createEngine(db: Database): Engine {
         const { unit, made } = moveUnit(state, action.unit, action.to, events)
         const { at } = action
         const range = world(state).range(unit)
-        const terrain =
-          isOnMap(state.map, at) && terrainAt(state.map, at).broken
-        if (!terrain)
+        if (!isOnMap(state.map, at) || !isBreakable(state, unit, at))
           throw new IllegalActionError(`(${at.x}, ${at.y}) is not breakable`)
         if (range === 0 || distance(unit.position, at) !== range)
           throw new IllegalActionError(
             `(${at.x}, ${at.y}) is not ${range} space(s) away from ${unit.id}`,
           )
-        state.map.terrain[at.y]![at.x] = terrain
-        events.push({ type: 'broken', by: unit.id, at: { ...at }, terrain })
+        breakSpace(state, unit, at, events)
         finishAction(unit)
         endAction(state, unit, made, events)
         break

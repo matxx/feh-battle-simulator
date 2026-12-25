@@ -3,13 +3,16 @@ import {
   isOfClass,
   WEAPONS,
   type CompiledSkill,
+  type CompiledVein,
   type Condition,
   type Op,
   type Rule,
   type Target,
+  type TerrainKind,
+  type VeinArea,
 } from './compile.js'
 import type { Database, Hero } from './data.js'
-import { terrainAt } from './terrain.js'
+import { spacesOf, terrainAt } from './terrain.js'
 import type {
   BattleMap,
   CombatStat,
@@ -17,6 +20,7 @@ import type {
   Position,
   Stat,
   UnitState,
+  VeinSpace,
 } from './types.js'
 import { evaluate, type Kind, type Side, type Value } from './values.js'
 
@@ -73,7 +77,77 @@ export class World {
     readonly units: UnitState[],
     readonly turn: number,
     private map?: BattleMap,
+    readonly veins: VeinSpace[] = [],
   ) {}
+
+  veinAt(p: Position): VeinSpace | undefined {
+    return this.veins.find((v) => distance(v.at, p) === 0)
+  }
+
+  /** The vein of a space which acts on a unit: its own team's, or its foes'. */
+  veinOn(
+    unit: UnitState,
+    side: 'allies' | 'foes',
+    p: Position = unit.position,
+  ): CompiledVein | null {
+    const found = this.veinAt(p)
+    if (!found || (found.team === unit.team) !== (side === 'allies'))
+      return null
+    const vein = this.db.vein(found.vein)
+    return vein?.side === side ? vein : null
+  }
+
+  /** The veins at work in the combat of a unit: under it, and under its foe. */
+  combatVeins(unit: UnitState, foe: UnitState): CompiledVein[] {
+    return [this.veinOn(unit, 'allies'), this.veinOn(foe, 'foes')].filter(
+      (v) => v !== null,
+    )
+  }
+
+  /** Ice of the foes of the unit: it cannot enter the space. */
+  isIced(unit: UnitState, p: Position): boolean {
+    return this.veinOn(unit, 'foes', p)?.ice ?? false
+  }
+
+  private isTerrain(p: Position, kind: TerrainKind): boolean {
+    const { cost, defense } = terrainAt(this.map!, p)
+    const onFoot = [cost.Infantry, cost.Armored, cost.Cavalry]
+    switch (kind) {
+      case 'vein':
+        return this.veinAt(p) !== undefined
+      case 'defensive':
+        return defense > 0
+      case 'impassable':
+        return onFoot.some((c) => c === null)
+      case 'difficult':
+        if (onFoot.every((c) => c === null)) return false
+        return (
+          onFoot.some((c) => c !== null && c > 1) ||
+          this.living.some((u) =>
+            this.rules(u).some(
+              (rule) =>
+                rule.effect.type === 'difficult_terrain' &&
+                inDifficultArea(rule.effect, u.position, p) &&
+                this.applies(rule, u) === true,
+            ),
+          )
+        )
+    }
+  }
+
+  /** The spaces of a Divine Vein, on the map. */
+  veinSpaces(area: VeinArea, owner: UnitState, foe?: UnitState): Position[] {
+    if (!this.map) return []
+    let centers = this.targets({ who: area.of }, owner, foe)
+    if (area.lowest) {
+      const read = (u: UnitState) => this.visibleStats(u)[area.lowest!]
+      const least = Math.min(...centers.map(read))
+      centers = centers.filter((u) => read(u) === least)
+    }
+    return spacesOf(this.map, (p) =>
+      centers.some(({ position }) => inVein(area, position, owner.position, p)),
+    )
+  }
 
   /** Percentage of Def and Res added by the space. */
   terrainDefense(unit: UnitState): number {
@@ -124,7 +198,11 @@ export class World {
         return this.targets(group, owner).some((u) => u.id === member.id)
       }),
     )
-    return [...this.rules(unit).filter((rule) => !rule.group), ...given]
+    return [
+      ...this.rules(unit).filter((rule) => !rule.group),
+      ...given,
+      ...this.combatVeins(unit, foe).flatMap((vein) => vein.rules),
+    ]
   }
 
   /** Always true without a move type. */
@@ -453,6 +531,33 @@ export class World {
       }
       case 'attacked':
         return combat?.struck(subject.id)
+      case 'entered_combat':
+        return subject.combats.own + subject.combats.foe > 0
+      case 'no_vein':
+        return !this.veins.some(
+          (v) => v.team === owner.team && condition.veins.includes(v.vein),
+        )
+      case 'on_vein': {
+        const found = this.veinAt(subject.position)
+        const on =
+          found !== undefined &&
+          (!condition.vein || found.vein === condition.vein) &&
+          (!condition.own || found.team === owner.team)
+        return on !== condition.negated
+      }
+      case 'near_terrain': {
+        const units =
+          condition.who === 'unit_or_foe' ? [owner, foe] : [pick(condition.who)]
+        if (!this.map || units.includes(undefined)) return undefined
+        return (
+          spacesOf(
+            this.map,
+            (p) =>
+              units.some((u) => distance(u!.position, p) <= condition.within) &&
+              condition.terrain.some((kind) => this.isTerrain(p, kind)),
+          ).length > 0
+        )
+      }
       case 'value':
         return compare(
           this.value(condition.value, owner, foe, combat),
@@ -596,6 +701,46 @@ export class World {
       (u) => distance(u.position, unit.position) === 1,
     )
   }
+}
+
+/** Whether a skill of a unit at `center` makes `p` difficult terrain. */
+export function inDifficultArea(
+  area: { within?: number; diagonal?: boolean },
+  center: Position,
+  p: Position,
+): boolean {
+  if (area.diagonal)
+    return Math.abs(center.x - p.x) === 1 && Math.abs(center.y - p.y) === 1
+  return area.within !== undefined && distance(center, p) <= area.within
+}
+
+/** `from`: where the unit is, for the shapes which depend on its direction. */
+function inVein(
+  area: VeinArea,
+  center: Position,
+  from: Position,
+  p: Position,
+): boolean {
+  const dx = Math.abs(p.x - center.x)
+  const dy = Math.abs(p.y - center.y)
+  if (area.within !== undefined) return dx + dy <= area.within
+  if (area.at !== undefined) return dx + dy === area.at
+  if (area.square !== undefined)
+    return Math.max(dx, dy) <= (area.square - 1) / 2
+  if (area.cross !== undefined) return Math.min(dx, dy) <= (area.cross - 1) / 2
+  if (area.diagonal) return dx === dy && dx <= 1
+  if (area.line === undefined) return false
+  // a line across the direction of the attack; diagonally, the unit faces up or down
+  const ahead = { x: center.x - from.x, y: center.y - from.y }
+  const vertical = Math.abs(ahead.y) >= Math.abs(ahead.x)
+  const depth = vertical
+    ? (p.y - center.y) * Math.sign(ahead.y)
+    : (p.x - center.x) * Math.sign(ahead.x)
+  return (
+    (vertical ? dx : dy) <= (area.line - 1) / 2 &&
+    depth >= 0 &&
+    depth < (area.rows ?? 1)
+  )
 }
 
 function some(stats: CombatStats): boolean {

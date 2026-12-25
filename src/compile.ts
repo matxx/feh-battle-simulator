@@ -99,6 +99,23 @@ export type Condition =
   /** The first combat of the turn among those started by `by`, or by the one who started this combat. */
   | { type: 'first_combat'; who: Side; by?: Side }
   | { type: 'moved_and_initiates'; who: Side | 'either' }
+  /** On a space with a Divine Vein; `own`: applied by the team of the unit. */
+  | {
+      type: 'on_vein'
+      who: Side
+      vein?: string
+      own: boolean
+      negated: boolean
+    }
+  /** None of these veins of the team of the unit on the map. */
+  | { type: 'no_vein'; veins: string[] }
+  | {
+      type: 'near_terrain'
+      who: Side | 'unit_or_foe'
+      within: number
+      terrain: TerrainKind[]
+    }
+  | { type: 'entered_combat'; who: Side }
   | { type: 'attacked'; who: Side }
   | { type: 'can_trigger_special'; who: Side }
   | { type: 'value'; value: Value; op: Op; than: number }
@@ -110,6 +127,24 @@ export type Condition =
       value: number
       at: 'visible' | 'combat' | 'battle'
     }
+
+export type TerrainKind = 'vein' | 'difficult' | 'defensive' | 'impassable'
+
+/** The spaces of a Divine Vein: a center and one shape. */
+export interface VeinArea {
+  of: Side | 'nearest_foes'
+  /** Among the nearest foes, only those with the lowest stat. */
+  lowest?: CombatStat
+  within?: number
+  /** Exactly this many spaces away. */
+  at?: number
+  square?: number
+  cross?: number
+  /** Spaces across the direction of the attack; `rows`: with the ones behind. */
+  line?: number
+  rows?: number
+  diagonal?: boolean
+}
 
 export type Strikes =
   'all' | 'first' | 'follow_up' | 'second_onward' | 'next' | 'none'
@@ -138,13 +173,20 @@ export type MapEffect =
   | { type: 'ignore_terrain' }
   /** For foes with this Range, or all of them. */
   | { type: 'obstruct' | 'prevent_warp'; within: number; range?: number }
-  | { type: 'difficult_terrain'; within?: number; diagonal?: boolean }
+  | {
+      type: 'difficult_terrain'
+      within?: number
+      diagonal?: boolean
+      range?: number
+    }
   | {
       type: 'warp'
       within: number
       allyWithin?: number
       /** Around the unit itself, instead of an ally. */
       ofUnit?: boolean
+      /** Only to spaces with a Divine Vein. */
+      vein?: boolean
       hp?: { op: Op; value: number }
       enteredCombat?: boolean
       /** The move types of the ally. */
@@ -179,6 +221,16 @@ export type Effect =
     }
   | { type: 'status'; target: Target; status: string; positive: boolean }
   | { type: 'max_cooldown'; value: number }
+  | {
+      type: 'apply_vein'
+      vein: string
+      area: VeinArea
+      turns: number
+      /** Not on the spaces of foes, or on structures which break. */
+      notOnFoes: boolean
+      notOnBreakable: boolean
+      notOnVein?: string
+    }
   | MapEffect
   | {
       type: 'cooldown'
@@ -247,7 +299,13 @@ export type Effect =
   | { type: 'phantom_stat'; who: Side; stat: CombatStat; value: number }
   | { type: 'heal'; target: Target; value: Value }
   | { type: 'hurt'; target: Target; value: Value }
-  | { type: 'hurt_before_combat'; who: Side; value: number }
+  /** `ifAttacks`: "activates only when unit can attack in combat". */
+  | {
+      type: 'hurt_before_combat'
+      who: Side
+      value: number
+      ifAttacks?: boolean
+    }
   | { type: 'survive' }
   /** The next attack deals what was reduced from the foe's attacks. */
   | { type: 'reflect'; strikes: 'first' | 'all' }
@@ -296,6 +354,8 @@ export type When =
   | 'turn_start_late'
   | 'phase_start_late'
   | 'foe_phase_start_late'
+  /** After the action when Canto follows: `after_action` waits for its end. */
+  | 'before_canto'
   | 'after_action'
   /** At any moment outside combat: movement. */
   | 'map'
@@ -340,6 +400,8 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   start_of_turn_1: { when: ['turn_start'], if: { type: 'turn', turn: 1 } },
   start_of_turn_and_after_action: { when: ['turn_start', 'after_action'] },
   after_action: { when: ['after_action'] },
+  after_action_or_raid_defense: { when: ['after_action'] },
+  after_action_and_canto: { when: ['before_canto', 'after_action'] },
   start_of_phase: { when: ['phase_start'] },
   start_of_player_phase: { when: ['turn_start'] },
   start_of_enemy_phase: { when: ['foe_phase_start'] },
@@ -351,6 +413,12 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   after_combat: { when: ['after_combat'] },
   special_triggers: { when: ['on_special'] },
   before_combat: { when: ['combat'] },
+}
+
+const LATE: Partial<Record<When, When>> = {
+  turn_start: 'turn_start_late',
+  phase_start: 'phase_start_late',
+  foe_phase_start: 'foe_phase_start_late',
 }
 
 const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
@@ -421,7 +489,17 @@ const HARMLESS_NOTES = [
   /^max \d+%$/,
   /^unit's Atk (minus|-) foe's Def or Res$/,
   /^Higher-scoring opponents will appear/,
+  // Divine Veins: read as data, or always true here
+  /^exclud(es|ing) spaces (occupied by a foe|with ?【Divine Vein)/,
+  /^with 1 HP$/,
+  /^activates only when unit can attack in combat$/,
+  /^does not affect units with Pass skills or warp effects from structures like camps and fortresses in Rival Domains$/,
+  /^will not reduce foe's HP below 1$/,
+  /^effects that reduce damage "during combat" do not apply$/,
+  /^excluding Røkkr area-of-effect Specials$/,
 ]
+
+const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
 
 /** Notes which change an effect: without a typed form, the effect is not executed. */
 const CHANGING_NOTES = /\b(max|min) \d|\b(once|twice) per (combat|turn)/i
@@ -476,6 +554,44 @@ export function compileStatus(name: string, body: unknown[]): CompiledSkill {
   else if (name !== 'Panic')
     new Compiler(status, { body: [body as Node[]] }).run()
   return status
+}
+
+export interface CompiledVein extends CompiledSkill {
+  /** Whom the space concerns: the team which applied it, or its foes. */
+  side: 'allies' | 'foes'
+  /** Foes cannot enter the space, but can destroy it. */
+  ice: boolean
+  /** The vein it leaves once destroyed. */
+  becomes: string | null
+  cantoControl: boolean
+}
+
+/** Its rules have the point of view of the team which applied it: `foe` is a foe on the space. */
+export function compileVein(vein: string, body: unknown[]): CompiledVein {
+  const result: CompiledVein = {
+    ...compileStatus(`Divine Vein (${vein})`, []),
+    side: 'foes',
+    ice: false,
+    becomes: null,
+    cantoControl: false,
+  }
+  const sentences = structuredClone(body) as Node[]
+  const known = (effect: Node) => {
+    if (effect.type === 'impassable') result.ice = true
+    else if (effect.type === 'becomes_vein') result.becomes = effect.vein
+    else if (effect.target?.canto_here) result.cantoControl = true
+    else return ['allies_can_enter', 'ally_hit_first'].includes(effect.type)
+    return true
+  }
+  for (const node of sentences) {
+    if (node.space) result.side = node.space
+    node.effects = ((node.effects ?? []) as Node[]).filter((e) => !known(e))
+    for (const effect of node.effects)
+      if (effect.target?.who === 'foes') effect.target = { who: 'foe' }
+  }
+  const rest = sentences.filter((n) => n.effects.length > 0)
+  new Compiler(result, { body: [rest] }).run()
+  return result
 }
 
 function specialKind(rules: Rule[]): SpecialKind {
@@ -782,6 +898,15 @@ class Compiler {
       timing = { when: [trigger] }
     }
     if (timing.if) conditions.push(timing.if)
+    // "if unit's HP ≥ 25% after start-of-turn healing and damage effects are applied"
+    if (atoms.some((a) => a.at === 'after_start_of_turn')) {
+      const late = timing.when.map((when) => LATE[when])
+      if (late.some((when) => !when)) return ignore()
+      timing = { when: late as When[] }
+    }
+    // the effect of a Duo Skill, or of an Assist
+    if (node.type === 'apply_vein' && timing.when[0] === 'combat')
+      return ignore('map')
 
     const notes = [...ctx.notes, ...((node.notes ?? []) as Node[])]
     const effects = this.translate(node, {
@@ -854,6 +979,20 @@ class Compiler {
       case 'grant':
       case 'inflict':
         return this.grant(node, ctx)
+
+      case 'apply_vein': {
+        const of = node.area.of === 'target' ? 'foe' : node.area.of
+        const without = (kind: string) => node.exclude?.includes(kind) ?? false
+        return one({
+          type: 'apply_vein',
+          vein: node.vein,
+          area: { ...node.area, of },
+          turns: node.turns,
+          notOnFoes: without('foes'),
+          notOnBreakable: without('destructible'),
+          ...(node.exclude_vein && { notOnVein: node.exclude_vein }),
+        })
+      }
 
       case 'special_cooldown':
         return one({ type: 'max_cooldown', value: node.value }, 'passive')
@@ -1056,6 +1195,9 @@ class Compiler {
           type: 'hurt_before_combat',
           who: node.target.who,
           value: node.value,
+          ...(node.notes?.some((n: Node) => ONLY_ATTACKING.test(n.text)) && {
+            ifAttacks: true,
+          }),
         })
 
       case 'special_defense_percent':
@@ -1300,6 +1442,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'cleanse':
     case 'great_talent':
     case 'status':
+    case 'apply_vein':
       return isMapMoment(when)
     case 'heal':
       return isMapMoment(when) || when === 'on_hit' || when === 'on_special'
@@ -1331,6 +1474,7 @@ function isMapMoment(when: When): boolean {
     'turn_start_late',
     'phase_start_late',
     'foe_phase_start_late',
+    'before_canto',
     'after_action',
     'after_combat',
   ].includes(when)
@@ -1551,6 +1695,7 @@ const READ_NOTES = [
   /^calculates [XYZ] based on /i,
   /^(max|min):? \d+%?$/,
   /^(once|twice) per (combat|turn)$/i,
+  /, (then the )?value is treated as \d+$/,
 ]
 
 /** The parts of a note the engine does not know, or null. */
@@ -1769,6 +1914,27 @@ function condition(
       return isSide(who)
         ? { type: 'max_cooldown', who, op: node.op, value: node.value }
         : unknown
+    case 'on_vein':
+      return isSide(who)
+        ? {
+            type: 'on_vein',
+            who,
+            own: node.by === 'unit',
+            negated: node.negated ?? false,
+            ...(node.vein && { vein: node.vein }),
+          }
+        : unknown
+    case 'no_vein':
+      return { type: 'no_vein', veins: node.veins }
+    case 'near_terrain':
+      return {
+        type: 'near_terrain',
+        who,
+        within: node.within,
+        terrain: node.terrain,
+      }
+    case 'entered_combat_this_turn':
+      return isSide(who) ? { type: 'entered_combat', who } : unknown
     case 'initiates_after_moving':
       return isSide(who) || who === 'unit or foe'
         ? {
@@ -1964,6 +2130,7 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         type: 'difficult_terrain',
         within: node.within,
         diagonal: node.diagonal,
+        ...(node.range && { range: node.range }),
       }
     case 'guidance':
       if (!spaces(node.within) || !spaces(node.ally_within)) return null
@@ -1982,6 +2149,7 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         within: node.within,
         allyWithin: node.ally_within,
         ...(node.of === 'unit' && { ofUnit: true }),
+        ...(node.vein && { vein: true }),
         ...(hurt && { hp: { op: hurt.op, value: hurt.value } }),
         ...(node.entered_combat && { enteredCombat: true }),
         ...(node.move && { move: node.move }),

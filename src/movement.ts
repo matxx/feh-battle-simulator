@@ -1,8 +1,8 @@
 /** Where a unit can go: its movement, the skills which change it, warps and Canto. */
 import type { Effect } from './compile.js'
-import { isOnMap, terrainAt } from './terrain.js'
+import { isOnMap, spacesOf, terrainAt } from './terrain.js'
 import type { BattleMap, MoveType, Position, UnitState } from './types.js'
-import { distance, type World } from './world.js'
+import { distance, inDifficultArea, type World } from './world.js'
 
 const MOVEMENT: Record<MoveType, number> = {
   Infantry: 2,
@@ -134,7 +134,11 @@ export class Movement {
           warps.push(made.from)
       }
     }
-    if (made.controlled || this.isControlled(unit)) {
+    if (
+      made.controlled ||
+      this.isControlled(unit) ||
+      this.world.veinOn(unit, 'foes')?.cantoControl
+    ) {
       if (this.world.range(unit) !== 1) return null
       spaces = 1
       warps = []
@@ -151,11 +155,7 @@ export class Movement {
   }
 
   private spaces(test: (p: Position) => boolean): Position[] {
-    const found: Position[] = []
-    for (let y = 0; y < this.map.height; y++)
-      for (let x = 0; x < this.map.width; x++)
-        if (test({ x, y })) found.push({ x, y })
-    return found
+    return spacesOf(this.map, test)
   }
 
   private unitAt(p: Position): UnitState | undefined {
@@ -167,8 +167,29 @@ export class Movement {
     return !there || there.id === unit.id
   }
 
-  private terrainCost(unit: UnitState, p: Position): number | null {
-    return terrainAt(this.map, p).cost[this.world.hero(unit).moveType]
+  /** The effects of a type of the foes' Divine Vein on a space. */
+  private veinEffects<T extends Effect['type']>(
+    unit: UnitState,
+    p: Position,
+    type: T,
+  ): Of<T>[] {
+    return (this.world.veinOn(unit, 'foes', p)?.rules ?? [])
+      .map((rule) => rule.effect)
+      .filter((e): e is Of<T> => e.type === type)
+  }
+
+  private terrainCost(
+    unit: UnitState,
+    p: Position,
+    moveType = this.world.hero(unit).moveType,
+  ): number | null {
+    if (this.world.isIced(unit, p)) return null
+    return terrainAt(this.map, p).cost[moveType]
+  }
+
+  /** Free, and a space the unit can stand on. */
+  canStay(unit: UnitState, p: Position): boolean {
+    return this.isFree(unit, p) && this.terrainCost(unit, p) !== null
   }
 
   /** The spaces foes keep the unit from moving through, or from warping into. */
@@ -183,7 +204,9 @@ export class Movement {
         .filter((e) => e.range === undefined || e.range === range)
         .map((e) => ({ center: foe.position, within: e.within })),
     )
-    return (p) => areas.some((a) => distance(a.center, p) <= a.within)
+    return (p) =>
+      areas.some((a) => distance(a.center, p) <= a.within) ||
+      this.veinEffects(unit, p, type).length > 0
   }
 
   private walk(unit: UnitState, movement: number): Destination[] {
@@ -195,14 +218,14 @@ export class Movement {
     const hindered = foes.flatMap((foe) =>
       this.effects(foe, 'difficult_terrain').map((e) => ({ foe, ...e })),
     )
+    const range = this.world.range(unit)
     const difficult = (p: Position) =>
-      hindered.some(({ foe, within, diagonal }) => {
-        const dx = Math.abs(foe.position.x - p.x)
-        const dy = Math.abs(foe.position.y - p.y)
-        return diagonal
-          ? dx === 1 && dy === 1
-          : within !== undefined && dx + dy <= within
-      })
+      hindered.some(({ foe, ...area }) =>
+        inDifficultArea(area, foe.position, p),
+      ) ||
+      this.veinEffects(unit, p, 'difficult_terrain').some(
+        (e) => e.range === undefined || e.range === range,
+      )
     const pathfinders = new Set(
       this.world
         .allies(unit)
@@ -240,7 +263,7 @@ export class Movement {
         let cost = enter(p)
         const leaping = cost === null
         if (leaping) {
-          const flying = terrainAt(this.map, p).cost.Flying
+          const flying = this.terrainCost(unit, p, 'Flying')
           if (!leap || step.leaping || flying === null) continue
           cost = flying
         }
@@ -256,8 +279,7 @@ export class Movement {
   private canWarpTo(unit: UnitState, p: Position, unobstructed: boolean) {
     return (
       isOnMap(this.map, p) &&
-      this.isFree(unit, p) &&
-      this.terrainCost(unit, p) !== null &&
+      this.canStay(unit, p) &&
       (unobstructed || !this.blocked(unit, 'prevent_warp')(p))
     )
   }
@@ -286,7 +308,11 @@ export class Movement {
     for (const e of this.effects(unit, 'warp')) {
       if (e.ofUnit)
         usual.push(
-          ...this.spaces((p) => distance(p, unit.position) <= e.within),
+          ...this.spaces(
+            (p) =>
+              distance(p, unit.position) <= e.within &&
+              (!e.vein || this.world.veinAt(p) !== undefined),
+          ),
         )
       else
         usual.push(
@@ -331,6 +357,12 @@ export class Movement {
         }
       }
     }
+    // "foe cannot warp from this space"
+    if (
+      !this.has(unit, 'pass') &&
+      this.veinEffects(unit, unit.position, 'prevent_warp').length > 0
+    )
+      usual.length = 0
     return [
       ...usual.filter((p) => this.canWarpTo(unit, p, false)),
       ...sure.filter((p) => this.canWarpTo(unit, p, true)),

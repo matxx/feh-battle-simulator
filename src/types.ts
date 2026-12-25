@@ -95,9 +95,23 @@ export interface UnitState {
   cantoUsed: boolean
 }
 
+/** A Divine Vein on a space. */
+export interface VeinSpace {
+  at: Position
+  /** `Stone`, `Flame`... */
+  vein: string
+  /** The team which applied it, and the unit. */
+  team: Team
+  by: string
+  /** It ends at the start of this many phases of its team. */
+  turns: number
+}
+
 export interface BattleState {
   schema: 1
   map: BattleMap
+  /** At most one on each space. */
+  veins: VeinSpace[]
   turn: number
   phase: Team
   /** Defeated units stay in the list with 0 HP. */
@@ -110,7 +124,7 @@ export type Action =
   /** Also the move of Canto; the unit stays there with its own position. */
   | { type: 'move'; unit: string; to: Position }
   | { type: 'attack'; unit: string; target: string; to?: Position }
-  /** Hit a breakable space. */
+  /** Hit a breakable space, or the ice of a Divine Vein. */
   | { type: 'break'; unit: string; at: Position; to?: Position }
   | { type: 'end_phase' }
 
@@ -225,6 +239,21 @@ export type BattleEvent =
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'canto'; unit: string; to: Position[] }
   | { type: 'broken'; by: string; at: Position; terrain: Terrain }
+  | {
+      type: 'vein'
+      by: string
+      skillId: string
+      vein: string
+      at: Position[]
+    }
+  | {
+      type: 'vein_broken'
+      by: string
+      at: Position
+      vein: string
+      /** The vein it leaves. */
+      becomes: string | null
+    }
   | { type: 'defeated'; unit: string }
 
 export interface ActionResult {

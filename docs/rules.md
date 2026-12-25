@@ -79,6 +79,26 @@ unit acts" wait for its end.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
 - Canto Control: 1 space with Range 1, no Canto with Range 2.
 
+## Divine Veins
+
+[Divine Veins](https://feheroes.fandom.com/wiki/Divine_Vein) are effects on spaces. What each one does is read from its
+definition in the descriptions.
+
+- A space has one vein at most: a new one replaces it. Those applied at the same moment cancel each other out, and the
+  one before stays. Unbreakable walls have none.
+- "For 1 turn": until the start of the next phase of the team which applied it.
+- A vein concerns one team only: Stone the team which applied it, all the others its foes. Its combat effects are for
+  whoever fights the unit standing on it.
+- Flame and Hell: damage at the start of the phase of the foes, from the space they are on, with the other damage of that
+  moment. It does not defeat.
+- Flame, Water (Range 2 only) and Hell are difficult terrain. Green and Vert stop the warps from and into their spaces,
+  unless the unit has Pass. Vert also limits Canto as Canto Control does.
+- Ice and Icicle stop foes, flying or not, and warps; allies cross them. One hit breaks them, and Icicle becomes Vert. A
+  unit on the space is hit instead.
+- A line "centered on foe's space" is across the direction of the attack.
+- "Counts as difficult terrain": forests, trenches, and the spaces made so by a skill. Veins count on their own, whatever
+  their team.
+
 ## Before the strikes
 
 1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats.
@@ -131,6 +151,10 @@ The sources above do not settle these points:
 - whether an infantry unit with Gravity can enter a forest (it cannot here);
 - whether Pass lets Charge go through foes (it does not here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
+- whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
+  vein already there stays (it does here);
+- when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
+- the direction of a line of spaces when the foe is diagonal (across the vertical here);
 - the rounding of the 30% of defensive terrain (rounded down here);
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).

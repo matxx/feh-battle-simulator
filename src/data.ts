@@ -1,8 +1,10 @@
 import {
   compileSkill,
   compileStatus,
+  compileVein,
   movementKeyword,
   type CompiledSkill,
+  type CompiledVein,
 } from './compile.js'
 import {
   SLOTS,
@@ -78,6 +80,8 @@ export interface Database {
   skill(id: string): CompiledSkill
   /** A status effect, from its definition in the descriptions; null when no skill defines it. */
   status(name: string): CompiledSkill | null
+  /** What a Divine Vein does: `Stone`, `Flame`... */
+  vein(name: string): CompiledVein | null
   kit(heroId: string, kit: KitName): SkillSet
   /** Heroes with, for each word of the query, a word of their name starting with it. */
   search(query: string): Hero[]
@@ -162,20 +166,30 @@ export function createDatabase(raw: RawData): Database {
   const statuses = new Map<string, CompiledSkill | null>()
 
   /** The same status is worded in several ways: keep the wording understood best. */
+  function best<T extends CompiledSkill>(wordings: T[]): T | null {
+    const missing = (s: T) => s.ignored.filter((i) => i.kind !== 'map').length
+    return wordings.sort((a, b) => missing(a) - missing(b))[0] ?? null
+  }
+
   function status(name: string): CompiledSkill | null {
     let result = statuses.get(name)
     if (result === undefined) {
-      const missing = (s: CompiledSkill) =>
-        s.ignored.filter((i) => i.kind !== 'map').length
-      result =
-        // the statuses about movement are known without a definition
-        [
-          ...(definitions.get(name)?.values() ??
-            (movementKeyword(name) ? [[]] : [])),
-        ]
-          .map((body) => compileStatus(name, body))
-          .sort((a, b) => missing(a) - missing(b))[0] ?? null
+      // the statuses about movement are known without a definition
+      const bodies =
+        definitions.get(name)?.values() ?? (movementKeyword(name) ? [[]] : [])
+      result = best([...bodies].map((body) => compileStatus(name, body)))
       statuses.set(name, result)
+    }
+    return result
+  }
+
+  const veins = new Map<string, CompiledVein | null>()
+  function vein(name: string): CompiledVein | null {
+    let result = veins.get(name)
+    if (result === undefined) {
+      const bodies = definitions.get(`Divine Vein (${name})`)?.values() ?? []
+      result = best([...bodies].map((body) => compileVein(name, body)))
+      veins.set(name, result)
     }
     return result
   }
@@ -223,7 +237,7 @@ export function createDatabase(raw: RawData): Database {
     })
   }
 
-  return { heroes, skills, hero, skill, status, kit, search }
+  return { heroes, skills, hero, skill, status, vein, kit, search }
 }
 
 function rank(skill: RawSkill): number {

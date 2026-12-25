@@ -250,9 +250,9 @@ class Combat {
       d: canCounter ? this.forecastDamage(d, a) : null,
     }
     for (const f of [a, d]) {
-      if (f === d && !canCounter) continue
       const foe = this.foeOf(f)
       for (const { effect } of this.effects(f, 'hurt_before_combat')) {
+        if (effect.ifAttacks && f === d && !canCounter) continue
         const hit = effect.who === 'unit' ? f : foe
         hit.hp = Math.max(1, hit.hp - effect.value)
       }
@@ -297,6 +297,10 @@ class Combat {
         .filter((item) => fights || item.area)
         .map(({ area: _area, ...item }) => ({ unit: unit.id, ...item }))
     })
+    for (const f of [a, d])
+      for (const vein of this.world.combatVeins(f.unit, this.foeOf(f).unit))
+        for (const { area: _area, ...item } of vein.ignored)
+          ignored.push({ unit: f.unit.id, ...item })
     return {
       forecast: {
         attacker: side(a, 'a', aoe),
