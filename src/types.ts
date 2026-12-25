@@ -93,6 +93,10 @@ export interface UnitState {
   combats: { own: number; foe: number }
   /** Canto triggers once per phase. */
   cantoUsed: boolean
+  /** Assists of the turn, used by the unit and used on it. */
+  assists: { used: number; received: number }
+  /** Effects "once per turn" which already triggered. */
+  usedThisTurn: string[]
 }
 
 /** A Divine Vein on a space. */
@@ -124,6 +128,8 @@ export type Action =
   /** Also the move of Canto; the unit stays there with its own position. */
   | { type: 'move'; unit: string; to: Position }
   | { type: 'attack'; unit: string; target: string; to?: Position }
+  /** `to`: where the unit goes first. */
+  | { type: 'assist'; unit: string; target: string; to?: Position }
   /** Hit a breakable space, or the ice of a Divine Vein. */
   | { type: 'break'; unit: string; at: Position; to?: Position }
   | { type: 'end_phase' }
@@ -135,6 +141,8 @@ export interface Reach {
   moves: { to: Position; cost: number; warp: boolean }[]
   /** The foes it can attack, and where from. */
   attacks: { target: string; from: Position[] }[]
+  /** The allies it can use its Assist on, and where from. */
+  assists: { target: string; from: Position[] }[]
   /** The breakable spaces it can hit, and where from. */
   breaks: { at: Position; from: Position[] }[]
 }
@@ -194,7 +202,14 @@ export interface IgnoredEffect {
 
 export type BattleEvent =
   | { type: 'phase_started'; turn: number; phase: Team }
-  | { type: 'moved'; unit: string; from: Position; to: Position }
+  /** `skillId`: moved by an Assist. */
+  | {
+      type: 'moved'
+      unit: string
+      from: Position
+      to: Position
+      skillId?: string
+    }
   | { type: 'combat'; forecast: CombatForecast }
   | {
       type: 'stats_changed'
@@ -238,6 +253,9 @@ export type BattleEvent =
     }
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'canto'; unit: string; to: Position[] }
+  | { type: 'assist'; unit: string; target: string; skillId: string }
+  /** The unit can act again. */
+  | { type: 'another_action'; unit: string; by: string; skillId: string }
   | { type: 'broken'; by: string; at: Position; terrain: Terrain }
   | {
       type: 'vein'

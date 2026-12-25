@@ -64,6 +64,8 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   `wall`, `breakable`, `breakable_2`, `defensive`, `defensive_forest` or `defensive_trench`. Without `map`: 6×8 plains.
   `gameMap(field)` reads a map of the game (`SRPGMap` of feh-assets-json).
 - `reach` also works for units which are not in their phase, to show what foes threaten.
+- `{ type: 'assist', unit, target, to }` uses the Assist of a unit on an ally, from `to`. `reach` lists the allies it can
+  help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
 - Units are neutral, 5★, level 40, without merges. `stats` in the setup overrides the final stats.
@@ -102,8 +104,8 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 
 ## Not done yet
 
-- Divine Veins, structures of Aether Raids and Rival Domains.
-- Assists, Duo and Harmonized Skills, extra actions, Savior, movement after combat.
+- Structures of Aether Raids and Rival Domains.
+- Duo and Harmonized Skills, Styles, Savior, movement after combat.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Merges, Dragonflowers, traits, supports and blessings.

@@ -1,5 +1,5 @@
 /** Where a unit can go: its movement, the skills which change it, warps and Canto. */
-import type { Effect } from './compile.js'
+import type { AssistUsage, Effect } from './compile.js'
 import { isOnMap, spacesOf, terrainAt } from './terrain.js'
 import type { BattleMap, MoveType, Position, UnitState } from './types.js'
 import { distance, inDifficultArea, type World } from './world.js'
@@ -190,6 +190,62 @@ export class Movement {
   /** Free, and a space the unit can stand on. */
   canStay(unit: UnitState, p: Position): boolean {
     return this.isFree(unit, p) && this.terrainCost(unit, p) !== null
+  }
+
+  /** Where an Assist used from `at` moves both units; null when one of them cannot go there. */
+  assistMoves(
+    { kind, spaces }: NonNullable<AssistUsage['move']>,
+    user: UnitState,
+    at: Position,
+    target: UnitState,
+  ): { unit: UnitState; to: Position }[] | null {
+    const there = target.position
+    const dx = there.x - at.x
+    const dy = there.y - at.y
+    const from = (p: Position, n: number) => ({
+      x: p.x + dx * n,
+      y: p.y + dy * n,
+    })
+    // both leave the space where they are
+    const enters = (unit: UnitState, p: Position) => {
+      if (!isOnMap(this.map, p) || this.terrainCost(unit, p) === null)
+        return false
+      const found = this.unitAt(p)
+      return !found || found.id === user.id || found.id === target.id
+    }
+    const all = (moves: { unit: UnitState; to: Position }[]) =>
+      moves.every(({ unit, to }) => enters(unit, to)) ? moves : null
+    switch (kind) {
+      case 'reposition':
+        return all([{ unit: target, to: from(at, -1) }])
+      case 'pivot':
+        return all([{ unit: user, to: from(there, 1) }])
+      case 'draw_back':
+        return all([
+          { unit: user, to: from(at, -1) },
+          { unit: target, to: at },
+        ])
+      case 'swap':
+        return all([
+          { unit: user, to: there },
+          { unit: target, to: at },
+        ])
+      case 'push': {
+        // over units and any terrain but walls and structures; else as far as it can
+        let last: Position | null = null
+        for (let n = 1; n <= spaces; n++) {
+          const p = from(there, n)
+          if (
+            !isOnMap(this.map, p) ||
+            this.world.isIced(target, p) ||
+            terrainAt(this.map, p).cost.Flying === null
+          )
+            break
+          if (enters(target, p)) last = p
+        }
+        return last && [{ unit: target, to: last }]
+      }
+    }
   }
 
   /** The spaces foes keep the unit from moving through, or from warping into. */

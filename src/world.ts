@@ -1,6 +1,7 @@
 /** Reading a battle state: distances, stats on the map, targets and conditions. */
 import {
   isOfClass,
+  type AssistKind,
   WEAPONS,
   type CompiledSkill,
   type CompiledVein,
@@ -71,7 +72,16 @@ function compare(a: number, op: Op, b: number): boolean {
   }
 }
 
+/** An Assist under way. */
+export interface AssistUse {
+  user: string
+  kinds: AssistKind[]
+  restored: number
+}
+
 export class World {
+  assist: AssistUse | null = null
+
   constructor(
     readonly db: Database,
     readonly units: UnitState[],
@@ -320,8 +330,32 @@ export class World {
   targets(target: Target, owner: UnitState, foe?: UnitState): UnitState[] {
     if (target.who === 'unit') return [owner]
     if (target.who === 'foe') return foe ? [foe] : []
+    if (target.who === 'both') return foe ? [owner, foe] : [owner]
+    if (target.of === 'both' || target.include === 'both') {
+      if (!foe) return []
+      const { include, of, ...area } = target
+      // around either of them
+      const centers: UnitState[] = of === 'both' ? [owner, foe] : [owner]
+      const found = new Set(
+        centers.flatMap((center) =>
+          area.who === 'nearest_foes'
+            ? this.targets(area, center)
+            : this.targets(
+                { ...area, of: center === foe ? 'foe' : 'unit' },
+                owner,
+                foe,
+              ),
+        ),
+      )
+      for (const u of [owner, foe]) found.delete(u)
+      if (include === 'both' || include === 'unit') found.add(owner)
+      if (include === 'both' || include === 'foe') found.add(foe)
+      return [...found]
+    }
     if (target.who === 'nearest_foes') {
-      const gap = (u: UnitState) => distance(u.position, owner.position)
+      const center = target.of === 'foe' ? foe : owner
+      if (!center) return []
+      const gap = (u: UnitState) => distance(u.position, center.position)
       const foes = this.foes(owner)
       const least = Math.min(...foes.map(gap))
       const nearest = foes.filter(
@@ -480,7 +514,8 @@ export class World {
       case 'triangle':
         return combat && combat.triangle(subject.id) === condition.value
       case 'turn':
-        if (condition.turn !== undefined) return this.turn === condition.turn
+        if (condition.turn !== undefined)
+          return compare(this.turn, condition.op ?? '=', condition.turn)
         return this.turn % 2 === condition.parity
       case 'special_ready':
         return combat ? combat.readyAtStart(subject.id) : subject.cooldown === 0
@@ -531,6 +566,20 @@ export class World {
       }
       case 'attacked':
         return combat?.struck(subject.id)
+      case 'assist': {
+        if (!this.assist) return undefined
+        const { user, kinds } = this.assist
+        if (user !== owner.id && !condition.received) return false
+        return condition.kinds.some((k) => k === 'any' || kinds.includes(k))
+      }
+      case 'assist_used_this_turn':
+        return subject.assists.used > 0
+      case 'no_assist_this_turn':
+        return subject.assists.used + subject.assists.received === 0
+      case 'acted':
+        return subject.acted !== condition.negated
+      case 'canto_used':
+        return subject.cantoUsed
       case 'entered_combat':
         return subject.combats.own + subject.combats.foe > 0
       case 'no_vein':
@@ -686,12 +735,15 @@ export class World {
       },
       damageTaken: (who) => {
         const u = pick(who)
-        return (u && combat?.damageTaken(u.id)) ?? 0
+        if (!u) return 0
+        // outside combat, what is missing
+        return combat?.damageTaken(u.id) ?? u.stats.hp - u.hp
       },
       strikes: (who) => {
         const u = pick(who)
         return (u && combat?.strikes(u.id)) ?? 0
       },
+      hpRestored: () => this.assist?.restored ?? 0,
       check: (condition) => this.check(condition, owner, foe, combat),
     })
   }

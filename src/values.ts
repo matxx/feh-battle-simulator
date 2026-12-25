@@ -46,6 +46,8 @@ type Formula =
       type: 'max_cooldown' | 'cooldown' | 'damage_taken' | 'strikes'
       who: Side
     }
+  /** By the Assist just used. */
+  | { type: 'hp_restored' }
   /** X, Y or Z: the first case whose condition is met. */
   | { type: 'variable'; cases: { if?: Condition; value: Value }[] }
 
@@ -129,6 +131,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
   }
+  if ('hp_restored' in node) return { type: 'hp_restored' }
   if ('status_types' in node) return { type: 'status_types' }
   if ('titles' in node) {
     const target = reader.target(node.titles as Raw)
@@ -265,6 +268,7 @@ export interface ValueContext {
   damageTaken(who: Side): number
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
+  hpRestored(): number
   check(condition: Condition): boolean | undefined
 }
 
@@ -302,6 +306,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return Math.abs(ctx.difference(node.stat, node.start)) * 100
     case 'count':
       return ctx.count(node.target) * 100
+    case 'hp_restored':
+      return ctx.hpRestored() * 100
     case 'status_types':
       return ctx.statusTypes() * 100
     case 'titles':

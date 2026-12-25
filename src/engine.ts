@@ -1,6 +1,6 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
 import { clamp, resolveCombat } from './combat.js'
-import type { Rule, When } from './compile.js'
+import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
   COMBAT_STATS,
@@ -26,7 +26,7 @@ import {
 import { percentOf } from './values.js'
 import { Movement, type MoveMade } from './movement.js'
 import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
-import { distance, World, type CombatView } from './world.js'
+import { distance, World, type AssistUse, type CombatView } from './world.js'
 
 /** Damage outside combat which does not come from a skill of the moment. */
 interface Hurt {
@@ -34,6 +34,14 @@ interface Hurt {
   value: number
   by: string
   skillId: string
+}
+
+interface MomentOptions {
+  combat?: CombatView
+  hurt?: Hurt[]
+  assist?: AssistUse
+  /** Runs once everything is decided, before it applies. */
+  before?: () => void
 }
 
 export class IllegalActionError extends Error {}
@@ -103,6 +111,8 @@ export function createEngine(db: Database): Engine {
       acted: false,
       combats: { own: 0, foe: 0 },
       cantoUsed: false,
+      assists: { used: 0, received: 0 },
+      usedThisTurn: [],
     }
     unit.hp = clamp(setup.hp ?? unit.stats.hp, 1, unit.stats.hp)
     if (skills.special) {
@@ -150,7 +160,11 @@ export function createEngine(db: Database): Engine {
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     for (const unit of state.units) {
-      if (state.phase === 'player') unit.combats = { own: 0, foe: 0 }
+      if (state.phase === 'player') {
+        unit.combats = { own: 0, foe: 0 }
+        unit.assists = { used: 0, received: 0 }
+        unit.usedThisTurn = []
+      }
       if (unit.team !== state.phase) continue
       unit.acted = false
       unit.cantoUsed = false
@@ -169,8 +183,7 @@ export function createEngine(db: Database): Engine {
             when,
           })),
         ),
-        undefined,
-        hurt,
+        { hurt },
       )
     run(
       ['turn_start', 'phase_start'],
@@ -208,10 +221,10 @@ export function createEngine(db: Database): Engine {
     state: BattleState,
     events: BattleEvent[],
     moments: { unit: UnitState; when: When; foe?: UnitState }[],
-    combat?: CombatView,
-    hurt: Hurt[] = [],
+    { combat, hurt = [], assist, before }: MomentOptions = {},
   ) {
     const w = world(state)
+    w.assist = assist ?? null
     const apply: (() => void)[] = []
     const veins: VeinSpace[] = []
     /** Healing and damage of the moment are added up; damage alone never defeats a unit. */
@@ -225,7 +238,8 @@ export function createEngine(db: Database): Engine {
 
     type Turn = { unit: UnitState; when: When; foe?: UnitState; rules: Rule[] }
     const turns = moments.flatMap(({ unit, when, foe }): Turn[] => {
-      if (foe) return [{ unit, foe, when, rules: w.combatRules(unit, foe) }]
+      if (foe && when === 'after_combat')
+        return [{ unit, foe, when, rules: w.combatRules(unit, foe) }]
       const rules = w.rules(unit).filter((r) => r.when === when)
       return [
         { unit, foe, when, rules: rules.filter((r) => !r.group) },
@@ -245,7 +259,14 @@ export function createEngine(db: Database): Engine {
       for (const rule of rules) {
         if (rule.when !== when) continue
         const { effect, skillId } = rule
-        const applies = w.applies(rule, unit, foe, combat) === true
+        const once = `${skillId} ${when}`
+        const applies =
+          !(rule.oncePerTurn && unit.usedThisTurn.includes(once)) &&
+          w.applies(rule, unit, foe, combat) === true
+        if (applies && rule.oncePerTurn)
+          apply.push(() => {
+            if (!unit.usedThisTurn.includes(once)) unit.usedThisTurn.push(once)
+          })
         if (effect.type === 'transform') transforms ||= applies
         if (applies && effect.type === 'apply_vein') {
           const at = w.veinSpaces(effect.area, unit, foe).filter((p) => {
@@ -328,6 +349,57 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            case 'penalties_to_bonuses': {
+              const { penalties } = structuredClone(target)
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  if (penalties[stat] === 0) continue
+                  target.penalties[stat] = 0
+                  if (penalties[stat] <= target.bonuses[stat]) continue
+                  target.bonuses[stat] = penalties[stat]
+                  changed[stat] = penalties[stat]
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'bonus',
+                    stats: changed,
+                  })
+              })
+              break
+            }
+            case 'another_action':
+              apply.push(() => {
+                if (!target.acted || target.team !== state.phase) return
+                target.acted = false
+                events.push({
+                  type: 'another_action',
+                  unit: target.id,
+                  ...source,
+                })
+              })
+              break
+            case 're_enable_canto':
+              apply.push(() => {
+                target.cantoUsed = false
+              })
+              break
+            case 'swap_hp':
+              for (const [u, other] of [
+                [unit, target],
+                [target, unit],
+              ] as const) {
+                const delta = Math.min(other.hp, u.stats.hp) - u.hp
+                // Deep Wounds: the other unit still loses HP
+                hp.set(u, {
+                  delta: delta > 0 ? percentOf(delta, w.healRate(u)) : delta,
+                  ...source,
+                })
+              }
+              break
             case 'great_talent': {
               const max = target === unit ? effect.max : effect.maxAllies
               apply.push(() => {
@@ -389,15 +461,19 @@ export function createEngine(db: Database): Engine {
               break
             }
             case 'heal':
+            case 'rehabilitate':
             case 'hurt': {
-              const value = w.value(effect.value, unit, foe, combat)
+              const value =
+                effect.type === 'rehabilitate'
+                  ? effect.min + Math.max(0, target.stats.hp - 2 * target.hp)
+                  : w.value(effect.value, unit, foe, combat)
               const entry = hp.get(target) ?? { delta: 0, ...source }
               const rate = () =>
                 target === unit || target === foe
                   ? (combat?.healRate(target.id) ?? w.healRate(target))
                   : w.healRate(target)
               entry.delta +=
-                effect.type === 'heal' ? percentOf(value, rate()) : -value
+                effect.type === 'hurt' ? -value : percentOf(value, rate())
               hp.set(target, entry)
             }
           }
@@ -411,6 +487,7 @@ export function createEngine(db: Database): Engine {
         })
       }
     }
+    before?.()
     apply.forEach((run) => run())
     applyVeins(state, veins)
     for (const [unit, { delta, by, skillId }] of hp) {
@@ -519,7 +596,150 @@ export function createEngine(db: Database): Engine {
     return { unit, target, made, ...resolveCombat(w, unit, target, spaces) }
   }
 
-  /** After an attack or a hit on a structure: Canto if the unit has it, else the end of its action. */
+  /** The space of the user is `at`; null when the Assist cannot be used from there. */
+  function assistFrom(
+    state: BattleState,
+    user: UnitState,
+    at: Position,
+    target: UnitState,
+  ): { usage: AssistUsage; moves: { unit: UnitState; to: Position }[] } | null {
+    if (!user.skills.assist) return null
+    const skill = db.skill(user.skills.assist)
+    const usage = skill.assist!
+    const w = world(state)
+    if (
+      target.id === user.id ||
+      target.team !== user.team ||
+      target.hp <= 0 ||
+      distance(at, target.position) !== skill.range ||
+      w.hasStatus(user, 'Isolation') ||
+      w.hasStatus(target, 'Isolation')
+    )
+      return null
+    // "if target ally has already acted, grants another action": useful before too
+    const refreshes = skill.rules.some(
+      (r) =>
+        r.effect.type === 'another_action' &&
+        r.if.length === 0 &&
+        r.effect.target.who === 'foe',
+    )
+    if (
+      usage.notOnRefreshers &&
+      target.skills.assist &&
+      db.skill(target.skills.assist).assist!.kinds.includes('refresh')
+    )
+      return null
+    const heals = usage.kinds.includes('heal')
+    const others = skill.rules.some(
+      ({ when, effect }) =>
+        when === 'assist' &&
+        ![
+          'heal',
+          'rehabilitate',
+          'hurt',
+          'another_action',
+          're_enable_canto',
+        ].includes(effect.type),
+    )
+    // nothing to do: an ally who can still act, or with all its HP
+    if (!usage.move && !others) {
+      if (refreshes && !target.acted) return null
+      if (heals && target.hp === target.stats.hp) return null
+    }
+    if (!usage.move) return { usage, moves: [] }
+    const moves = movement(state).assistMoves(usage.move, user, at, target)
+    if (moves) return { usage, moves }
+    // a staff heals even when nobody can move
+    return heals
+      ? {
+          usage: {
+            ...usage,
+            kinds: usage.kinds.filter((k) => k !== 'movement'),
+          },
+          moves: [],
+        }
+      : null
+  }
+
+  function useAssist(
+    state: BattleState,
+    action: Extract<Action, { type: 'assist' }>,
+    events: BattleEvent[],
+  ) {
+    const { unit, made } = moveUnit(state, action.unit, action.to, events)
+    const target = find(state, action.target)
+    const use = assistFrom(state, unit, unit.position, target)
+    if (!use)
+      throw new IllegalActionError(
+        `${unit.id} cannot use its Assist on ${target.id} from there`,
+      )
+    const skillId = unit.skills.assist!
+    events.push({ type: 'assist', unit: unit.id, target: target.id, skillId })
+    for (const { unit: moved, to } of use.moves) {
+      events.push({
+        type: 'moved',
+        unit: moved.id,
+        from: moved.position,
+        to,
+        skillId,
+      })
+      moved.position = { ...to }
+    }
+    const w = world(state)
+    const staff = w.hero(unit).weapon === 'Staff'
+    const kinds = use.usage.kinds.filter(
+      (k) => staff || (k !== 'heal' && k !== 'charge'),
+    )
+    const assist: AssistUse = { user: unit.id, kinds, restored: 0 }
+    const hp = target.hp
+    runMoment(state, events, [{ unit, when: 'assist', foe: target }], {
+      assist,
+      before: () => finishAction(unit),
+    })
+    assist.restored = Math.max(0, target.hp - hp)
+    unit.assists.used++
+    target.assists.received++
+    const ready = unit.cooldown === 0
+    runMoment(
+      state,
+      events,
+      [
+        { unit, when: 'after_assist', foe: target },
+        { unit: target, when: 'after_assist', foe: unit },
+      ],
+      { assist },
+    )
+    if (kinds.includes('charge') && unit.cooldown !== null) {
+      const special = db.skill(unit.skills.special!)
+      const from = unit.cooldown
+      if (!ready) unit.cooldown = Math.max(0, from - 1)
+      else if (special.rules.some((r) => r.when === 'after_assist'))
+        unit.cooldown = world(state).maxCooldown(unit)
+      if (unit.cooldown !== from)
+        events.push({
+          type: 'cooldown_changed',
+          unit: unit.id,
+          by: unit.id,
+          skillId,
+          from,
+          to: unit.cooldown,
+        })
+    }
+    endAction(state, unit, made, events)
+  }
+
+  /** After Canto, or when the unit gives it up. */
+  function endCanto(
+    state: BattleState,
+    unit: UnitState,
+    events: BattleEvent[],
+  ) {
+    state.canto = null
+    runMoment(state, events, [{ unit, when: 'after_canto' }])
+    runMoment(state, events, [{ unit, when: 'after_action' }])
+  }
+
+  /** After an attack, an Assist or a hit on a structure: Canto if the unit has it, else the end of its action. */
   function endAction(
     state: BattleState,
     unit: UnitState,
@@ -527,7 +747,8 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
   ) {
     const to =
-      unit.hp > 0 && !unit.cantoUsed
+      // with another action, Canto waits for its end
+      unit.hp > 0 && unit.acted && !unit.cantoUsed
         ? movement(state)
             .canto(unit, made)
             ?.map((d) => d.to)
@@ -550,6 +771,7 @@ export function createEngine(db: Database): Engine {
         movement: m.movement(unit),
         moves: state.canto.to.map((to) => ({ to, cost: 0, warp: false })),
         attacks: [],
+        assists: [],
         breaks: [],
       }
     const moves = m.destinations(unit)
@@ -567,6 +789,14 @@ export function createEngine(db: Database): Engine {
       attacks: state.units
         .filter((u) => u.hp > 0 && u.team !== unit.team)
         .map((u) => ({ target: u.id, from: from(u.position) }))
+        .filter((a) => a.from.length > 0),
+      assists: state.units
+        .map((u) => ({
+          target: u.id,
+          from: moves
+            .filter((d) => assistFrom(state, unit, d.to, u))
+            .map((d) => d.to),
+        }))
         .filter((a) => a.from.length > 0),
       breaks: breaks.filter((b) => b.from.length > 0),
     }
@@ -643,8 +873,7 @@ export function createEngine(db: Database): Engine {
               to: { ...action.to },
             })
           unit.position = { ...action.to }
-          state.canto = null
-          runMoment(state, events, [{ unit, when: 'after_action' }])
+          endCanto(state, unit, events)
           break
         }
         const { unit } = moveUnit(state, action.unit, action.to, events)
@@ -676,7 +905,7 @@ export function createEngine(db: Database): Engine {
             { unit, when: 'after_combat', foe: target },
             { unit: target, when: 'after_combat', foe: unit },
           ],
-          view,
+          { combat: view },
         )
         // after the effects which ask whether this combat was the first
         unit.combats.own++
@@ -684,6 +913,9 @@ export function createEngine(db: Database): Engine {
         endAction(state, unit, made, events)
         break
       }
+      case 'assist':
+        useAssist(state, action, events)
+        break
       case 'break': {
         const { unit, made } = moveUnit(state, action.unit, action.to, events)
         const { at } = action
@@ -702,8 +934,7 @@ export function createEngine(db: Database): Engine {
       case 'end_phase':
         if (state.canto) {
           const unit = find(state, state.canto.unit)
-          state.canto = null
-          runMoment(state, events, [{ unit, when: 'after_action' }])
+          endCanto(state, unit, events)
         }
         for (const unit of state.units) {
           if (unit.team === state.phase && !unit.acted) finishAction(unit)

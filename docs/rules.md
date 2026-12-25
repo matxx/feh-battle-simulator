@@ -79,6 +79,29 @@ unit acts" wait for its end.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
 - Canto Control: 1 space with Range 1, no Canto with Range 2.
 
+## Assists
+
+Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.fandom.com/wiki/Smite),
+[Rehabilitate](https://feheroes.fandom.com/wiki/Rehabilitate) or
+[Harsh Command+](https://feheroes.fandom.com/wiki/Harsh_Command%2B), and
+[Isolation](https://feheroes.fandom.com/wiki/Isolation).
+
+- The target is an ally exactly at the range of the skill. Isolation on either unit prevents it.
+- Order: the units move, the effects of the skill, then what it triggers on the user and on the target. Areas are read
+  from the new positions.
+- Movement: both units must be able to stand on their new space. Smite goes over units and any terrain but walls and
+  structures, and pushes 1 space when the second one is not possible. Skills which stop movement or warps have no effect.
+- A staff skill which also moves (Rescue, Return, Nudge) still heals when nobody can move; it is then no movement skill.
+- Sing and Dance: not on an ally with such a skill, and only on one which has acted.
+- A skill which only heals needs an ally with missing HP. Atk is read before the penalties of the healer end.
+- Rehabilitate: max HP − 2 × HP is added, when positive. Deep Wounds stops the healing, not the HP the user gives.
+- Harsh Command: a penalty becomes a bonus of the same value if it is greater than the current one. Bonuses reversed by
+  Panic are not penalties.
+- A staff skill charges the Special of its user by 1, unless its description says otherwise. A Special "when healing an
+  ally with a staff" triggers when it is ready.
+- "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
+  action.
+
 ## Divine Veins
 
 [Divine Veins](https://feheroes.fandom.com/wiki/Divine_Vein) are effects on spaces. What each one does is read from its
@@ -157,4 +180,7 @@ The sources above do not settle these points:
 - the direction of a line of spaces when the foe is diagonal (across the vertical here);
 - the rounding of the 30% of defensive terrain (rounded down here);
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
-- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here).
+- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here);
+- whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
+- whether a skill "after unit acts" also triggers before another action (it does here);
+- which space counts for "Dist." of Canto after an Assist which moves its user (the one after the Assist here).
