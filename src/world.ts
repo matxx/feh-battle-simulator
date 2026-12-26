@@ -58,6 +58,10 @@ export interface CombatView {
   damageTaken(id: string): number
   /** The unit in the place of its ally. */
   savior: string | null
+  /** How many foes its Special hit before combat. */
+  areaHits(id: string): number
+  /** The skills of its allies are disabled. */
+  feud(id: string): boolean
 }
 
 export function distance(a: Position, b: Position): number {
@@ -765,6 +769,24 @@ export class World {
             ? combat.savior !== null
             : combat.savior === subject.id) !== condition.negated
         )
+      case 'cadenza':
+        return subject.cadenzaActive !== condition.negated
+      case 'entered_combat_on_map':
+        return subject.fought
+      case 'hit_by_area_special':
+        return subject.hitByArea
+      case 'special_hits':
+        return (
+          combat &&
+          compare(combat.areaHits(subject.id), condition.op, condition.value)
+        )
+      case 'special_before_combat':
+        return (
+          combat &&
+          (combat.areaHits(subject.id) > 0 || combat.readyAtStart(subject.id))
+        )
+      case 'feud_triggers':
+        return combat && combat.feud(subject.id)
       case 'attacked':
         return combat?.struck(subject.id)
       case 'assist': {

@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { AREA_SPECIALS } from '../src/area-specials.js'
 import { ENTWINED_BOOSTS } from '../src/entwined-boosts.js'
 import { createEngine, STATS } from '../src/index.js'
 import { defaultPaths, loadDatabase } from '../src/node.js'
@@ -48,6 +49,15 @@ describe.skipIf(!available)('real data', () => {
     })
     expect(missing.map((h) => h.name)).toEqual([])
     expect(givers.length).toBeGreaterThan(100)
+  })
+
+  it('knows the area of every Special before combat', () => {
+    const specials = [...db.skills.keys()].filter(
+      (id) => db.skill(id).special === 'aoe',
+    )
+    // when it fails: scripts/area-specials.mjs
+    expect(specials.filter((id) => !(id in AREA_SPECIALS))).toEqual([])
+    expect(specials.length).toBeGreaterThan(15)
   })
 
   it('grants the powers of every Chosen Hero', () => {

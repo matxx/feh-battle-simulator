@@ -17,6 +17,7 @@ import {
   type UnitState,
 } from './types.js'
 import type { SaviorUse } from './savior.js'
+import { AREA_SPECIALS } from './area-specials.js'
 import { percentOf, type Side, type Value } from './values.js'
 import { distance, type CombatView, type World } from './world.js'
 
@@ -84,23 +85,51 @@ export function resolveCombat(
   attacker: UnitState,
   defender: UnitState,
   attackerSpaces: number,
+  area: AreaUse | null = null,
   savior: SaviorUse | null = null,
 ): CombatResult {
-  return new Combat(world, attacker, defender, attackerSpaces, savior).run()
+  return new Combat(
+    world,
+    attacker,
+    defender,
+    attackerSpaces,
+    area,
+    savior,
+  ).run()
 }
 
-/** The Special before combat, when somebody else takes the place of the defender after it. */
+/** The Special before combat, once it has triggered. */
+export interface AreaUse {
+  /** To the target of the attack: the ally which Savior protects, if any. */
+  damage: number
+  splash: CombatForecast['splash']
+}
+
+/**
+ * The damage of the Special before combat to a foe; null when it does not trigger.
+ * `splash`: it triggers with another target, and hits this one too.
+ */
 export function resolveAreaOfEffect(
   world: World,
   attacker: UnitState,
   defender: UnitState,
   attackerSpaces: number,
-): { damage: number | null; hp: number } {
-  return new Combat(world, attacker, defender, attackerSpaces, null).runArea()
+  splash = false,
+): number | null {
+  return new Combat(
+    world,
+    attacker,
+    defender,
+    attackerSpaces,
+    null,
+    null,
+  ).runArea(splash)
 }
 
 class Combat {
   private silenced = new Set<UnitState>()
+  /** Those whose allies are silenced. */
+  private feud = new Set<Fighter>()
   private a: Fighter
   private d: Fighter
   private view: CombatView
@@ -115,6 +144,7 @@ class Combat {
     attacker: UnitState,
     defender: UnitState,
     attackerSpaces: number,
+    private area: AreaUse | null,
     private savior: SaviorUse | null,
   ) {
     this.a = this.fighter(attacker, defender)
@@ -158,6 +188,9 @@ class Combat {
       healRate: (id) => this.healRate(get(id)),
       damageTaken: (id) => get(id).damageTaken,
       savior: savior && defender.id,
+      areaHits: (id) =>
+        area && id === attacker.id ? 1 + area.splash.length : 0,
+      feud: (id) => this.feud.has(get(id)),
     }
   }
 
@@ -255,11 +288,20 @@ class Combat {
     )
   }
 
-  runArea() {
+  runArea(splash: boolean): number | null {
     this.computeTriangle()
     this.silenceOtherFoes()
-    this.moveCooldowns(this.a, 'area')
-    return { damage: this.areaOfEffect(), hp: this.d.hp }
+    if (splash) return this.areaDamage()
+    const { a } = this
+    this.moveCooldowns(a, 'area')
+    if (
+      a.special !== 'aoe' ||
+      a.cooldown !== 0 ||
+      this.suffers(a, 'prevent_special') ||
+      this.has(a, 'prevent_area_special')
+    )
+      return null
+    return this.areaDamage()
   }
 
   run(): CombatResult {
@@ -270,7 +312,7 @@ class Combat {
     const cooldowns = { a: a.cooldown, d: d.cooldown }
     this.moveCooldowns(a, 'area')
 
-    const aoe = this.savior ? this.afterArea(this.savior) : this.areaOfEffect()
+    const aoe = this.area && this.afterArea(this.area)
     for (const f of [a, d]) f.startHp = f.hp
     this.computePhantoms()
     this.computeStats()
@@ -352,6 +394,7 @@ class Combat {
           hpBefore: this.savior.hpBefore,
           hpAfter: this.savior.ally.hp,
         },
+        splash: this.area?.splash ?? [],
         sequence: this.sequence,
         ignored: [...ignored, ...this.extraIgnored],
       },
@@ -372,9 +415,12 @@ class Combat {
   private silenceOtherFoes() {
     const fighters = [this.a, this.d]
     for (const f of fighters) {
-      if (this.has(f, 'silence_allies'))
+      if (this.has(f, 'silence_allies')) {
+        this.feud.add(f)
         for (const u of this.world.allies(f.unit)) this.silenced.add(u)
+      }
       if (!this.has(f, 'silence_other_foes')) continue
+      this.feud.add(this.foeOf(f))
       for (const u of this.world.foes(f.unit))
         if (u !== this.foeOf(f).unit) this.silenced.add(u)
     }
@@ -423,16 +469,14 @@ class Combat {
     d.triangle = (0 - result) as -1 | 0 | 1
   }
 
-  private areaOfEffect(): number | null {
+  private areaDamage(): number {
     const { a, d } = this
-    if (a.special !== 'aoe' || a.cooldown !== 0) return null
-    if (this.suffers(a, 'prevent_special')) return null
-    if (this.has(a, 'prevent_area_special')) return null
     const rule = a.rules.find((r) => r.effect.type === 'special_aoe')!
     const { percent } = rule.effect as EffectOf<'special_aoe'>
     const base = Math.max(0, a.visible.atk - this.mitigation(a, d, d.visible))
     let fixed = 0
     for (const { effect } of this.effects(a, 'damage')) {
+      if (effect.firstFollowUp) continue
       if (effect.specialOnly || effect.value.aoe)
         fixed += this.hundredths(effect.value, a)
     }
@@ -447,38 +491,36 @@ class Combat {
       ...this.dodges(d),
       ...reductions.flatMap(({ percent: p }) => (p ? [this.whole(p, d)] : [])),
     ]
-    const damage = Math.max(
+    return Math.max(
       0,
       reduceByPercents(
         percentOf(base, percent) + Math.trunc(fixed / 100),
         percents.map((p) => [p]),
       ) - Math.trunc(flat / 100),
     )
-    d.hp = Math.max(1, d.hp - damage)
-    d.damageTaken += damage
+  }
+
+  /** The Special before combat hit the defender, or its ally. */
+  private afterArea({ damage }: AreaUse): number {
+    const { a, d } = this
+    if (!this.savior) {
+      d.hp = Math.max(1, d.hp - damage)
+      d.damageTaken += damage
+    }
     a.triggered = true
     a.cooldown = a.maxCooldown
-    this.noteSplash(rule)
+    this.noteArea(a.unit.skills.special!)
     return damage
   }
 
-  /** The Special before combat hit the ally of the defender. */
-  private afterArea({ aoeDamage }: SaviorUse): number | null {
+  /** A Special released since the areas were written. */
+  private noteArea(skillId: string) {
     const { a } = this
-    if (aoeDamage === null) return null
-    a.triggered = true
-    a.cooldown = a.maxCooldown
-    this.noteSplash(a.rules.find((r) => r.effect.type === 'special_aoe')!)
-    return aoeDamage
-  }
-
-  private noteSplash(rule: Rule) {
-    const { a } = this
-    if (this.world.foes(a.unit).length > 1) {
+    if (!(skillId in AREA_SPECIALS) && this.world.foes(a.unit).length > 1) {
       this.extraIgnored.push({
         unit: a.unit.id,
-        skillId: rule.skillId,
-        skill: this.world.db.skill(rule.skillId).name,
+        skillId,
+        skill: this.world.db.skill(skillId).name,
         text: 'damage to the other foes in the area of the Special',
         kind: 'combat',
       })
@@ -619,6 +661,7 @@ class Combat {
     if (range === 0) return false
     if (
       range !== distance(a.unit.position, d.unit.position) &&
+      !(a.unit.cadenzaActive && range === this.world.range(a.unit)) &&
       !this.has(d, 'counter_any_range') &&
       !this.effects(a, 'style_counter').some(({ effect }) => {
         const armored =
@@ -723,7 +766,17 @@ class Combat {
       this.shieldPercent(to) > 0
     by.usesSpecial = special
     to.usesSpecial = shield
-    const { raw, reduced } = this.damage(by, to, kind, special, shield)
+    // Potent Follow is the first one when there is no other
+    const firstFollowUp =
+      kind === 'follow_up' && (potent === undefined || !by.followUp)
+    const { raw, reduced } = this.damage(
+      by,
+      to,
+      kind,
+      special,
+      shield,
+      firstFollowUp,
+    )
     by.usesSpecial = to.usesSpecial = false
     // percentages of the final damage, one after the other
     const scales = [by, to].flatMap((giver) =>
@@ -892,10 +945,12 @@ class Combat {
   }
 
   private shieldPercent(f: Fighter): number {
-    // "skill effect's Range is treated as 1" with a Style
-    const gap = this.world.activeStyle(this.a.unit)
-      ? this.world.range(this.a.unit)
-      : distance(this.a.unit.position, this.d.unit.position)
+    // "skill effect's Range is treated as 1" with a Style; the same with Cadenza
+    const { unit } = this.a
+    const gap =
+      this.world.activeStyle(unit) || unit.cadenzaActive
+        ? this.world.range(unit)
+        : distance(unit.position, this.d.unit.position)
     const rule = f.rules.find((r) => r.effect.type === 'special_shield')
     if (!rule) return 0
     const applies =
@@ -957,7 +1012,7 @@ class Combat {
     if (this.noDamage()) return 0
     let fixed = 0
     for (const { rule, effect } of this.effects(by, 'damage')) {
-      if (!effect.specialOnly && !isSituational(rule))
+      if (!effect.specialOnly && !effect.firstFollowUp && !isSituational(rule))
         fixed += this.hundredths(effect.value, by)
     }
     fixed += this.vulnerability(to)
@@ -971,6 +1026,7 @@ class Combat {
     kind: StrikeKind,
     special: boolean,
     shield: boolean,
+    firstFollowUp: boolean,
   ): { raw: number; reduced: number } {
     let damage = this.rawBase(by, to)
     let fixed = 0
@@ -998,6 +1054,7 @@ class Combat {
       damage += Math.trunc(boost / 100)
     }
     for (const { effect } of this.effects(by, 'damage')) {
+      if (effect.firstFollowUp && !firstFollowUp) continue
       if (special || !effect.specialOnly)
         fixed += this.hundredths(effect.value, by)
     }

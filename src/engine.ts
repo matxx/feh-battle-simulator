@@ -1,5 +1,12 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
-import { clamp, onceKey, resolveAreaOfEffect, resolveCombat } from './combat.js'
+import { inSpecialArea } from './area.js'
+import {
+  clamp,
+  onceKey,
+  resolveAreaOfEffect,
+  resolveCombat,
+  type AreaUse,
+} from './combat.js'
 import type { AssistUsage, CompiledStyle, Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
@@ -24,6 +31,8 @@ import {
   type BattleSetup,
   type BattleState,
   type Build,
+  type CadenzaArea,
+  type CadenzaState,
   type Element,
   type CombatForecast,
   type CombatStats,
@@ -216,6 +225,9 @@ export function createEngine(db: Database): Engine {
       acted: false,
       actedThisTurn: false,
       combats: { own: 0, foe: 0 },
+      fought: false,
+      hitByArea: false,
+      cadenzaActive: false,
       cantoUsed: false,
       assists: { used: 0, received: 0 },
       usedThisTurn: [],
@@ -251,6 +263,7 @@ export function createEngine(db: Database): Engine {
       phase: 'player',
       units: [...createTeam(setup, 'player'), ...createTeam(setup, 'enemy')],
       canto: null,
+      cadenza: null,
     }
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
       throw new IllegalActionError('two units have the same id')
@@ -269,6 +282,7 @@ export function createEngine(db: Database): Engine {
         unit.assists = { used: 0, received: 0 }
         unit.usedThisTurn = []
         unit.actedThisTurn = false
+        unit.hitByArea = false
       }
       if (unit.team !== state.phase) continue
       unit.acted = false
@@ -747,6 +761,10 @@ export function createEngine(db: Database): Engine {
     const unit = find(state, id)
     if (state.canto)
       throw new IllegalActionError(`${state.canto.unit} has to end its Canto`)
+    if (state.cadenza)
+      throw new IllegalActionError(
+        `${state.cadenza.unit} has to use its Cadenza, or give it up`,
+      )
     if (unit.team !== state.phase)
       throw new IllegalActionError(`it is not the phase of ${id}`)
     if (unit.acted) throw new IllegalActionError(`${id} has already acted`)
@@ -793,59 +811,240 @@ export function createEngine(db: Database): Engine {
     action: Extract<Action, { type: 'attack' }>,
     events: BattleEvent[],
   ) {
-    const { unit, spaces, made } = moveUnit(
-      state,
-      action.unit,
-      action.to,
-      events,
-      action.style && 'attack',
-    )
+    const { unit, spaces, made } = state.cadenza
+      ? startCadenza(state, action)
+      : moveUnit(
+          state,
+          action.unit,
+          action.to,
+          events,
+          action.style && 'attack',
+        )
     const target = find(state, action.target)
     if (target.team === unit.team)
       throw new IllegalActionError(`${target.id} is not a foe of ${unit.id}`)
     const w = world(state)
     if (w.range(unit) === 0)
       throw new IllegalActionError(`${unit.id} has no weapon`)
-    if (!w.canHit(unit, unit.position, target.position))
+    if (!unit.cadenzaActive && !w.canHit(unit, unit.position, target.position))
       throw new IllegalActionError(
         `${target.id} is not in the range of ${unit.id}`,
       )
+    const area = unit.cadenzaActive
+      ? null
+      : areaSpecial(w, unit, target, spaces, events)
     const savior = findSavior(w, movement(state), unit, target)
     if (!savior)
       return {
         unit,
         target,
         made,
+        spaces,
         savior: null,
-        ...resolveCombat(w, unit, target, spaces),
+        ...resolveCombat(w, unit, target, spaces, area),
       }
     // it comes after the Special before combat, which hits the ally
-    const area = resolveAreaOfEffect(w, unit, target, spaces)
     const use: SaviorUse = {
       ally: target,
       home: savior.position,
       hpBefore: target.hp,
-      aoeDamage: area.damage,
     }
-    if (area.hp !== target.hp)
-      events.push({
-        type: 'hp_changed',
-        unit: target.id,
-        by: unit.id,
-        skillId: unit.skills.special!,
-        from: target.hp,
-        to: area.hp,
-      })
-    target.hp = area.hp
+    if (area) hurtByArea(unit, target, area.damage, events)
     events.push({ type: 'savior', unit: savior.id, protects: target.id })
     savior.position = { ...target.position }
     return {
       unit,
       target: savior,
       made,
+      spaces,
       savior: use,
-      ...resolveCombat(w, unit, savior, spaces, use),
+      ...resolveCombat(w, unit, savior, spaces, area, use),
     }
+  }
+
+  /** The Special before combat, if it triggers: the other foes in its area lose HP now. */
+  function areaSpecial(
+    w: World,
+    unit: UnitState,
+    target: UnitState,
+    spaces: number,
+    events: BattleEvent[],
+  ): AreaUse | null {
+    const { special } = unit.skills
+    if (!special || db.skill(special).special !== 'aoe') return null
+    const damage = resolveAreaOfEffect(w, unit, target, spaces)
+    if (damage === null) return null
+    const others = w
+      .foes(unit)
+      .filter(
+        (foe) =>
+          foe !== target &&
+          inSpecialArea(
+            special,
+            target.position,
+            unit.position,
+            foe.position,
+          ) === true,
+      )
+      // all of them before anybody loses HP
+      .map((foe) => ({
+        foe,
+        damage: resolveAreaOfEffect(w, unit, foe, spaces, true)!,
+      }))
+    target.hitByArea = true
+    const splash = others.map(({ foe, damage }) => {
+      const hpBefore = foe.hp
+      hurtByArea(unit, foe, damage, events)
+      return { unit: foe.id, damage, hpBefore, hpAfter: foe.hp }
+    })
+    return { damage, splash }
+  }
+
+  /** It never defeats. */
+  function hurtByArea(
+    unit: UnitState,
+    foe: UnitState,
+    damage: number,
+    events: BattleEvent[],
+  ) {
+    foe.hitByArea = true
+    const from = foe.hp
+    foe.hp = Math.max(1, from - damage)
+    if (foe.hp !== from)
+      events.push({
+        type: 'hp_changed',
+        unit: foe.id,
+        by: unit.id,
+        skillId: unit.skills.special!,
+        from,
+        to: foe.hp,
+      })
+  }
+
+  /** The unit attacks again, from where it is. */
+  function startCadenza(
+    state: BattleState,
+    action: Extract<Action, { type: 'attack' }>,
+  ): { unit: UnitState; spaces: number; made: MoveMade } {
+    const { unit: id, targets, made, spaces } = state.cadenza!
+    const unit = find(state, id)
+    if (action.unit !== id)
+      throw new IllegalActionError(
+        `${id} has to use its Cadenza, or give it up`,
+      )
+    if (action.style || (action.to && distance(action.to, unit.position) > 0))
+      throw new IllegalActionError(
+        `${id} can neither move nor use its Style with Cadenza`,
+      )
+    if (!targets.includes(action.target))
+      throw new IllegalActionError(
+        `${action.target} is not in the area of the Cadenza of ${id}`,
+      )
+    unit.cadenzaActive = true
+    return { unit, spaces, made }
+  }
+
+  /** Every effect whose area contains the target counts as used; those which repeat come back. */
+  function useCadenza(state: BattleState, unit: UnitState, target: string) {
+    const used = state.cadenza!.effects.filter((e) =>
+      e.targets.includes(target),
+    )
+    for (const { skillId } of used) unit.usedThisTurn.push(cadenzaKey(skillId))
+    state.cadenza = null
+    return used.filter(({ effect }) => effect.repeats)
+  }
+
+  const cadenzaKey = (skillId: string) => `cadenza ${skillId}`
+
+  /** The effects which let the unit attack again after this combat. */
+  function cadenzas(
+    state: BattleState,
+    unit: UnitState,
+    foe: UnitState,
+    view: CombatView,
+  ) {
+    const w = world(state)
+    return w
+      .combatRules(unit, foe)
+      .flatMap((rule) =>
+        rule.effect.type === 'cadenza' &&
+        w.applies(rule, unit, foe, view) === true
+          ? [{ skillId: rule.skillId, effect: rule.effect }]
+          : [],
+      )
+  }
+
+  /** `at`: where the combat took place, before anybody moved. */
+  function inCadenzaArea(
+    w: World,
+    { of, special, rangePlus, ...area }: CadenzaArea,
+    unit: UnitState,
+    at: { unit: Position; target: Position },
+    foe: UnitState,
+  ): boolean {
+    if (special)
+      return (
+        inSpecialArea(
+          unit.skills.special!,
+          at.target,
+          at.unit,
+          foe.position,
+        ) === true
+      )
+    if (rangePlus !== undefined) area.within = w.range(unit) + rangePlus
+    return w.inArea(
+      of === 'unit' ? unit.position : at.target,
+      foe.position,
+      area,
+    )
+  }
+
+  /** After a combat: whether the unit can attack again, which it has to do or give up before anything else. */
+  function enableCadenza(
+    state: BattleState,
+    unit: UnitState,
+    effects: Omit<CadenzaState['effects'][number], 'targets'>[],
+    at: { unit: Position; target: Position },
+    { made, spaces }: Pick<CadenzaState, 'made' | 'spaces'>,
+    events: BattleEvent[],
+  ): boolean {
+    if (unit.hp <= 0) return false
+    const w = world(state)
+    const enabled = effects
+      .filter(({ skillId, effect }) => {
+        const team = effect.shared
+          ? state.units.filter((u) => u.team === unit.team)
+          : [unit]
+        const used = team
+          .flatMap((u) => u.usedThisTurn)
+          .filter((key) => key === cadenzaKey(skillId)).length
+        return used < effect.uses
+      })
+      .map(({ skillId, effect }) => ({
+        skillId,
+        effect,
+        targets: w
+          .foes(unit)
+          .filter(
+            (foe) =>
+              (!effect.fought || foe.fought || foe.hitByArea) &&
+              inCadenzaArea(w, effect.area, unit, at, foe),
+          )
+          .map((foe) => foe.id),
+      }))
+      .filter(({ targets }) => targets.length > 0)
+    const targets = [...new Set(enabled.flatMap((e) => e.targets))]
+    if (targets.length === 0) return false
+    state.cadenza = { unit: unit.id, targets, effects: enabled, made, spaces }
+    events.push({ type: 'cadenza', unit: unit.id, targets })
+    return true
+  }
+
+  /** The unit does not attack again. */
+  function giveUpCadenza(state: BattleState, events: BattleEvent[]) {
+    const { unit, made } = state.cadenza!
+    state.cadenza = null
+    endAction(state, find(state, unit), made, events)
   }
 
   /** The space of the user is `at`; null when the Assist cannot be used from there. */
@@ -1141,6 +1340,18 @@ export function createEngine(db: Database): Engine {
         duo: false,
         style: null,
       }
+    if (state.cadenza?.unit === id) {
+      const from = [{ ...unit.position }]
+      return {
+        movement: m.movement(unit),
+        moves: from.map((to) => ({ to, cost: 0, warp: false })),
+        attacks: state.cadenza.targets.map((target) => ({ target, from })),
+        assists: [],
+        breaks: [],
+        duo: false,
+        style: null,
+      }
+    }
     const style = world(state).style(unit)
     const ready = style !== null && styleError(state, unit) === null
     const none = { moves: [], attacks: [], assists: [], breaks: [] }
@@ -1242,6 +1453,8 @@ export function createEngine(db: Database): Engine {
     if (!unit.duoSkill) return `${id} has no Duo or Harmonized Skill`
     if (unit.team !== state.phase) return `it is not the phase of ${id}`
     if (state.canto) return `${state.canto.unit} has to end its Canto`
+    if (state.cadenza)
+      return `${state.cadenza.unit} has to use its Cadenza, or give it up`
     if (unit.duoUsed) return `${id} has already used its Duo Skill`
     const w = world(state)
     // "those skills can be used after unit has acted"
@@ -1293,14 +1506,30 @@ export function createEngine(db: Database): Engine {
           endCanto(state, unit, events)
           break
         }
+        if (state.cadenza) {
+          const { unit: id } = state.cadenza
+          if (
+            action.unit !== id ||
+            distance(find(state, id).position, action.to) > 0
+          )
+            throw new IllegalActionError(
+              `${id} has to use its Cadenza, or give it up`,
+            )
+          giveUpCadenza(state, events)
+          break
+        }
         const { unit } = moveUnit(state, action.unit, action.to, events)
         finishAction(unit)
         runMoment(state, events, [{ unit, when: 'after_action' }])
         break
       }
       case 'attack': {
-        const { unit, target, made, savior, forecast, view, used } =
+        const { unit, target, made, spaces, savior, forecast, view, used } =
           startAttack(state, action, events)
+        const at = { unit: unit.position, target: target.position }
+        const again = state.cadenza
+          ? useCadenza(state, unit, action.target)
+          : null
         events.push({ type: 'combat', forecast })
         for (const [u, side] of [
           [unit, forecast.attacker],
@@ -1312,8 +1541,8 @@ export function createEngine(db: Database): Engine {
         }
         for (const u of [unit, target])
           u.usedThisTurn.push(...(used.get(u.id) ?? []))
-        // before the effects of this combat, which last through the next action
-        finishAction(unit)
+        // before the effects of this combat, which last through the next action; Cadenza is not another action
+        if (!again) finishAction(unit)
         runMoment(
           state,
           events,
@@ -1324,11 +1553,16 @@ export function createEngine(db: Database): Engine {
           { combat: view, spared: savior?.ally },
         )
         if (savior) target.position = savior.home
-        else displace(state, unit, target, view, events)
+        else if (!again) displace(state, unit, target, view, events)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
-        endAction(state, unit, made, events)
+        unit.fought = target.fought = true
+        const effects = again ?? cadenzas(state, unit, target, view)
+        unit.cadenzaActive = false
+        endStyle(state, unit, events)
+        if (!enableCadenza(state, unit, effects, at, { made, spaces }, events))
+          endAction(state, unit, made, events)
         break
       }
       case 'assist':
@@ -1365,6 +1599,7 @@ export function createEngine(db: Database): Engine {
         break
       }
       case 'end_phase':
+        if (state.cadenza) giveUpCadenza(state, events)
         if (state.canto) {
           const unit = find(state, state.canto.unit)
           endCanto(state, unit, events)

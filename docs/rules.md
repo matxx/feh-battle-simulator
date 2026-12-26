@@ -199,7 +199,10 @@ definition in the descriptions.
 
 ## Before the strikes
 
-1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats.
+1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats. It triggers or not with the
+   target of the attack; the other foes in its area then take the damage computed with their own stats and skills, all at
+   the same time. The areas come from the
+   [wiki](https://feheroes.fandom.com/wiki/Area-of-effect_Special), and the game files tell which one each Special has.
 2. Neutralizations of bonuses and penalties. A neutralized bonus does not count for skills which read bonuses.
    Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
 3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
@@ -239,6 +242,23 @@ Bonuses last until the next phase of their team, penalties until the unit has ac
 [Hit and Run, Drag Back, Knock Back, Lunge](https://feheroes.fandom.com/wiki/Movement_Passives) come after the other
 effects and before Canto. Nobody moves unless every unit can enter its new space: free, or left by the other one, and on
 terrain it can stand on. Only the first skill which moves somebody counts.
+
+## Cadenza
+
+Sources: [Cadenza](https://feheroes.fandom.com/wiki/Cadenza), and the text of the skills.
+
+- It comes after the effects and movements after combat, before "after unit acts" and Canto. The unit attacks one foe of
+  the area, or gives it up; nothing else can be done in between.
+- The unit attacks from where it is, whatever its Range. The foe counterattacks when it does so regardless of the range,
+  when it has the same Range as the unit, or when its Range is the distance. Skills read the Range of the weapon.
+- No area-of-effect Special, no Style, no structure, no movement after combat. The spaces moved, and what is left for
+  Canto, are those from before the first combat.
+- One Cadenza uses every effect whose area contains the foe. It does not enable another one, unless the skill says "after
+  subsequent Cadenza combat" and the foe was in its area.
+- It is not another action: the one granted by a skill after the first combat is kept.
+- The penalties which last through the action of the unit end before it: the texts of the game say so, where the wiki says
+  that they stay.
+- "First follow-up attack": the follow-up, both strikes with "attacks twice"; Potent Follow when there is no other.
 
 ## Savior
 
@@ -287,6 +307,13 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 
 The sources above do not settle these points:
 
+- whether "unit has triggered Cadenza" stays true after the Cadenza combat, for example with another action (it does not
+  here);
+- where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
+  (around the space of the combat here);
+- whether an area-of-effect Special damages the structures and the ice in its area (it does not here);
+- the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
+  prevents Specials;
 - when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
 - whether a Style with another Range can break a structure (it can here, as only the Styles in an area say they cannot);
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);

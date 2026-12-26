@@ -1,4 +1,5 @@
 /** Public types. Every state, action and event is plain JSON, so it can be stored or sent over HTTP. */
+import type { MoveMade } from './movement.js'
 
 export const STATS = ['hp', 'atk', 'spd', 'def', 'res'] as const
 export type Stat = (typeof STATS)[number]
@@ -177,6 +178,12 @@ export interface UnitState {
   actedThisTurn: boolean
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
+  /** It was in a combat of this battle. */
+  fought: boolean
+  /** An area-of-effect Special hit it this turn. */
+  hitByArea: boolean
+  /** The combat under way is a Cadenza of this unit. */
+  cadenzaActive: boolean
   /** Canto triggers once per phase. */
   cantoUsed: boolean
   /** Assists of the turn, used by the unit and used on it. */
@@ -197,6 +204,42 @@ export interface VeinSpace {
   turns: number
 }
 
+/** Where Cadenza can hit: around the unit, or around the target of the combat before it. */
+export interface CadenzaArea {
+  of: 'unit' | 'target'
+  within?: number
+  /** The Range of the unit, and this many more spaces. */
+  rangePlus?: number
+  square?: number
+  cardinal?: boolean
+  /** The area of the Special of the unit. */
+  special?: boolean
+}
+
+export interface CadenzaEffect {
+  type: 'cadenza'
+  area: CadenzaArea
+  /** Per turn. */
+  uses: number
+  /** Again after a Cadenza against a foe of its area. */
+  repeats: boolean
+  /** The uses are counted for the whole team. */
+  shared: boolean
+  /** Only the foes which were in a combat, or hit by an area-of-effect Special this turn. */
+  fought: boolean
+}
+
+/** A unit can attack again after its combat. */
+export interface CadenzaState {
+  unit: string
+  targets: string[]
+  /** The effects which allow it, each with its own targets. */
+  effects: { skillId: string; effect: CadenzaEffect; targets: string[] }[]
+  /** The move before the first combat, and its spaces: the skills still read them. */
+  made: MoveMade
+  spaces: number
+}
+
 export interface BattleState {
   schema: 1
   map: BattleMap
@@ -208,6 +251,8 @@ export interface BattleState {
   units: UnitState[]
   /** A unit has acted and may move again: only this move, or the end of the phase, comes next. */
   canto: { unit: string; to: Position[] } | null
+  /** Same with an attack: `attack` one of these targets, or `move` to its own position to give it up. */
+  cadenza: CadenzaState | null
 }
 
 export type Action =
@@ -302,6 +347,8 @@ export interface CombatForecast {
   defender: CombatSide
   /** The defender took the place of this ally, which only the Special before combat hits. */
   savior: { protects: string; hpBefore: number; hpAfter: number } | null
+  /** The other foes which the Special before combat hits. */
+  splash: { unit: string; damage: number; hpBefore: number; hpAfter: number }[]
   sequence: Strike[]
   /** Skill parts of both fighters which the engine does not execute. Empty: the result is complete. */
   ignored: IgnoredEffect[]
@@ -380,6 +427,8 @@ export type BattleEvent =
   | { type: 'action_ended'; unit: string; skillId: string }
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'canto'; unit: string; to: Position[] }
+  /** It can attack one of these foes again. */
+  | { type: 'cadenza'; unit: string; targets: string[] }
   | { type: 'assist'; unit: string; target: string; skillId: string }
   | { type: 'duo'; unit: string; skillId: string }
   | { type: 'style'; unit: string; style: string; skillId: string }

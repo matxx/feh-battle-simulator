@@ -69,6 +69,10 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
+- When a unit has Cadenza, `state.cadenza` holds the `targets` it can attack again: the next action is an `attack` on one
+  of them, its `move` to its own space to give it up, or `end_phase`. `preview` and `reach` work as for other attacks.
+- `forecast.splash` lists the other foes an area-of-effect Special hits. Run `node scripts/area-specials.mjs` when a new
+  one is released.
 - Units are 5★, level 40 by default. `build` in the setup holds their `rarity`, `level`, `merges`, `dragonflowers`,
   `boon`, `bane` and `ascended` boon, the rank of their Summoner `support`, `resplendent`, `vignettes`,
   `essence`, `blessing`, `bouquet` (an Entwined Hero), `engage` and `chosenBy` (an Emblem and a Chosen Hero, with their `merges`); without it they are neutral.
@@ -121,7 +125,6 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- The remaining activations of the Light Eternal Style, and Cadenza (attacking the foe again after combat).
+- The remaining activations of the Light Eternal Style.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
-- Damage of area-of-effect Specials to the foes around the target.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.

@@ -13,6 +13,7 @@ import {
 } from './values.js'
 import {
   STATS,
+  type CadenzaEffect,
   type CombatStat,
   type IgnoredEffect,
   type Slot,
@@ -195,6 +196,17 @@ export type Condition =
   | { type: 'entered_combat'; who: Side; negated: boolean }
   /** The unit is in this combat in the place of an ally. */
   | { type: 'savior'; who: Side | 'any'; negated: boolean }
+  /** This combat is a Cadenza of the unit. */
+  | { type: 'cadenza'; who: Side; negated: boolean }
+  /** On this map, before this combat. */
+  | { type: 'entered_combat_on_map'; who: Side }
+  | { type: 'hit_by_area_special'; who: Side }
+  /** How many foes its Special hit before combat. */
+  | { type: 'special_hits'; who: Side; op: Op; value: number }
+  /** It triggered before this combat, or was ready at its start. */
+  | { type: 'special_before_combat'; who: Side }
+  /** The skills of its allies are disabled in this combat. */
+  | { type: 'feud_triggers'; who: Side }
   | { type: 'attacked'; who: Side }
   /** `unit_or_foe`: the Special of the unit, by an attack of either. */
   | { type: 'can_trigger_special'; who: Side | 'unit_or_foe' }
@@ -355,7 +367,13 @@ export type Effect =
         | 'unit_non_special_miracle'
         | 'unit_non_special_damage_reduction'
     }
-  | { type: 'damage'; value: Value; specialOnly: boolean }
+  /** `firstFollowUp`: only the first follow-up attack. */
+  | {
+      type: 'damage'
+      value: Value
+      specialOnly: boolean
+      firstFollowUp?: boolean
+    }
   | { type: 'ignore_reduction' }
   | { type: 'pierce_reduction'; percent: number }
   | {
@@ -484,6 +502,7 @@ export type Effect =
   | { type: 'ignore_undefended' }
   /** After combat. */
   | { type: 'displace'; kind: Displacement }
+  | CadenzaEffect
   | { type: 'transform' }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
@@ -771,6 +790,8 @@ const HARMLESS_NOTES = [
   /^will not reduce foe's HP below 1$/,
   /^effects that reduce damage "during combat" do not apply$/,
   /^excluding Røkkr area-of-effect Specials$/,
+  /^including an area-of-effect Special triggered by unit; excluding Røkkr area-of-effect Specials$/,
+  /^including target; including foes dealt 0 damage$/,
 ]
 
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
@@ -1617,6 +1638,18 @@ class Compiler {
           kind: node.with === 'foe' ? 'swap' : 'swap_partner',
         })
 
+      case 'cadenza': {
+        const { range_plus: rangePlus, ...area } = node.area
+        return one({
+          type: 'cadenza',
+          area: { ...area, ...(rangePlus !== undefined && { rangePlus }) },
+          uses: node.per_turn,
+          repeats: node.repeats ?? false,
+          shared: node.shared ?? false,
+          fought: node.only === 'fought',
+        })
+      }
+
       case 'apply_vein': {
         const of = node.area.of === 'target' ? 'foe' : node.area.of
         const without = (kind: string) => node.exclude?.includes(kind) ?? false
@@ -1719,6 +1752,7 @@ class Compiler {
           type: 'damage',
           value: node.aoe ? { ...value, aoe: true } : value,
           specialOnly: node.type === 'special_damage',
+          ...(node.on === 'first_follow_up' && { firstFollowUp: true }),
         })
       }
 
@@ -2297,6 +2331,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'ignore_undefended':
       return when === 'savior'
     case 'displace':
+    case 'cadenza':
       return when === 'after_combat'
     case 'transform':
       return when === 'turn_start'
@@ -2879,6 +2914,19 @@ function condition(
       }
     case 'savior':
       return { type: 'savior', who, negated: node.negated ?? false }
+    case 'cadenza':
+      return isSide(who)
+        ? { type: 'cadenza', who, negated: node.negated ?? false }
+        : unknown
+    case 'entered_combat_on_map':
+    case 'hit_by_area_special':
+    case 'special_before_combat':
+    case 'feud_triggers':
+      return isSide(who) ? { type: node.type, who } : unknown
+    case 'special_hits':
+      return isSide(who)
+        ? { type: 'special_hits', who, op: node.op, value: node.value }
+        : unknown
     case 'entered_combat_this_turn':
       return isSide(who)
         ? { type: 'entered_combat', who, negated: node.negated ?? false }

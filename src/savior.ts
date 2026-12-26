@@ -74,6 +74,4 @@ export interface SaviorUse {
   /** Where the unit was. */
   home: Position
   hpBefore: number
-  /** Damage of the Special before combat, for the ally. */
-  aoeDamage: number | null
 }
