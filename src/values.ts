@@ -26,7 +26,8 @@ type Formula =
       at?: 'start' | 'current'
     }
   | { type: 'difference'; stat: CombatStat; start: boolean }
-  | { type: 'count' | 'titles'; target: Target }
+  /** `total_damage_taken`: what is missing from the HP of all of them. */
+  | { type: 'count' | 'titles' | 'total_damage_taken'; target: Target }
   /** Different statuses active on the map. */
   | { type: 'status_types' }
   | { type: 'great_talent'; stats: CombatStat[]; of: Side }
@@ -157,6 +158,10 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.titles as Raw)
     return target && { type: 'titles', target }
   }
+  if ('total_damage_taken' in node) {
+    const target = reader.target(node.total_damage_taken as Raw)
+    return target && { type: 'total_damage_taken', target }
+  }
   if ('great_talent' in node) {
     const of = side(node.of)
     return (
@@ -277,6 +282,7 @@ export interface ValueContext {
   difference(stat: CombatStat, start: boolean): number
   count(target: Target): number
   titles(target: Target): number
+  totalDamageTaken(target: Target): number
   statusTypes(): number
   greatTalent(who: Side, stat: CombatStat): number
   statuses(who: Side, positive: boolean): number
@@ -334,6 +340,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.statusTypes() * 100
     case 'titles':
       return ctx.titles(node.target) * 100
+    case 'total_damage_taken':
+      return ctx.totalDamageTaken(node.target) * 100
     case 'great_talent':
       return (
         node.stats.reduce(

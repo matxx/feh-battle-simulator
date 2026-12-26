@@ -1,5 +1,5 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
-import { clamp, resolveAreaOfEffect, resolveCombat } from './combat.js'
+import { clamp, onceKey, resolveAreaOfEffect, resolveCombat } from './combat.js'
 import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
@@ -181,6 +181,8 @@ export function createEngine(db: Database): Engine {
       partnerRank: null,
       entwined: entwinedOf(db.hero(setup.heroId), setup.build ?? {}),
       emblemSkill: emblemSkill(skills, setup.build ?? {}),
+      duoSkill: db.hero(setup.heroId).duoSkill ?? null,
+      duoUsed: false,
       hp: 0,
       cooldown: null,
       bonuses: zero(),
@@ -341,7 +343,7 @@ export function createEngine(db: Database): Engine {
       for (const rule of rules) {
         if (rule.when !== when) continue
         const { effect, skillId } = rule
-        const once = `${skillId} ${when}`
+        const once = onceKey(rule)
         const applies =
           !(rule.oncePerTurn && unit.usedThisTurn.includes(once)) &&
           w.applies(rule, unit, foe, combat) === true
@@ -372,6 +374,17 @@ export function createEngine(db: Database): Engine {
           if (at.length > 0)
             events.push({ type: 'vein', by: unit.id, skillId, vein, at })
           continue
+        }
+        if (applies && effect.type === 'move_across')
+          apply.push(() => moveAcross(state, unit, skillId, events))
+        if (applies && effect.type === 'reset_once_per_turn') {
+          const id = unit.skills[effect.slot]
+          const keys = id ? db.skill(id).rules.map(onceKey) : []
+          apply.push(() => {
+            unit.usedThisTurn = unit.usedThisTurn.filter(
+              (key) => !keys.includes(key),
+            )
+          })
         }
         if (!applies || !('target' in effect)) continue
         const targets = w
@@ -431,6 +444,41 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            case 'strip': {
+              const removed = target.positiveStatuses.slice(0, effect.statuses)
+              // reversed by Panic, they are penalties
+              const stats = effect.stats && !w.panicked(target)
+              const { bonuses } = structuredClone(target)
+              if (
+                removed.length === 0 &&
+                !(stats && Object.values(bonuses).some((v) => v > 0))
+              )
+                break
+              apply.push(() => {
+                target.positiveStatuses = target.positiveStatuses.filter(
+                  (s) => !removed.includes(s),
+                )
+                if (stats)
+                  for (const stat of COMBAT_STATS)
+                    if (target.bonuses[stat] === bonuses[stat])
+                      target.bonuses[stat] = 0
+                events.push({
+                  type: 'stripped',
+                  unit: target.id,
+                  ...source,
+                  statuses: removed,
+                  stats,
+                })
+              })
+              break
+            }
+            case 'end_action':
+              apply.push(() => {
+                if (target.acted) return
+                finishAction(target)
+                events.push({ type: 'action_ended', unit: target.id, skillId })
+              })
+              break
             case 'penalties_to_bonuses': {
               const { penalties } = structuredClone(target)
               apply.push(() => {
@@ -462,6 +510,12 @@ export function createEngine(db: Database): Engine {
                   unit: target.id,
                   ...source,
                 })
+              })
+              break
+            case 'reset_duo':
+              apply.push(() => {
+                target.duoUsed = false
+                events.push({ type: 'duo_ready', unit: target.id, skillId })
               })
               break
             case 're_enable_canto':
@@ -584,6 +638,30 @@ export function createEngine(db: Database): Engine {
           from,
           to: unit.hp,
         })
+    }
+  }
+
+  /** Each ally next to the unit goes to the opposite space, when it is free before any of them moves. */
+  function moveAcross(
+    state: BattleState,
+    unit: UnitState,
+    skillId: string,
+    events: BattleEvent[],
+  ) {
+    const m = movement(state)
+    const { x, y } = unit.position
+    const moves = world(state)
+      .allies(unit)
+      .filter((u) => distance(u.position, unit.position) === 1)
+      .map((ally) => ({
+        ally,
+        to: { x: 2 * x - ally.position.x, y: 2 * y - ally.position.y },
+      }))
+      .filter(({ ally, to }) => isOnMap(state.map, to) && m.canStay(ally, to))
+    for (const { ally, to } of moves) {
+      const from = ally.position
+      events.push({ type: 'moved', unit: ally.id, from, to, skillId })
+      ally.position = to
     }
   }
 
@@ -935,6 +1013,7 @@ export function createEngine(db: Database): Engine {
         attacks: [],
         assists: [],
         breaks: [],
+        duo: false,
       }
     const moves = m.destinations(unit)
     const range = world(state).range(unit)
@@ -961,6 +1040,7 @@ export function createEngine(db: Database): Engine {
         }))
         .filter((a) => a.from.length > 0),
       breaks: breaks.filter((b) => b.from.length > 0),
+      duo: duoError(state, unit) === null,
     }
   }
 
@@ -997,6 +1077,20 @@ export function createEngine(db: Database): Engine {
     })
     if (becomes) ice.vein = becomes
     else state.veins = state.veins.filter((v) => v !== ice)
+  }
+
+  /** Why the unit cannot use its Duo Skill now; it can even after its action. */
+  function duoError(state: BattleState, unit: UnitState): string | null {
+    const { id } = unit
+    if (!unit.duoSkill) return `${id} has no Duo or Harmonized Skill`
+    if (unit.team !== state.phase) return `it is not the phase of ${id}`
+    if (state.canto) return `${state.canto.unit} has to end its Canto`
+    if (unit.duoUsed) return `${id} has already used its Duo Skill`
+    const w = world(state)
+    const { usableIf } = db.skill(unit.duoSkill)
+    return usableIf.every((c) => w.check(c, unit) === true)
+      ? null
+      : `${id} does not meet the conditions of its Duo Skill`
   }
 
   function finishAction(unit: UnitState) {
@@ -1092,6 +1186,16 @@ export function createEngine(db: Database): Engine {
         breakSpace(state, unit, at, events)
         finishAction(unit)
         endAction(state, unit, made, events)
+        break
+      }
+      case 'duo': {
+        const unit = find(state, action.unit)
+        const error = duoError(state, unit)
+        if (error) throw new IllegalActionError(error)
+        const skillId = unit.duoSkill!
+        unit.duoUsed = true
+        events.push({ type: 'duo', unit: unit.id, skillId })
+        runMoment(state, events, [{ unit, when: 'duo' }])
         break
       }
       case 'end_phase':

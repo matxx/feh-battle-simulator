@@ -141,6 +141,9 @@ export interface UnitState {
   entwined: string | null
   /** The skill which enhances its Special, from an Emblem Hero. */
   emblemSkill: string | null
+  /** Its Duo or Harmonized Skill, and whether it was used. */
+  duoSkill: string | null
+  duoUsed: boolean
   hp: number
   /** Current Special cooldown, null without a Special. */
   cooldown: number | null
@@ -196,6 +199,8 @@ export type Action =
   | { type: 'assist'; unit: string; target: string; to?: Position }
   /** Hit a breakable space, or the ice of a Divine Vein. */
   | { type: 'break'; unit: string; at: Position; to?: Position }
+  /** Use the Duo or Harmonized Skill: the unit can still act. */
+  | { type: 'duo'; unit: string }
   | { type: 'end_phase' }
 
 /** What a unit can do from where it is. */
@@ -209,6 +214,8 @@ export interface Reach {
   assists: { target: string; from: Position[] }[]
   /** The breakable spaces it can hit, and where from. */
   breaks: { at: Position; from: Position[] }[]
+  /** Whether it can use its Duo or Harmonized Skill now. */
+  duo: boolean
 }
 
 export interface Strike {
@@ -318,9 +325,21 @@ export type BattleEvent =
       statuses: string[]
       stats: boolean
     }
+  /** Bonuses removed. */
+  | {
+      type: 'stripped'
+      unit: string
+      by: string
+      skillId: string
+      statuses: string[]
+      stats: boolean
+    }
+  | { type: 'action_ended'; unit: string; skillId: string }
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'canto'; unit: string; to: Position[] }
   | { type: 'assist'; unit: string; target: string; skillId: string }
+  | { type: 'duo'; unit: string; skillId: string }
+  | { type: 'duo_ready'; unit: string; skillId: string }
   /** The unit can act again. */
   | { type: 'another_action'; unit: string; by: string; skillId: string }
   | { type: 'broken'; by: string; at: Position; terrain: Terrain }

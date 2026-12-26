@@ -15,6 +15,7 @@ import {
   STATS,
   type CombatStat,
   type IgnoredEffect,
+  type Slot,
   type Stat,
   type Stats,
 } from './types.js'
@@ -33,12 +34,27 @@ export interface Target {
   /** Only the units with this status, or of this movement type. */
   status?: string
   move?: string | string[]
+  /** Only the units from a title of the owner. */
+  same_title?: boolean
+  /** Or, whatever their titles, those with this status. */
+  or_status?: string
+  /** Within a square of this size. */
+  square?: number
+  /** Within this many rows, or columns, across the whole map. */
+  band?: { rows?: number; columns?: number }
+  weapons?: string[]
+  /** Only the units which have already acted. */
+  acted?: boolean
+  /** The unit itself, without any other. */
+  orUnit?: boolean
   /** Only the units with, for example, Res < unit's Res. */
   filter?: { stat: CombatStat; op: Op }
   /** The support partner of the unit; `preferred`: or, without one on the map, the ally which the rest tells. */
   partner?: 'only' | 'preferred'
   /** The units with the highest total of these stats. */
   highest?: Stat[]
+  /** Not the current HP. */
+  maxHp?: boolean
   /** Stats of the start of the battle, instead of the ones shown now. */
   battle?: boolean
   /** The highest one is looked for within these spaces. */
@@ -95,6 +111,8 @@ export type Condition =
       negated: boolean
       hp?: { op: Op; value: number }
       move?: string
+      enteredCombat?: boolean
+      status?: string
     }
   | { type: 'adjacent_allies'; op: Op; value: number }
   | { type: 'only_beast_dragon_adjacent' }
@@ -105,10 +123,14 @@ export type Condition =
   | { type: 'move'; who: Side; move: string }
   | { type: 'foe_kind'; kinds: string[] }
   | { type: 'triangle'; who: Side; value: 1 | -1 }
-  | { type: 'turn'; parity?: 0 | 1; turn?: number; op?: Op }
+  /** `period`: the turn 1, then every so many turns. */
+  | { type: 'turn'; parity?: 0 | 1; turn?: number; op?: Op; period?: number }
   /** An Assist of this kind is being used; `received`: also on the unit. */
   | { type: 'assist'; kinds: (AssistKind | 'any')[]; received: boolean }
-  | { type: 'assist_used_this_turn' | 'canto_used'; who: Side }
+  | {
+      type: 'assist_used_this_turn' | 'canto_used' | 'duo_used'
+      who: Side
+    }
   | { type: 'no_assist_this_turn' }
   | { type: 'acted'; who: Side; negated: boolean }
   | { type: 'special_ready'; who: Side }
@@ -150,7 +172,7 @@ export type Condition =
       within: number
       terrain: TerrainKind[]
     }
-  | { type: 'entered_combat'; who: Side }
+  | { type: 'entered_combat'; who: Side; negated: boolean }
   /** The unit is in this combat in the place of an ally. */
   | { type: 'savior'; who: Side | 'any'; negated: boolean }
   | { type: 'attacked'; who: Side }
@@ -346,10 +368,25 @@ export type Effect =
   | { type: 'heal'; target: Target; value: Value }
   /** Max HP − 2 × HP, in addition to `min`. */
   | { type: 'rehabilitate'; target: Target; min: number }
+  /** Remove bonuses: `statuses` is how many of the positive statuses, from the first. */
+  | {
+      type: 'strip'
+      target: Target
+      stats: boolean
+      statuses: number
+    }
+  | { type: 'end_action'; target: Target }
+  /** The allies next to the unit go to the other side of it. */
+  | { type: 'move_across' }
+  /** Its effects "once per turn" can trigger again. */
+  | { type: 'reset_once_per_turn'; slot: Slot }
   | { type: 'swap_hp'; target: Target }
   /** Harsh Command. */
   | { type: 'penalties_to_bonuses'; target: Target }
-  | { type: 'another_action' | 're_enable_canto'; target: Target }
+  | {
+      type: 'another_action' | 're_enable_canto' | 'reset_duo'
+      target: Target
+    }
   | { type: 'hurt'; target: Target; value: Value }
   /** `ifAttacks`: "activates only when unit can attack in combat". */
   | {
@@ -425,6 +462,8 @@ export type When =
   /** What an Assist does, then what it triggers. */
   | 'assist'
   | 'after_assist'
+  /** The player uses the Duo or Harmonized Skill. */
+  | 'duo'
   /** At any moment outside combat: movement. */
   | 'map'
   /** Before a combat: who fights. */
@@ -456,6 +495,8 @@ export interface CompiledSkill {
   cooldown: number | null
   special: SpecialKind
   assist: AssistUsage | null
+  /** What a Duo or Harmonized Skill needs to be used. */
+  usableIf: Condition[]
   rules: Rule[]
   /** `area`: may concern the combats of other units. */
   ignored: (Omit<IgnoredEffect, 'unit'> & { area?: boolean })[]
@@ -469,6 +510,14 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   start_of_turn: { when: ['turn_start'] },
   start_of_odd_turn: { when: ['turn_start'], if: { type: 'turn', parity: 1 } },
   start_of_even_turn: { when: ['turn_start'], if: { type: 'turn', parity: 0 } },
+  start_of_every_third_turn: {
+    when: ['turn_start'],
+    if: { type: 'turn', period: 3 },
+  },
+  start_of_every_fourth_turn: {
+    when: ['turn_start'],
+    if: { type: 'turn', period: 4 },
+  },
   start_of_turn_1: { when: ['turn_start'], if: { type: 'turn', turn: 1 } },
   start_of_turn_and_after_action: { when: ['turn_start', 'after_action'] },
   after_action: { when: ['after_action'] },
@@ -502,8 +551,6 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 
 /** Effects on the map: no direct part in a combat. */
 const MAP_EFFECTS = new Set([
-  'duo_reset',
-  'harmonized_reset',
   'cooldown_frozen',
   // for the attacks made with a Style
   'range_treated_as',
@@ -513,7 +560,6 @@ const MAP_EFFECTS = new Set([
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
   'canto_triggers',
-  'duo_used',
   'aether_raids_defense',
   'aether_raids_attack',
   'aether_raids_defense_transform',
@@ -526,7 +572,14 @@ const SAVIOR = new Map<string, 'foes' | 'by_unit' | 'for_unit'>([
 ])
 
 /** Effects which only exist outside combat. */
-const OUTSIDE_COMBAT = new Set(['another_action', 're_enable_canto'])
+const OUTSIDE_COMBAT = new Set([
+  'another_action',
+  're_enable_canto',
+  'duo_reset',
+  'end_action',
+  'move_adjacent_allies_across',
+  'reset_once_per_turn',
+])
 
 const ASSIST_CONDITIONS: Record<string, AssistKind[]> = {
   assist_used: [],
@@ -546,6 +599,15 @@ const HARMLESS_NOTES = [
   /^Additional action granted( and Isolation inflicted)? once per turn only$/,
   /^Neither can go above their max HP$/,
   /^if any$/,
+  // Duo Skills: read as data, or always so here
+  /^Allies with Sing or Dance can be granted this effect as well$/,
+  /^If multiple (units|allies) meet the (above )?conditions, effect will not trigger$/,
+  /^Unit can move 1 extra space even if adjacent ally is not a flying ally$/,
+  /^neutralizes the first applicable ?【Bonus】 ?effects on foe's list of active effects$/,
+  /^Does not neutralize stat bonuses of foes inflicted with Panic$/,
+  /^excludes boosted Special effects from engaging$/,
+  // Summoner Duels are not simulated
+  /^for foes who have not yet taken an action in Summoner Duels, instead of inflicting this effect, ends their action immediately$/,
   // support partners: read as data, and a unit has only one of them here
   /^if support partner is on player team, (targets|target ally is) any support partner( within \d+ spaces of unit)?$/i,
   /^otherwise, (targets|target ally is) (any ally|(the )?ally with (the )?highest (max )?(HP|Atk|Spd|Def|Res)( on player team)?( at start of battle)?( within \d+ spaces of unit)?(, excluding unit)?)$/,
@@ -629,6 +691,7 @@ export function compileSkill(
     cooldown: raw.category === 'special' ? (raw.cd ?? null) : null,
     special: 'none',
     assist: null,
+    usableIf: [],
     rules: [],
     ignored: [],
   }
@@ -666,6 +729,7 @@ export function compileStatus(name: string, body: unknown[]): CompiledSkill {
     cooldown: null,
     special: 'none',
     assist: null,
+    usableIf: [],
     rules: [],
     ignored: [],
   }
@@ -810,6 +874,8 @@ class Compiler {
     kind: IgnoredEffect['kind'] = 'combat',
     area = this.inGroup || concernsOthers(node),
   ) {
+    // it only acts when the player uses it
+    if (this.skill.slot === 'duo' && kind === 'combat') kind = 'map'
     const text = describe(node)
     if (this.skill.ignored.some((i) => i.text === text && i.kind === kind))
       return
@@ -825,6 +891,16 @@ class Compiler {
   private inGroup = false
 
   private clause(node: Node, parent: Context) {
+    if (node.usable_if) {
+      const usable = condition(node.usable_if, true, {
+        variables: {},
+        target,
+        condition: () => ({ type: 'unknown' }),
+      })
+      if (hasUnknown(usable)) this.ignore({ if: [node.usable_if], effect: {} })
+      else this.skill.usableIf.push(usable)
+      return
+    }
     if (node.rule) {
       this.rule(node, parent)
       return
@@ -951,8 +1027,10 @@ class Compiler {
   private assistMoment(
     raw: Node,
     ctx: Context,
-  ): 'assist' | 'after_assist' | null {
-    if (ctx.timing || raw.timing || ctx.group) return null
+  ): 'assist' | 'after_assist' | 'duo' | null {
+    if (ctx.timing || raw.timing) return null
+    if (this.skill.slot === 'duo') return 'duo'
+    if (ctx.group) return null
     if (ctx.conditions.some((c) => mentions(c, ASSIST_CONDITION_TYPES)))
       return raw.type === 'lose_restored_hp' ? null : 'after_assist'
     if (this.skill.slot !== 'assist') return null
@@ -964,6 +1042,7 @@ class Compiler {
 
   private effect(raw: Node, parent: Context) {
     const moment = this.assistMoment(raw, parent)
+    if (moment === 'duo') return this.compile(raw, parent, moment)
     this.compile(
       moment ? asPartner(raw) : raw,
       moment
@@ -980,7 +1059,7 @@ class Compiler {
   private compile(
     raw: Node,
     parent: Context,
-    assist: 'assist' | 'after_assist' | null,
+    assist: 'assist' | 'after_assist' | 'duo' | null,
   ) {
     // what the target clause also tells: a condition, a moment
     const { when: given, scope: moment, ...who } = raw.target ?? {}
@@ -1500,17 +1579,28 @@ class Compiler {
         if (node.who !== 'unit' && node.who !== 'foe') return null
         return one({ type: node.type, who: node.who })
 
-      case 'another_action':
-        return one({
-          type: node.type,
-          target: target(node.target ?? { who: 'unit' })!,
-        })
+      case 'another_action': {
+        const to = target(node.target ?? { who: 'unit' })
+        return one(to && { type: node.type, target: to })
+      }
+      case 'end_action':
+        return one({ type: node.type, target: { who: 'unit' } })
+      case 'move_adjacent_allies_across':
+        return one({ type: 'move_across' })
+      case 'reset_once_per_turn':
+        return one({ type: node.type, slot: node.of })
       // "if Canto has already been triggered by target ally, re-enables Canto"
       case 're_enable_canto': {
+        if (node.target) {
+          const to = target(node.target)
+          return one(to && { type: node.type, target: to })
+        }
         const canto = ctx.conditions.find((c) => c.type === 'canto_triggered')
         const who = canto?.who === 'foe' ? 'foe' : 'unit'
         return one({ type: node.type, target: { who } })
       }
+      case 'duo_reset':
+        return one({ type: 'reset_duo', target: { who: 'unit' } })
       case 'swap_hp':
         return one({ type: node.type, target: { who: 'foe' } })
       case 'penalties_to_bonuses':
@@ -1705,15 +1795,25 @@ function permanent(nodes: Node[]): Effect | null {
 /** "Neutralizes any Penalty on unit", outside combat. */
 function cleanse(node: Node, when: When): Effect | null {
   const statuses = node.what === 'penalty_effects'
+  const to = node.target && target(node.target)
+  if (node.what === 'bonus_effects')
+    return to
+      ? {
+          type: 'strip',
+          target: to,
+          stats: !node.statuses_only,
+          statuses: node.count ?? Infinity,
+        }
+      : null
   const ofPartner = node.who === 'foe' && /assist/.test(when)
   if (
     (!statuses && node.what !== 'stat_penalties') ||
-    (node.who !== 'unit' && !ofPartner)
+    (node.target ? !to : node.who !== 'unit' && !ofPartner)
   )
     return null
   return {
     type: 'cleanse',
-    target: { who: node.who },
+    target: to ?? { who: node.who },
     // any Penalty: the stats too
     stats: !statuses || node.stat_penalties === true || !node.count,
     statuses: statuses ? (node.count ?? Infinity) : 0,
@@ -1768,6 +1868,10 @@ const TARGET_KEYS = new Set([
   'filter',
   'status',
   'move',
+  'same_title',
+  'or_status',
+  'square',
+  'weapons',
 ])
 
 function target(node: Node): Target | null {
@@ -1799,7 +1903,16 @@ function target(node: Node): Target | null {
     return null
   if (rest.include && !['unit', 'foe', 'both'].includes(rest.include))
     return null
-  return rest as Target
+  const weapons = rest.weapons as string[] | undefined
+  if (weapons?.some((name) => !(name in WEAPONS))) return null
+  // "within 3 rows or 3 columns" is a cross; "within 3 rows" only, a band
+  if ((rest.rows === undefined) === (node.columns === undefined))
+    return rest as Target
+  const { rows, ...others } = rest
+  return {
+    ...others,
+    band: rows === undefined ? { columns: node.columns } : { rows },
+  } as Target
 }
 
 const CHOSEN_KEYS = new Set([
@@ -1812,6 +1925,11 @@ const CHOSEN_KEYS = new Set([
   'at',
   'map',
   'otherwise',
+  'only_one',
+  'same_title',
+  'or_status',
+  'acted',
+  'or_unit',
 ])
 
 /** The support partner, the ally with the highest stat, or one when there is no other. */
@@ -1829,10 +1947,15 @@ function chosenAlly(node: Node): Target | null {
       partner: node.who === 'support_partner' ? 'only' : 'preferred',
     }),
     ...(best.highest && { highest: best.highest }),
+    ...(best.max_hp && { maxHp: true }),
     ...(best.at === 'start_of_battle' && { battle: true }),
     ...(best.highest && best.within && { amongWithin: best.within }),
     ...(best.only_one && { onlyOne: true }),
     ...(node.include && { include: 'unit' as const }),
+    ...(node.same_title && { same_title: true }),
+    ...(node.or_status && { or_status: node.or_status }),
+    ...(node.acted && { acted: true }),
+    ...(node.or_unit && { orUnit: true }),
     ...(node.within && { within: node.within }),
     ...(node.rows && { rows: node.rows }),
   }
@@ -1873,6 +1996,11 @@ function allowed(effect: Effect, when: When): boolean {
     case 'apply_vein':
     case 'another_action':
     case 're_enable_canto':
+    case 'reset_duo':
+    case 'strip':
+    case 'end_action':
+    case 'move_across':
+    case 'reset_once_per_turn':
     case 'rehabilitate':
     case 'swap_hp':
     case 'penalties_to_bonuses':
@@ -1917,6 +2045,7 @@ function isMapMoment(when: When): boolean {
     'after_combat',
     'assist',
     'after_assist',
+    'duo',
   ].includes(when)
 }
 
@@ -2337,6 +2466,8 @@ function condition(
         negated: node.negated ?? false,
         hp: node.ally_hp,
         ...(node.move && { move: node.move }),
+        ...(node.entered_combat && { enteredCombat: true }),
+        ...(node.status && { status: node.status }),
       }
     case 'adjacent_allies':
       return { type: 'adjacent_allies', op: node.op, value: node.value }
@@ -2399,6 +2530,8 @@ function condition(
         : unknown
     case 'no_assist_this_turn':
       return { type: node.type }
+    case 'duo_used':
+      return { type: node.type, who: 'unit' }
     case 'canto_triggered':
       return isSide(who) ? { type: 'canto_used', who } : unknown
     case 'turn':
@@ -2437,7 +2570,9 @@ function condition(
     case 'savior':
       return { type: 'savior', who, negated: node.negated ?? false }
     case 'entered_combat_this_turn':
-      return isSide(who) ? { type: 'entered_combat', who } : unknown
+      return isSide(who)
+        ? { type: 'entered_combat', who, negated: node.negated ?? false }
+        : unknown
     case 'initiates_after_moving':
       return isSide(who) || who === 'unit or foe'
         ? {

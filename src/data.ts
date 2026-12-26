@@ -6,6 +6,7 @@ import {
   type CompiledSkill,
   type CompiledVein,
 } from './compile.js'
+import { DUO_SKILLS } from './duo-skills.js'
 import { grow } from './growth.js'
 import {
   SLOTS,
@@ -37,6 +38,7 @@ export interface RawUnit {
   is_aided?: boolean
   is_vista?: boolean
   is_emblem?: boolean
+  is_harmonized?: boolean
 }
 export type RawUnitStats = { id: string } & Record<string, unknown>
 export interface RawSkill {
@@ -104,6 +106,8 @@ export interface Hero {
   weapon: string
   /** The games the hero comes from. */
   games: string[]
+  /** The same, with one name for a game and its remakes: what the skills call titles. */
+  titles: string[]
   /** Neutral, 5★, level 40, without skills. */
   stats: Stats
   /** Neutral, 5★, level 1, without skills. */
@@ -121,6 +125,8 @@ export interface Hero {
   maxVignettes: number
   /** Of an Emblem Hero: the skill it gives to the hero it is engaged with. */
   emblemSkill?: string
+  /** Its Duo or Harmonized Skill, which the player triggers. */
+  duoSkill?: string
 }
 
 export interface Database {
@@ -145,6 +151,7 @@ export function createDatabase(raw: RawData): Database {
   const skills = new Map(raw.skills.map((s) => [s.id, s]))
   const effects = new Map(raw.skillEffects.map((e) => [e.id, e]))
   // they are not in feh-data: no hero can equip them
+  const duoSkills = new Map<string, RawSkill>()
   const emblemSkills = new Map<string, RawSkill>()
   const latest = Math.max(...raw.units.map(versionOf))
   for (const unit of raw.units) {
@@ -169,6 +176,13 @@ export function createDatabase(raw: RawData): Database {
         name: `Engage: ${unit.full_name}`,
         category: 'emblem',
       })
+    const duoSkill = DUO_SKILLS[unit.id]
+    if (duoSkill)
+      duoSkills.set(duoSkill, {
+        id: duoSkill,
+        name: unit.is_harmonized ? 'Harmonized Skill' : 'Duo Skill',
+        category: 'duo',
+      })
     const [color = '', weapon = ''] = unit.weapon_type.split(' ')
     heroes.set(unit.id, {
       id: unit.id,
@@ -177,12 +191,14 @@ export function createDatabase(raw: RawData): Database {
       color,
       weapon,
       games: unit.games ?? [],
+      titles: titlesOf(unit),
       stats: grow(base),
       ...base,
       maxDragonflowers: unit.max_df ?? 0,
       hasResplendent: unit.has_respl ?? false,
       ...(kind && { kind, element: unit.element as Element }),
       ...(emblemSkills.has(emblemSkill) && { emblemSkill }),
+      ...(duoSkill && { duoSkill }),
       isAided: unit.is_aided ?? false,
       isVista: unit.is_vista ?? false,
       // a second one two versions later
@@ -216,7 +232,8 @@ export function createDatabase(raw: RawData): Database {
   function skill(id: string): CompiledSkill {
     let result = compiled.get(id)
     if (!result) {
-      const rawSkill = skills.get(id) ?? emblemSkills.get(id)
+      const rawSkill =
+        skills.get(id) ?? emblemSkills.get(id) ?? duoSkills.get(id)
       if (!rawSkill) throw new UnknownIdError(`unknown skill: ${id}`)
       // a Sacred Seal has the effects of the passive with the same name
       const entry = effects.get(id) ?? effects.get(id.replace(/^SSID_/, 'SID_'))
@@ -320,6 +337,18 @@ export function createDatabase(raw: RawData): Database {
   }
 
   return { heroes, skills, hero, skill, status, vein, kit, search }
+}
+
+const REMAKES: Record<string, string> = {
+  'Fire Emblem: New Mystery of the Emblem':
+    'Fire Emblem: Mystery of the Emblem',
+  'Fire Emblem: Shadow Dragon and the Blade of Light':
+    'Fire Emblem: Mystery of the Emblem',
+  'Fire Emblem Warriors: Three Hopes': 'Fire Emblem: Three Houses',
+}
+
+function titlesOf({ games = [] }: RawUnit): string[] {
+  return [...new Set(games.map((game) => REMAKES[game] ?? game))]
 }
 
 /** `10.9` is before `10.11`. */

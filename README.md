@@ -77,6 +77,8 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
   Entwined Hero, is released.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
+- `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
+  `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -116,7 +118,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- Duo and Harmonized Skills, Styles (that of Emblem Lyn too).
+- Styles (that of Emblem Lyn too). Two Duo Skills also bring back an effect of a weapon, which is not done.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.

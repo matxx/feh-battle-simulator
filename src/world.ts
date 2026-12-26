@@ -191,6 +191,7 @@ export class World {
     return [
       ...Object.values(unit.skills).map((id) => this.db.skill(id)),
       ...(unit.emblemSkill ? [this.db.skill(unit.emblemSkill)] : []),
+      ...(unit.duoSkill ? [this.db.skill(unit.duoSkill)] : []),
       ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
         (name) => this.db.status(name) ?? [],
       ),
@@ -230,11 +231,20 @@ export class World {
     return compare(unit.hp * 100, op, percent * unit.stats.hp)
   }
 
+  /** `Bonus` and `Penalty`: any of them. */
   hasStatus(unit: UnitState, name: string): boolean {
+    if (name === 'Bonus')
+      return unit.positiveStatuses.length > 0 || some(unit.bonuses)
+    if (name === 'Penalty')
+      return unit.negativeStatuses.length > 0 || some(unit.penalties)
     return (
       unit.positiveStatuses.includes(name) ||
       unit.negativeStatuses.includes(name)
     )
+  }
+
+  enteredCombat(unit: UnitState): boolean {
+    return unit.combats.own + unit.combats.foe > 0
   }
 
   /** Outside combat: 0 with Deep Wounds, unless a skill reduces it. */
@@ -335,7 +345,7 @@ export class World {
   private chosen(
     pool: UnitState[],
     owner: UnitState,
-    { partner, highest, battle, amongWithin, onlyOne }: Target,
+    { partner, highest, maxHp, battle, amongWithin, onlyOne }: Target,
   ): UnitState[] {
     const own = partner && this.partner(owner)
     if (own) return pool.filter((u) => u === own)
@@ -345,7 +355,7 @@ export class World {
     )
     if (!highest) return near
     const read = (u: UnitState) => {
-      const visible = { ...this.visibleStats(u), hp: u.stats.hp }
+      const visible = { ...this.visibleStats(u), hp: maxHp ? u.stats.hp : u.hp }
       return highest.reduce((sum, stat) => {
         const talent = stat === 'hp' ? 0 : u.greatTalent[stat]
         const start = u.stats[stat] - u.allyBoosts[stat] - talent
@@ -360,7 +370,7 @@ export class World {
   inArea(
     center: Position,
     other: Position,
-    area: { within?: number; rows?: number; cardinal?: boolean },
+    area: Pick<Target, 'within' | 'rows' | 'cardinal' | 'square' | 'band'>,
   ): boolean {
     const dx = Math.abs(center.x - other.x)
     const dy = Math.abs(center.y - other.y)
@@ -369,6 +379,10 @@ export class World {
       const half = (area.rows - 1) / 2
       if (dx > half && dy > half) return false
     }
+    if (area.square !== undefined && Math.max(dx, dy) > (area.square - 1) / 2)
+      return false
+    const { rows = Infinity, columns = Infinity } = area.band ?? {}
+    if (dy > (rows - 1) / 2 || dx > (columns - 1) / 2) return false
     return !area.cardinal || dx === 0 || dy === 0
   }
 
@@ -415,8 +429,21 @@ export class World {
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
     const { filter } = target
-    const everyone =
+    const titles = this.hero(owner).titles
+    const everyone = (
       target.who === 'allies' ? this.allies(owner) : this.foes(owner)
+    ).filter(
+      (u) =>
+        (!target.acted || u.acted) &&
+        (!target.same_title ||
+          this.hero(u).titles.some((t) => titles.includes(t)) ||
+          (!!target.or_status && this.hasStatus(u, target.or_status))),
+    )
+    if (
+      target.orUnit &&
+      !everyone.some((u) => this.inArea(center.position, u.position, target))
+    )
+      return [owner]
     const pool = (
       target.partner || target.highest
         ? this.chosen(everyone, owner, target)
@@ -430,6 +457,8 @@ export class World {
             this.visibleStats(owner)[filter.stat],
           )) &&
         this.isOfMove(u, target.move) &&
+        (!target.weapons ||
+          target.weapons.some((name) => isOfClass(this.hero(u), name))) &&
         (!target.status || this.hasStatus(u, target.status)),
     )
     if (target.of === 'another_foe') {
@@ -555,6 +584,8 @@ export class World {
         const found = pool.some(
           (u) =>
             this.inArea(subject.position, u.position, condition) &&
+            (!condition.enteredCombat || this.enteredCombat(u)) &&
+            (!condition.status || this.hasStatus(u, condition.status)) &&
             (!condition.move || isOfClass(this.hero(u), condition.move)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
@@ -571,10 +602,6 @@ export class World {
           ['Beast', 'Breath'].includes(this.hero(u).weapon),
         )
       case 'status_active':
-        if (condition.status === 'Bonus')
-          return subject.positiveStatuses.length > 0 || some(subject.bonuses)
-        if (condition.status === 'Penalty')
-          return subject.negativeStatuses.length > 0 || some(subject.penalties)
         return this.hasStatus(subject, condition.status)
       case 'has':
         return some(
@@ -596,6 +623,7 @@ export class World {
       case 'turn':
         if (condition.turn !== undefined)
           return compare(this.turn, condition.op ?? '=', condition.turn)
+        if (condition.period) return this.turn % condition.period === 1
         return this.turn % 2 === condition.parity
       case 'special_ready':
         return combat ? combat.readyAtStart(subject.id) : subject.cooldown === 0
@@ -665,10 +693,12 @@ export class World {
         return subject.assists.used + subject.assists.received === 0
       case 'acted':
         return subject.acted !== condition.negated
+      case 'duo_used':
+        return subject.duoUsed
       case 'canto_used':
         return subject.cantoUsed
       case 'entered_combat':
-        return subject.combats.own + subject.combats.foe > 0
+        return this.enteredCombat(subject) !== condition.negated
       case 'no_vein':
         return !this.veins.some(
           (v) => v.team === owner.team && condition.veins.includes(v.vein),
@@ -781,8 +811,13 @@ export class World {
       count: (target) => this.targets(target, owner, foe).length,
       titles: (target) =>
         new Set(
-          this.targets(target, owner, foe).flatMap((u) => this.hero(u).games),
+          this.targets(target, owner, foe).flatMap((u) => this.hero(u).titles),
         ).size,
+      totalDamageTaken: (target) =>
+        this.targets(target, owner, foe).reduce(
+          (sum, u) => sum + u.stats.hp - u.hp,
+          0,
+        ),
       statusTypes: () =>
         new Set(
           this.living.flatMap((u) => [

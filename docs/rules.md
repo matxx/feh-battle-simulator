@@ -225,10 +225,27 @@ Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the 
 - An ally with the space taken counts as adjacent for Ally Support too.
 - No movement after combat. "Excluding when unit's Savior effect triggers" stops the effect.
 
+## Duo and Harmonized Skills
+
+Sources: [Duo Heroes](https://feheroes.fandom.com/wiki/Duo_Heroes),
+[Harmonized Heroes](https://feheroes.fandom.com/wiki/Harmonized_Heroes), the skills and the game files.
+
+- Once per map, unless the skill says when it can be used again. It does not end the action of the unit.
+- "At start of every third turn" is the turns 1, 4, 7...: the game files have (3, 0) for it, as they have (2, 0) for the
+  odd turns and (2, 1) for the even ones. "Every fourth turn": 1, 5, 9...
+- "From the same titles": the game gives one title to a game and its remakes, and to Three Houses and Three Hopes
+  ([Titles](https://feheroes.fandom.com/wiki/Titles), and `origins` in the game files).
+- Damage outside combat leaves 1 HP.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
 
+- whether a Duo Skill can be used after the action of its unit when nothing says so (it can here, as "may be used only
+  if unit has already entered combat" implies), and while a unit has to end its Canto (it cannot here);
+- whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
+- "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
+- whether "action ends immediately" also ends the penalties which last through the next action (it does here);
 - whether an Emblem Hero has its own effect without engaging (it does not here), and whether a hero without a Special
   gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);

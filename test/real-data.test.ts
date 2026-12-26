@@ -50,6 +50,21 @@ describe.skipIf(!available)('real data', () => {
     expect(givers.length).toBeGreaterThan(100)
   })
 
+  it('knows the skill of every Duo and Harmonized Hero', () => {
+    const units = JSON.parse(
+      readFileSync(join(paths.fehData, 'units.json'), 'utf8'),
+    ) as { id: string; is_duo?: boolean; is_harmonized?: boolean }[]
+    const pairs = units.filter((u) => u.is_duo || u.is_harmonized)
+    expect(pairs.length).toBeGreaterThan(100)
+    // when it fails: scripts/duo-skills.mjs
+    for (const { id } of pairs) {
+      const { duoSkill, name } = db.hero(id)
+      expect(duoSkill, name).toBeDefined()
+      const used = db.skill(duoSkill!).rules.filter((r) => r.when === 'duo')
+      expect(used, name).not.toEqual([])
+    }
+  })
+
   it('engages the Emblem Heroes, and knows the Entwined ones', () => {
     const units = JSON.parse(
       readFileSync(join(paths.fehData, 'units.json'), 'utf8'),

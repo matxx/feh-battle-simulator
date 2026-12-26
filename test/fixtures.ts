@@ -26,7 +26,15 @@ export function skill(
   return id
 }
 
+/** Those of the games other than Fire Emblem Heroes. */
+const GAMES: Record<string, string[]> = {
+  PID_双界ワユ: ['Fire Emblem: Radiant Dawn', 'Fire Emblem Awakening'],
+  awakening: ['Fire Emblem Awakening'],
+}
 const HEROES: [string, string, string][] = [
+  ['PID_比翼ヘクトル', 'Red Sword', 'Armored'],
+  ['PID_双界ワユ', 'Colorless Dagger', 'Cavalry'],
+  ['awakening', 'Red Sword', 'Infantry'],
   ['red', 'Red Sword', 'Infantry'],
   ['green', 'Green Axe', 'Flying'],
   ['blue', 'Blue Lance', 'Armored'],
@@ -42,6 +50,7 @@ export function engineWith(owned: [string, string][] = []) {
       weapon_type,
       move_type: move_type as any,
       max_df: 10,
+      games: GAMES[id] ?? ['Fire Emblem Heroes'],
     })),
     unitsStats: HEROES.map(([id]) => ({
       id,
