@@ -5,8 +5,10 @@ import type { Database } from './data.js'
 import {
   add,
   allyBoost,
+  blessingsOf,
   buildError,
   entwinedOf,
+  hasChosenPower,
   ownBoosts,
   supportError,
 } from './boosts.js'
@@ -81,6 +83,7 @@ export interface Engine {
     unit: Pick<UnitSetup, 'heroId' | 'build'>,
     allies: Pick<UnitSetup, 'heroId'>[],
     seasons: Element[],
+    arena?: boolean,
   ): Stats
 }
 
@@ -114,30 +117,45 @@ export function createEngine(db: Database): Engine {
     return result
   }
 
+  const chosenBy = (build?: Build) =>
+    build?.chosenBy ? db.hero(build.chosenBy.hero) : null
+
   function allyBoosts(
     { heroId, build }: Pick<UnitSetup, 'heroId' | 'build'>,
     allies: Pick<UnitSetup, 'heroId'>[],
     seasons: Element[],
+    arena = false,
   ): Stats {
     const hero = db.hero(heroId)
+    const blessings = blessingsOf(hero, build ?? {}, chosenBy(build), {
+      seasons,
+      arena,
+    })
     return add(
       ...allies.map((ally) =>
-        allyBoost(hero, build?.blessing, db.hero(ally.heroId), seasons),
+        allyBoost(hero, blessings, db.hero(ally.heroId), seasons),
       ),
     )
   }
 
-  const createTeam = (
-    setups: UnitSetup[],
-    team: Team,
-    seasons: Element[] = [],
-  ): UnitState[] => {
+  const createTeam = (setup: BattleSetup, team: Team): UnitState[] => {
+    const { seasons = [], arena } = setup
+    const setups = setup[team]
     const emblems = setups.flatMap((s) => s.build?.engage?.hero ?? [])
     if (new Set(emblems).size !== emblems.length)
       throw new IllegalActionError('an Emblem Hero engages with only one hero')
-    return setups.map((setup, i) => {
-      const allies = setups.filter((other) => other !== setup)
-      return createUnit(setup, team, i, allyBoosts(setup, allies, seasons))
+    const chosen = setups.flatMap((s) => s.build?.chosenBy?.hero ?? [])
+    if (new Set(chosen).size !== chosen.length)
+      throw new IllegalActionError(
+        'a Chosen Hero grants its powers to only one hero',
+      )
+    return setups.map((unit, i) => {
+      const allies = setups.filter((other) => other !== unit)
+      const hero = db.hero(unit.heroId)
+      return {
+        ...createUnit(unit, team, i, allyBoosts(unit, allies, seasons, arena)),
+        chosenPower: hasChosenPower(hero, chosenBy(unit.build), team, setup),
+      }
     })
   }
 
@@ -182,6 +200,7 @@ export function createEngine(db: Database): Engine {
       partnerRank: null,
       entwined: entwinedOf(db.hero(setup.heroId), setup.build ?? {}),
       emblemSkill: emblemSkill(skills, setup.build ?? {}),
+      chosenPower: false,
       duoSkill: db.hero(setup.heroId).duoSkill ?? null,
       duoUsed: false,
       styleReady: 1,
@@ -230,10 +249,7 @@ export function createEngine(db: Database): Engine {
       veins: [],
       turn: 1,
       phase: 'player',
-      units: [
-        ...createTeam(setup.player, 'player', setup.seasons),
-        ...createTeam(setup.enemy, 'enemy', setup.seasons),
-      ],
+      units: [...createTeam(setup, 'player'), ...createTeam(setup, 'enemy')],
       canto: null,
     }
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)

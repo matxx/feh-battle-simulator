@@ -34,7 +34,8 @@ feh-battle apply <file>
     new state and its events.
 
 A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd,resplendent,support=S,
-vignettes=1,essence,engage=<Emblem Hero>+<merges>.
+vignettes=1,essence,engage=<Emblem Hero>+<merges>,
+chosen=<Chosen Hero>+<merges>.
 A hero is a PID_... id or words of its name. --json prints the raw result.`
 
 class UsageError extends Error {}
@@ -175,9 +176,9 @@ function parseBuild(db: Database, text?: string): Build {
     const [key = '', value = ''] = item.split('=')
     if (['merges', 'dragonflowers', 'vignettes'].includes(key))
       build[key] = integer(value, 0, 99)
-    else if (key === 'engage') {
+    else if (key === 'engage' || key === 'chosen') {
       const [name, merges = '0'] = value.split('+')
-      build[key] = {
+      build[key === 'chosen' ? 'chosenBy' : key] = {
         hero: findHero(db, name).id,
         merges: integer(merges, 0, 10),
       }

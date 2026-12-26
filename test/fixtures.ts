@@ -40,6 +40,11 @@ const HEROES: [string, string, string][] = [
   ['blue', 'Blue Lance', 'Armored'],
   ['mage', 'Red Tome', 'Infantry'],
   ['healer', 'Colorless Staff', 'Infantry'],
+  ['archer', 'Colorless Bow', 'Infantry'],
+  ['chosen_fire', 'Red Sword', 'Infantry'],
+  ['chosen_wind', 'Blue Lance', 'Infantry'],
+  ['legend_fire', 'Red Sword', 'Infantry'],
+  ['legend_wind', 'Red Sword', 'Infantry'],
 ]
 
 export function engineWith(owned: [string, string][] = []) {
@@ -51,6 +56,10 @@ export function engineWith(owned: [string, string][] = []) {
       move_type: move_type as any,
       max_df: 10,
       games: GAMES[id] ?? ['Fire Emblem Heroes'],
+      ...(id.startsWith('chosen') && { is_chosen: true }),
+      ...(id.startsWith('legend') && { is_legendary: true }),
+      ...(id.endsWith('_fire') && { element: 'Fire' }),
+      ...(id.endsWith('_wind') && { element: 'Wind' }),
     })),
     unitsStats: HEROES.map(([id]) => ({
       id,

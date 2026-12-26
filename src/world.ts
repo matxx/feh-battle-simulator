@@ -13,7 +13,7 @@ import {
   type TerrainKind,
   type VeinArea,
 } from './compile.js'
-import { partnerBoost } from './boosts.js'
+import { chosenPower, partnerBoost } from './boosts.js'
 import type { Database, Hero } from './data.js'
 import { spacesOf, terrainAt } from './terrain.js'
 import type {
@@ -195,6 +195,9 @@ export class World {
     return [
       ...Object.values(unit.skills).map((id) => this.db.skill(id)),
       ...(unit.emblemSkill ? [this.db.skill(unit.emblemSkill)] : []),
+      ...(unit.chosenPower
+        ? [chosenPower(this.hero(unit).color === 'Colorless')]
+        : []),
       ...(unit.duoSkill ? [this.db.skill(unit.duoSkill)] : []),
       ...(this.activeStyle(unit) ? [this.activeStyle(unit)!.skill] : []),
       ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(

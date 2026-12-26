@@ -1,6 +1,7 @@
 /** The stats a hero gets from other things than its growth: attire, items, supports, blessings. */
 import { ALLY_BOOSTS } from './ally-boosts.js'
 import type { Hero } from './data.js'
+import type { CompiledSkill, Rule } from './compile.js'
 import { ENTWINED_BOOSTS } from './entwined-boosts.js'
 import { growthError, inFlowerOrder, MAX_MERGES } from './growth.js'
 import {
@@ -8,6 +9,7 @@ import {
   ELEMENTS,
   STATS,
   SUPPORT_RANKS,
+  type BattleSetup,
   type Build,
   type CombatStat,
   type CombatStats,
@@ -15,6 +17,7 @@ import {
   type Stat,
   type Stats,
   type SupportRank,
+  type Team,
   type UnitState,
 } from './types.js'
 
@@ -79,6 +82,16 @@ export function buildError(
     if (!Number.isInteger(merges) || merges < 0 || merges > MAX_MERGES)
       return `merges go from 0 to ${MAX_MERGES}, not ${merges}`
   }
+  const { chosenBy } = build
+  if (chosenBy) {
+    const { merges = 0 } = chosenBy
+    if (heroes.get(chosenBy.hero)?.kind !== 'chosen')
+      return `not a Chosen Hero: ${chosenBy.hero}`
+    if (chosenBy.hero === hero.id)
+      return `${hero.name} cannot grant its powers to a copy of itself`
+    if (!Number.isInteger(merges) || merges < 0 || merges > MAX_MERGES)
+      return `merges go from 0 to ${MAX_MERGES}, not ${merges}`
+  }
   if (bouquet !== undefined && !ENTWINED_BOOSTS[bouquet])
     return `not an Entwined Hero: ${bouquet}`
   if (bouquet !== undefined && ENTWINED_BOOSTS[hero.id])
@@ -94,6 +107,7 @@ export function ownBoosts(hero: Hero, build: Build): Stats {
     all(2 * ((build.vignettes ?? 0) + (hero.isVista ? 1 : 0))),
     build.support ? SUPPORT[build.support] : {},
     inFlowerOrder(hero, build, build.engage?.merges ?? 0),
+    inFlowerOrder(hero, build, build.chosenBy?.merges ?? 0),
   )
 }
 
@@ -145,24 +159,105 @@ export function partnerBoost(
 /** What a hero gets from another one of its team in these seasons. */
 export function allyBoost(
   hero: Hero,
-  blessing: Element | undefined,
+  /** Its own one, and the one of a Chosen Hero. */
+  blessings: readonly Element[],
   ally: Hero,
   seasons: readonly Element[],
 ): Partial<Stats> {
   const { element, kind } = ally
   const other = GIVEN.get(ally.id)
   if (!other || !element || !seasons.includes(element)) return {}
-  if (hero.element) {
-    // one of the two is Legendary, the other one is Mythic or Chosen
-    const kinds = [hero.kind, kind]
-    if (
-      hero.kind === kind ||
-      !kinds.includes('legendary') ||
-      hero.element === element ||
-      !seasons.includes(hero.element)
-    )
-      return {}
-  } else if (blessing !== element) return {}
+  // Legendary, Mythic and Chosen Heroes get what the other kinds give
+  const isOtherKind =
+    hero.element !== undefined &&
+    hero.kind !== kind &&
+    hero.element !== element &&
+    seasons.includes(hero.element)
+  if (!isOtherKind && !blessings.includes(element)) return {}
   const given = kind === 'mythic' ? MYTHIC : LEGENDARY
   return { hp: given.hp, [other]: given[other] }
+}
+
+/** Whether what a Chosen Hero only grants in its season concerns this hero. */
+function isInSeason(hero: Hero, chosen: Hero, seasons: readonly Element[]) {
+  return (
+    seasons.includes(chosen.element!) &&
+    (hero.kind !== 'legendary' || hero.element === chosen.element)
+  )
+}
+
+/** The blessings a hero counts as having. */
+export function blessingsOf(
+  hero: Hero,
+  { blessing }: Build,
+  chosen: Hero | null,
+  { seasons = [], arena = false }: Pick<BattleSetup, 'seasons' | 'arena'>,
+): Element[] {
+  const granted =
+    arena &&
+    chosen &&
+    hero.kind !== 'legendary' &&
+    isInSeason(hero, chosen, seasons)
+  return [
+    ...(blessing ? [blessing] : []),
+    ...(granted ? [chosen.element!] : []),
+  ]
+}
+
+/** Whether a hero has the rules of `chosenPower`. */
+export function hasChosenPower(
+  hero: Hero,
+  chosen: Hero | null,
+  team: Team,
+  { seasons = [], arena = false }: Pick<BattleSetup, 'seasons' | 'arena'>,
+): boolean {
+  // "only triggers when you are in control, not in defensive battles"
+  return (
+    arena &&
+    team === 'player' &&
+    chosen !== null &&
+    isInSeason(hero, chosen, seasons)
+  )
+}
+
+/** What a Chosen Hero grants in Arena: no skill of the game files describes it. */
+export function chosenPower(isColorless: boolean): CompiledSkill {
+  const id = 'chosen-power'
+  const rule = (effect: Rule['effect'], conditions: Rule['if']): Rule => ({
+    skillId: id,
+    when: 'combat',
+    if: conditions,
+    effect,
+  })
+  const advantage: Rule['if'] = [{ type: 'triangle', who: 'unit', value: 1 }]
+  const value = { formula: 20 }
+  return {
+    id,
+    name: 'Granted powers',
+    slot: 'chosen',
+    might: 0,
+    range: 0,
+    cooldown: null,
+    special: 'none',
+    assist: null,
+    usableIf: [],
+    rules: [
+      rule({ type: 'damage', value, specialOnly: false }, advantage),
+      rule(
+        {
+          type: 'reduce',
+          flat: value,
+          strikes: 'all',
+          fromSpecial: false,
+          aoe: false,
+        },
+        advantage,
+      ),
+      ...(isColorless
+        ? [rule({ type: 'triangle_advantage', color: 'colorless' }, [])]
+        : []),
+    ],
+    styles: [],
+    ignored: [],
+  }
 }

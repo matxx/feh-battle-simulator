@@ -70,12 +70,13 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
 - Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon,
-  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence`, `blessing`, `bouquet` (an Entwined Hero)
-  and `engage` (an Emblem Hero and its `merges`); without it they are neutral.
+  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence`, `blessing`, `bouquet` (an Entwined Hero),
+  `engage` and `chosenBy` (an Emblem and a Chosen Hero, with their `merges`); without it they are neutral.
   `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
 - `seasons` in the setup lists the elements whose blessings are active: Legendary and Mythic Heroes then raise the stats of
   their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
   Entwined Hero, is released.
+- `arena: true` in the setup turns on what the Chosen Heroes only grant in Arena, for the heroes of the team `player`.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
 - `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
   `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
@@ -124,4 +125,3 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.
-- Chosen Heroes: the stats from their merges, Clash effects.

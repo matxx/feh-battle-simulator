@@ -50,6 +50,21 @@ describe.skipIf(!available)('real data', () => {
     expect(givers.length).toBeGreaterThan(100)
   })
 
+  it('grants the powers of every Chosen Hero', () => {
+    const chosen = [...db.heroes.values()].filter((h) => h.kind === 'chosen')
+    expect(chosen.length).toBeGreaterThanOrEqual(5)
+    for (const { id, element } of chosen) {
+      const legendary = [...db.heroes.values()].find(
+        (h) => h.kind === 'legendary' && h.element === element,
+      )!
+      const target = { heroId: ike, build: { chosenBy: { hero: id } } }
+      const hp = (arena: boolean) =>
+        engine.allyBoosts(target, [{ heroId: legendary.id }], [element!], arena)
+          .hp
+      expect([hp(true), hp(false)]).toEqual([3, 0])
+    }
+  })
+
   it('knows the skill of every Duo and Harmonized Hero', () => {
     const units = JSON.parse(
       readFileSync(join(paths.fehData, 'units.json'), 'utf8'),

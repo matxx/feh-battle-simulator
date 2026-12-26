@@ -56,25 +56,28 @@ describe('blessings', () => {
   const seasons: Element[] = ['Water', 'Light']
 
   it('need the same element, in its season', () => {
-    const boost = allyBoost(hero(), 'Water', legendary, seasons)
+    const boost = allyBoost(hero(), ['Water'], legendary, seasons)
     expect(boost).toEqual({ hp: 3, spd: 3 })
-    expect(allyBoost(hero(), 'Light', mythic, seasons)).toEqual({
+    expect(allyBoost(hero(), ['Light'], mythic, seasons)).toEqual({
       hp: 5,
       atk: 3,
     })
-    expect(allyBoost(hero(), 'Fire', legendary, seasons)).toEqual({})
-    expect(allyBoost(hero(), 'Water', legendary, ['Fire'])).toEqual({})
-    expect(allyBoost(hero(), 'Water', hero(), seasons)).toEqual({})
+    expect(allyBoost(hero(), ['Fire'], legendary, seasons)).toEqual({})
+    expect(allyBoost(hero(), ['Water'], legendary, ['Fire'])).toEqual({})
+    expect(allyBoost(hero(), ['Water'], hero(), seasons)).toEqual({})
   })
 
   it('Legendary and Mythic Heroes get the boosts of each other', () => {
     const get = (to: Hero, from: Hero, active = seasons) =>
-      allyBoost(to, undefined, from, active).hp
+      allyBoost(to, [], from, active).hp
     expect(get(legendary, mythic)).toBe(5)
     expect(get(mythic, legendary)).toBe(3)
     expect(get(legendary, mythic, ['Light'])).toBeUndefined()
     expect(get(legendary, legendary)).toBeUndefined()
     const chosen = hero({ kind: 'chosen', element: 'Fire' })
     expect(get(chosen, legendary, ['Fire', 'Water'])).toBe(3)
+    expect(get(chosen, mythic, ['Fire', 'Light'])).toBe(5)
+    const same = hero({ kind: 'chosen', element: 'Water' })
+    expect(get(same, legendary)).toBeUndefined()
   })
 })

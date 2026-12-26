@@ -39,6 +39,25 @@ Then, for every stat unless written otherwise:
   of the Emblem Hero gives +1 to one stat, in the order of the Dragonflowers. It also enhances the Special of the hero:
   its effect is one more skill, here only when the hero has a Special.
 
+## Chosen Heroes
+
+Sources: a [notice](<https://feheroes.fandom.com/wiki/What_Are_Chosen_Heroes%3F_(Notification)>) of the game, its help
+texts, and [Chosen Heroes](https://feheroes.fandom.com/wiki/Chosen_Heroes). A Chosen Hero grants its powers to one hero:
+
+- Each of its merges gives +1 to one stat, in the order of the Dragonflowers and starting from HP again, whatever the
+  season and the mode. It adds up with Engage. The wiki page limits it to the season: the notice wins here.
+- In Arena, Arena Assault and Allegiance Battles, during the season of the Chosen Hero, a hero with weapon-triangle
+  advantage deals +20 damage and takes 20 less, except for area-of-effect Specials. A colorless hero has the advantage
+  against colorless foes, for its other skills too. Nothing happens when the advantage is negated. Only the units which
+  the player controls have it, not the defensive teams: here, the ones of the team `player`.
+- In the same modes and season, a hero also counts as having the blessing of the element of the Chosen Hero.
+- A Legendary Hero only gets the damage, when it has the element of the Chosen Hero, and never the blessing.
+- Chosen Heroes also get the stats of Mythic Heroes when the seasons have both elements
+  ([source](<https://feheroes.fandom.com/wiki/Scheduled_Update_Regarding_Chosen_Heroes_(Notification)>), a notice about
+  Aether Raids).
+
+Clash, and "Powerful Foes", only change the score of the opponents: they have no effect in a battle.
+
 ## Ally Support
 
 Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),

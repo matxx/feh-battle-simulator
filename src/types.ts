@@ -64,6 +64,8 @@ export interface Build {
   blessing?: Element
   /** The Emblem Hero engaged with this one, and its merges. */
   engage?: { hero: string; merges?: number }
+  /** The Chosen Hero which grants its powers to this one, and its merges. */
+  chosenBy?: { hero: string; merges?: number }
   /** The Entwined Hero whose Bouquet was given to this one. */
   bouquet?: string
 }
@@ -113,8 +115,13 @@ export interface BattleMap {
 export interface BattleSetup {
   /** Default: 6×8, only plains. */
   map?: BattleMap
-  /** The elements of the current seasons, for the blessings. Default: none. */
+  /** The elements of the current seasons, for the blessings and the Chosen Heroes. Default: none. */
   seasons?: Element[]
+  /**
+   * Arena, Arena Assault or Allegiance Battles: the Chosen Heroes grant more than stats there. The player controls
+   * its own team only. Default: false.
+   */
+  arena?: boolean
   /** At most one for each unit. */
   supports?: AllySupport[]
   player: UnitSetup[]
@@ -141,6 +148,8 @@ export interface UnitState {
   entwined: string | null
   /** The skill which enhances its Special, from an Emblem Hero. */
   emblemSkill: string | null
+  /** A Chosen Hero boosts its combats with weapon-triangle advantage. */
+  chosenPower: boolean
   /** Its Duo or Harmonized Skill, and whether it was used. */
   duoSkill: string | null
   duoUsed: boolean
