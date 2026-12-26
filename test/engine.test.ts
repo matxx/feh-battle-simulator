@@ -179,7 +179,7 @@ describe('illegal actions', () => {
     enemy: [unit('e1', 0, 2)],
   })
   it.each([
-    [{ type: 'attack', unit: 'p1', target: 'e1' }, 'space(s) away'],
+    [{ type: 'attack', unit: 'p1', target: 'e1' }, 'not in the range'],
     [{ type: 'attack', unit: 'e1', target: 'p1' }, 'not the phase'],
     [{ type: 'move', unit: 'p1', to: { x: 1, y: 0 } }, 'not free'],
     [{ type: 'move', unit: 'p1', to: { x: 0, y: 2 } }, 'not free'],

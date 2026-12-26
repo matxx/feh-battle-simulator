@@ -396,12 +396,29 @@ class Combat {
       Green: 'Blue',
       Blue: 'Red',
     }
+    // a Style may change it, but not for the skills which read the color
+    const color = (f: Fighter) => {
+      const counted = this.effects(f, 'counts_as_color')[0]?.effect.color
+      return counted
+        ? counted[0]!.toUpperCase() + counted.slice(1)
+        : f.hero.color
+    }
     const wins = (f: Fighter, foe: Fighter) =>
-      beats[f.hero.color] === foe.hero.color ||
-      this.effects(f, 'triangle_advantage').some(
-        ({ effect }) => effect.color === foe.hero.color.toLowerCase(),
+      beats[color(f)] === color(foe) ||
+      this.effects(f, 'triangle_advantage').some(({ effect }) =>
+        effect.moves
+          ? this.world.isOfMove(foe.unit, effect.moves)
+          : effect.color === foe.hero.color.toLowerCase(),
       )
-    const result = Number(wins(a, d)) - Number(wins(d, a))
+    const stages = (f: Fighter, foe: Fighter) =>
+      this.effects(f, 'triangle_stage').filter(({ effect }) =>
+        this.world.isOfMove(foe.unit, effect.moves),
+      ).length
+    const result = clamp(
+      Number(wins(a, d)) - Number(wins(d, a)) + stages(a, d) - stages(d, a),
+      -1,
+      1,
+    )
     a.triangle = result as -1 | 0 | 1
     d.triangle = (0 - result) as -1 | 0 | 1
   }
@@ -410,6 +427,7 @@ class Combat {
     const { a, d } = this
     if (a.special !== 'aoe' || a.cooldown !== 0) return null
     if (this.suffers(a, 'prevent_special')) return null
+    if (this.has(a, 'prevent_area_special')) return null
     const rule = a.rules.find((r) => r.effect.type === 'special_aoe')!
     const { percent } = rule.effect as EffectOf<'special_aoe'>
     const base = Math.max(0, a.visible.atk - this.mitigation(a, d, d.visible))
@@ -601,7 +619,15 @@ class Combat {
     if (range === 0) return false
     if (
       range !== distance(a.unit.position, d.unit.position) &&
-      !this.has(d, 'counter_any_range')
+      !this.has(d, 'counter_any_range') &&
+      !this.effects(a, 'style_counter').some(({ effect }) => {
+        const armored =
+          effect.armored === 'unit' ? this.world.range(a.unit) : effect.armored
+        return (
+          this.world.isOfMove(d.unit, 'armored') &&
+          (armored === 'any' || armored === range)
+        )
+      })
     )
       return false
     return (
@@ -866,7 +892,10 @@ class Combat {
   }
 
   private shieldPercent(f: Fighter): number {
-    const gap = distance(this.a.unit.position, this.d.unit.position)
+    // "skill effect's Range is treated as 1" with a Style
+    const gap = this.world.activeStyle(this.a.unit)
+      ? this.world.range(this.a.unit)
+      : distance(this.a.unit.position, this.d.unit.position)
     const rule = f.rules.find((r) => r.effect.type === 'special_shield')
     if (!rule) return 0
     const applies =
@@ -919,8 +948,13 @@ class Combat {
     )
   }
 
+  private noDamage(): boolean {
+    return this.has(this.a, 'no_damage') || this.has(this.d, 'no_damage')
+  }
+
   /** The number the game shows: without Special, reductions and effects which change during the combat. */
   private forecastDamage(by: Fighter, to: Fighter): number {
+    if (this.noDamage()) return 0
     let fixed = 0
     for (const { rule, effect } of this.effects(by, 'damage')) {
       if (!effect.specialOnly && !isSituational(rule))
@@ -1023,9 +1057,16 @@ class Combat {
     }
     for (const percent of this.dodges(to)) add(percent, false)
     if (shield) percents.push([this.shieldPercent(to)])
-    const caps = this.effects(to, 'damage_cap')
+    if (this.noDamage()) return 0
+    const caps = [
+      ...this.effects(to, 'damage_cap').filter((e) => !e.effect.by),
+      ...this.effects(by, 'damage_cap').filter((e) => e.effect.by),
+    ]
       .filter(({ effect }) => ['all', kind].includes(effect.strikes))
-      .map(({ effect }) => effect.value)
+      .map(({ rule, effect }) => {
+        this.use(effect.by ? by : to, rule)
+        return effect.value
+      })
     return Math.min(
       ...caps,
       Math.max(0, reduceByPercents(damage, percents) - Math.trunc(flat / 100)),

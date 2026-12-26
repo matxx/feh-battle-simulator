@@ -85,6 +85,8 @@ export class Movement {
 
   /** Every space the unit can go to, its own included. */
   destinations(unit: UnitState): Destination[] {
+    if (this.world.activeStyle(unit)?.stationary)
+      return [{ to: unit.position, cost: 0, warp: false }]
     return merge([
       ...this.walk(unit, this.movement(unit)),
       ...this.warps(unit).map((to) => ({ to, cost: 0, warp: true })),
@@ -297,10 +299,19 @@ export class Movement {
   ): (p: Position) => boolean {
     if (this.has(unit, 'pass')) return () => false
     const range = this.world.range(unit)
+    const bulwark = this.world.activeStyle(unit)?.bulwark
+    const reached = bulwark === 'range' ? this.world.attackRange(unit) : bulwark
     const areas = this.world.foes(unit).flatMap((foe) =>
-      this.effects(foe, type)
-        .filter((e) => e.range === undefined || e.range === range)
-        .map((e) => ({ center: foe.position, within: e.within })),
+      this.effects(foe, type).flatMap((e) => {
+        // the foes which stop only some Ranges are those with Bulwark
+        const within =
+          reached && type === 'obstruct' && e.range !== undefined
+            ? reached
+            : e.range === undefined || e.range === range
+              ? e.within
+              : null
+        return within === null ? [] : { center: foe.position, within }
+      }),
     )
     return (p) =>
       areas.some((a) => distance(a.center, p) <= a.within) ||

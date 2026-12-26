@@ -237,10 +237,32 @@ Sources: [Duo Heroes](https://feheroes.fandom.com/wiki/Duo_Heroes),
   ([Titles](https://feheroes.fandom.com/wiki/Titles), and `origins` in the game files).
 - Damage outside combat leaves 1 HP.
 
+## Styles
+
+Sources: [Style](https://feheroes.fandom.com/wiki/Style),
+[Range: 2 Style](https://feheroes.fandom.com/wiki/Range:_2_Style) and the skills.
+
+- The player chooses to use the Style of a unit for an action: an attack, an Assist or breaking a structure. Its effects
+  last until the end of this action, before Canto.
+- A unit with two skills which have a Style can use neither. The Style of an arcane weapon gives way to the one of
+  another skill; the status Range: 2 Style gives way to any other, needs Range = 1 and goes away once used.
+- Another Range only changes where the unit attacks from. The skills which read its Range (Distant Counter, Pavise,
+  Savior...) still read the one of its weapon.
+- The foe counterattacks when its Range is the distance, when it does so regardless of the range, or when it is armored,
+  with the Range the Style tells if any.
+- A foe with Bulwark stops the unit within the number of spaces the Style tells; Obstruct is not changed.
+- The Styles which attack in an area keep the unit where it is: no structure, no area-of-effect Special, no movement
+  after combat, and its movement left is 0 for Canto.
+- "Cannot be used on the first turn": from the turn 2.
+- A unit with a Style can only use its Duo or Harmonized Skill after its action.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
 
+- when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
+- whether a Style with another Range can break a structure (it can here, as only the Styles in an area say they cannot);
+- whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" adds up several attacks (it does here, those since the last
   attack of the unit);
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);

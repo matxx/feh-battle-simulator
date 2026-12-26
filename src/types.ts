@@ -144,6 +144,10 @@ export interface UnitState {
   /** Its Duo or Harmonized Skill, and whether it was used. */
   duoSkill: string | null
   duoUsed: boolean
+  /** The first turn its Style can be used again. */
+  styleReady: number
+  /** Its Style is used for the action under way. */
+  styleActive: boolean
   hp: number
   /** Current Special cooldown, null without a Special. */
   cooldown: number | null
@@ -196,19 +200,45 @@ export interface BattleState {
 export type Action =
   /** Also the move of Canto; the unit stays there with its own position. */
   | { type: 'move'; unit: string; to: Position }
-  | { type: 'attack'; unit: string; target: string; to?: Position }
+  /** `style`: with the Style of the unit, also for the next two. */
+  | {
+      type: 'attack'
+      unit: string
+      target: string
+      to?: Position
+      style?: boolean
+    }
   /** `to`: where the unit goes first. */
-  | { type: 'assist'; unit: string; target: string; to?: Position }
+  | {
+      type: 'assist'
+      unit: string
+      target: string
+      to?: Position
+      style?: boolean
+    }
   /** Hit a breakable space, or the ice of a Divine Vein. */
-  | { type: 'break'; unit: string; at: Position; to?: Position }
+  | {
+      type: 'break'
+      unit: string
+      at: Position
+      to?: Position
+      style?: boolean
+    }
   /** Use the Duo or Harmonized Skill: the unit can still act. */
   | { type: 'duo'; unit: string }
   | { type: 'end_phase' }
 
 /** What a unit can do from where it is. */
-export interface Reach {
+export interface Reach extends Options {
   /** Spaces of normal movement. */
   movement: number
+  /** Whether it can use its Duo or Harmonized Skill now. */
+  duo: boolean
+  /** Its Style, and what it can do with it: nothing while it is not `ready`. */
+  style: (Options & { name: string; ready: boolean }) | null
+}
+
+export interface Options {
   moves: { to: Position; cost: number; warp: boolean }[]
   /** The foes it can attack, and where from. */
   attacks: { target: string; from: Position[] }[]
@@ -216,8 +246,6 @@ export interface Reach {
   assists: { target: string; from: Position[] }[]
   /** The breakable spaces it can hit, and where from. */
   breaks: { at: Position; from: Position[] }[]
-  /** Whether it can use its Duo or Harmonized Skill now. */
-  duo: boolean
 }
 
 export interface Strike {
@@ -341,6 +369,7 @@ export type BattleEvent =
   | { type: 'canto'; unit: string; to: Position[] }
   | { type: 'assist'; unit: string; target: string; skillId: string }
   | { type: 'duo'; unit: string; skillId: string }
+  | { type: 'style'; unit: string; style: string; skillId: string }
   | { type: 'duo_ready'; unit: string; skillId: string }
   /** The unit can act again. */
   | { type: 'another_action'; unit: string; by: string; skillId: string }

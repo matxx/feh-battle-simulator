@@ -1,6 +1,6 @@
 /** The battle as a reducer: `apply(state, action)` returns a new state and what happened. */
 import { clamp, onceKey, resolveAreaOfEffect, resolveCombat } from './combat.js'
-import type { AssistUsage, Rule, When } from './compile.js'
+import type { AssistUsage, CompiledStyle, Rule, When } from './compile.js'
 import type { Database } from './data.js'
 import {
   add,
@@ -25,6 +25,7 @@ import {
   type Element,
   type CombatForecast,
   type CombatStats,
+  type Options,
   type Position,
   type Reach,
   type BattleMap,
@@ -183,6 +184,8 @@ export function createEngine(db: Database): Engine {
       emblemSkill: emblemSkill(skills, setup.build ?? {}),
       duoSkill: db.hero(setup.heroId).duoSkill ?? null,
       duoUsed: false,
+      styleReady: 1,
+      styleActive: false,
       hp: 0,
       cooldown: null,
       bonuses: zero(),
@@ -524,6 +527,11 @@ export function createEngine(db: Database): Engine {
                 events.push({ type: 'duo_ready', unit: target.id, skillId })
               })
               break
+            case 'reset_style':
+              apply.push(() => {
+                target.styleReady = 1
+              })
+              break
             case 're_enable_canto':
               apply.push(() => {
                 target.cantoUsed = false
@@ -717,6 +725,8 @@ export function createEngine(db: Database): Engine {
     id: string,
     to: Position | undefined,
     events: BattleEvent[],
+    /** The kind of action its Style is used for. */
+    style?: 'attack' | 'assist' | 'break' | false,
   ): { unit: UnitState; spaces: number; made: MoveMade } {
     const unit = find(state, id)
     if (state.canto)
@@ -724,13 +734,23 @@ export function createEngine(db: Database): Engine {
     if (unit.team !== state.phase)
       throw new IllegalActionError(`it is not the phase of ${id}`)
     if (unit.acted) throw new IllegalActionError(`${id} has already acted`)
+    if (style) {
+      const error = styleError(state, unit, style)
+      if (error) throw new IllegalActionError(error)
+      const { name, skill } = world(state).style(unit)!
+      unit.styleActive = true
+      events.push({ type: 'style', unit: id, style: name, skillId: skill.id })
+    }
     const m = movement(state)
     const made: MoveMade = {
       from: unit.position,
       to: to ? { ...to } : unit.position,
       cost: 0,
       warp: false,
-      movement: m.movement(unit),
+      // "remaining movement granted from Canto is treated as 0"
+      movement: world(state).activeStyle(unit)?.stationary
+        ? 0
+        : m.movement(unit),
       controlled: m.isControlled(unit),
     }
     const spaces = to ? distance(unit.position, to) : 0
@@ -762,16 +782,17 @@ export function createEngine(db: Database): Engine {
       action.unit,
       action.to,
       events,
+      action.style && 'attack',
     )
     const target = find(state, action.target)
     if (target.team === unit.team)
       throw new IllegalActionError(`${target.id} is not a foe of ${unit.id}`)
     const w = world(state)
-    const range = w.range(unit)
-    if (range === 0) throw new IllegalActionError(`${unit.id} has no weapon`)
-    if (distance(unit.position, target.position) !== range)
+    if (w.range(unit) === 0)
+      throw new IllegalActionError(`${unit.id} has no weapon`)
+    if (!w.canHit(unit, unit.position, target.position))
       throw new IllegalActionError(
-        `${target.id} is not ${range} space(s) away from ${unit.id}`,
+        `${target.id} is not in the range of ${unit.id}`,
       )
     const savior = findSavior(w, movement(state), unit, target)
     if (!savior)
@@ -822,11 +843,14 @@ export function createEngine(db: Database): Engine {
     const skill = db.skill(user.skills.assist)
     const usage = skill.assist!
     const w = world(state)
+    const area = w.activeStyle(user)?.assistArea
     if (
       target.id === user.id ||
       target.team !== user.team ||
       target.hp <= 0 ||
-      distance(at, target.position) !== skill.range ||
+      !(area
+        ? w.inArea(at, target.position, area)
+        : distance(at, target.position) === skill.range) ||
       w.hasStatus(user, 'Isolation') ||
       w.hasStatus(target, 'Isolation')
     )
@@ -881,7 +905,13 @@ export function createEngine(db: Database): Engine {
     action: Extract<Action, { type: 'assist' }>,
     events: BattleEvent[],
   ) {
-    const { unit, made } = moveUnit(state, action.unit, action.to, events)
+    const { unit, made } = moveUnit(
+      state,
+      action.unit,
+      action.to,
+      events,
+      action.style && 'assist',
+    )
     const target = find(state, action.target)
     const use = assistFrom(state, unit, unit.position, target)
     if (!use)
@@ -952,6 +982,7 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
   ) {
     const w = world(state)
+    if (w.activeStyle(unit)?.noDisplacement) return
     for (const [owner, other] of [
       [unit, foe],
       [foe, unit],
@@ -1005,6 +1036,7 @@ export function createEngine(db: Database): Engine {
     made: MoveMade,
     events: BattleEvent[],
   ) {
+    endStyle(state, unit, events)
     const to =
       // with another action, Canto waits for its end
       unit.hp > 0 && unit.acted && !unit.cantoUsed
@@ -1022,6 +1054,64 @@ export function createEngine(db: Database): Engine {
     runMoment(state, events, [{ unit, when: 'after_action' }])
   }
 
+  /** Why the unit cannot use its Style for this kind of action, or for any. */
+  function styleError(
+    state: BattleState,
+    unit: UnitState,
+    use?: 'attack' | 'assist' | 'break',
+  ): string | null {
+    const { id } = unit
+    const w = world(state)
+    const style = w.style(unit)
+    if (!style) return `${id} has no Style`
+    if (state.turn < Math.max(unit.styleReady, style.fromTurn))
+      return `${id} cannot use its Style on this turn`
+    if (
+      (style.unitRange && style.unitRange !== w.range(unit)) ||
+      !style.if.every((c) => w.check(c, unit) === true)
+    )
+      return `${id} does not meet the conditions of its Style`
+    if (!use) return null
+    const useful =
+      use === 'break'
+        ? !style.noStructures && !style.forAssist && style.range !== undefined
+        : style.forAssist === (use === 'assist')
+    return useful ? null : `${id} cannot use its Style for this action`
+  }
+
+  /** The action is over: its Style too. */
+  function endStyle(
+    state: BattleState,
+    unit: UnitState,
+    events: BattleEvent[],
+  ) {
+    const style = world(state).activeStyle(unit)
+    unit.styleActive = false
+    if (!style) return
+    const helped = events.find((e) => e.type === 'assist')?.target
+    const others = events.some(
+      (e) =>
+        e.type === 'another_action' &&
+        e.by === unit.id &&
+        e.unit !== unit.id &&
+        e.unit !== helped,
+    )
+    if (!style.cooldownIfAction || others)
+      unit.styleReady = Math.max(unit.styleReady, state.turn + style.cooldown)
+    if (style.kind === 'status') {
+      const { id } = style.skill
+      unit.positiveStatuses = unit.positiveStatuses.filter((s) => s !== id)
+      events.push({
+        type: 'stripped',
+        unit: unit.id,
+        by: unit.id,
+        skillId: id,
+        statuses: [id],
+        stats: false,
+      })
+    }
+  }
+
   function reach(state: BattleState, id: string): Reach {
     const unit = find(state, id)
     const m = movement(state)
@@ -1033,18 +1123,51 @@ export function createEngine(db: Database): Engine {
         assists: [],
         breaks: [],
         duo: false,
+        style: null,
       }
-    const moves = m.destinations(unit)
-    const range = world(state).range(unit)
+    const style = world(state).style(unit)
+    const ready = style !== null && styleError(state, unit) === null
+    const none = { moves: [], attacks: [], assists: [], breaks: [] }
+    return {
+      movement: m.movement(unit),
+      ...options(state, unit),
+      duo: duoError(state, unit) === null,
+      style: style && {
+        name: style.name,
+        ready,
+        ...(ready ? styleOptions(state, unit, style) : none),
+      },
+    }
+  }
+
+  function styleOptions(
+    state: BattleState,
+    unit: UnitState,
+    style: CompiledStyle,
+  ): Options {
+    const user = { ...unit, styleActive: true }
+    const found = options(
+      { ...state, units: state.units.map((u) => (u === unit ? user : u)) },
+      user,
+    )
+    const breaks = styleError(state, unit, 'break') === null
+    return {
+      ...found,
+      attacks: style.forAssist ? [] : found.attacks,
+      assists: style.forAssist ? found.assists : [],
+      breaks: breaks ? found.breaks : [],
+    }
+  }
+
+  function options(state: BattleState, unit: UnitState): Options {
+    const w = world(state)
+    const moves = movement(state).destinations(unit)
     const from = (at: Position) =>
-      moves
-        .filter((d) => range > 0 && distance(d.to, at) === range)
-        .map((d) => d.to)
+      moves.filter((d) => w.canHit(unit, d.to, at)).map((d) => d.to)
     const breaks = spacesOf(state.map, (p) => isBreakable(state, unit, p)).map(
       (at) => ({ at, from: from(at) }),
     )
     return {
-      movement: m.movement(unit),
       moves,
       attacks: state.units
         .filter((u) => u.hp > 0 && u.team !== unit.team)
@@ -1059,7 +1182,6 @@ export function createEngine(db: Database): Engine {
         }))
         .filter((a) => a.from.length > 0),
       breaks: breaks.filter((b) => b.from.length > 0),
-      duo: duoError(state, unit) === null,
     }
   }
 
@@ -1106,6 +1228,9 @@ export function createEngine(db: Database): Engine {
     if (state.canto) return `${state.canto.unit} has to end its Canto`
     if (unit.duoUsed) return `${id} has already used its Duo Skill`
     const w = world(state)
+    // "those skills can be used after unit has acted"
+    if (!unit.acted && w.style(unit))
+      return `${id} has a Style: its Duo Skill comes after its action`
     const { usableIf } = db.skill(unit.duoSkill)
     return usableIf.every((c) => w.check(c, unit) === true)
       ? null
@@ -1194,14 +1319,19 @@ export function createEngine(db: Database): Engine {
         useAssist(state, action, events)
         break
       case 'break': {
-        const { unit, made } = moveUnit(state, action.unit, action.to, events)
+        const { unit, made } = moveUnit(
+          state,
+          action.unit,
+          action.to,
+          events,
+          action.style && 'break',
+        )
         const { at } = action
-        const range = world(state).range(unit)
         if (!isOnMap(state.map, at) || !isBreakable(state, unit, at))
           throw new IllegalActionError(`(${at.x}, ${at.y}) is not breakable`)
-        if (range === 0 || distance(unit.position, at) !== range)
+        if (!world(state).canHit(unit, unit.position, at))
           throw new IllegalActionError(
-            `(${at.x}, ${at.y}) is not ${range} space(s) away from ${unit.id}`,
+            `(${at.x}, ${at.y}) is not in the range of ${unit.id}`,
           )
         breakSpace(state, unit, at, events)
         finishAction(unit)

@@ -40,6 +40,8 @@ export interface Target {
   acted_this_turn?: boolean
   /** Those with this percentage of their HP. */
   hp?: { op: Op; value: number }
+  /** Neither the target of the Assist, nor units with Sing or Dance. */
+  notTargetNorRefreshers?: boolean
   /** Only the units from a title of the owner. */
   same_title?: boolean
   /** Or, whatever their titles, those with this status. */
@@ -157,6 +159,10 @@ export type Condition =
   /** A skill kept it at 1 HP in this combat. */
   | { type: 'survived'; who: Side }
   | { type: 'can_transform' }
+  /** No ally has the same Style. */
+  | { type: 'style_unique' }
+  /** Equipped with a weapon that only it can have. */
+  | { type: 'own_weapon'; who: Side }
   | {
       type: 'stat_sum_compare'
       who: Side
@@ -383,7 +389,18 @@ export type Effect =
   | { type: 'lower_def_res' }
   | { type: 'target_res' }
   | { type: 'disable_lower_def_res' }
-  | { type: 'triangle_advantage'; color: string }
+  | { type: 'triangle_advantage'; color?: string; moves?: string[] }
+  /** One stage better: from disadvantage to nothing, from nothing to advantage. */
+  | { type: 'triangle_stage'; moves: string[] }
+  // for the attacks made with a Style
+  | { type: 'counts_as_color'; color: string }
+  /** The armored foes with this Range counterattack. */
+  | { type: 'style_counter'; armored: number | 'any' | 'unit' }
+  | { type: 'prevent_area_special' }
+  /** Nobody deals damage. */
+  | { type: 'no_damage' }
+  /** The Style can be used again this turn. */
+  | { type: 'reset_style'; target: Target }
   | { type: 'phantom_stat'; who: Side; stat: CombatStat; value: number }
   | { type: 'heal'; target: Target; value: Value }
   /** Max HP − 2 × HP, in addition to `min`. */
@@ -429,6 +446,8 @@ export type Effect =
   | { type: 'triangle_adept'; who: Side; percent: number }
   | {
       type: 'damage_cap'
+      /** Whose damage is limited; default: the foe's. */
+      by?: Side
       value: number
       strikes: 'all' | 'first' | 'follow_up'
     }
@@ -525,8 +544,41 @@ export interface CompiledSkill {
   /** What a Duo or Harmonized Skill needs to be used. */
   usableIf: Condition[]
   rules: Rule[]
+  styles: CompiledStyle[]
   /** `area`: may concern the combats of other units. */
   ignored: (Omit<IgnoredEffect, 'unit'> & { area?: boolean })[]
+}
+
+/** Another way to act, which the player chooses: its rules only exist for the action where it is used. */
+export interface CompiledStyle {
+  name: string
+  /** Those of the arcane weapons and of the statuses give way to the others. */
+  kind: 'skill' | 'arcane' | 'status'
+  if: Condition[]
+  /** Another Range for the attack; the skills still read the one of the weapon. */
+  range?: number
+  /** With an arcane weapon. */
+  arcaneRange?: number
+  /** Attack from where the unit is, in this area. */
+  area?: { within: number; rows: number }
+  /** Use the Assist in this area. */
+  assistArea?: { within: number; rows: number }
+  /** It changes the Assist, not the attack. */
+  forAssist: boolean
+  /** The unit does not move, and has no movement left for Canto. */
+  stationary: boolean
+  noStructures: boolean
+  noDisplacement: boolean
+  /** Bulwark stops the unit within these spaces. */
+  bulwark?: number | 'range'
+  /** Range the unit needs. */
+  unitRange?: number
+  fromTurn: number
+  /** The number of turns before it can be used again: 1 for once per turn, 0 without limit. */
+  cooldown: number
+  /** It only counts as used when it gives another action to somebody else. */
+  cooldownIfAction: boolean
+  skill: CompiledSkill
 }
 
 type Node = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -584,8 +636,6 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 /** Effects on the map: no direct part in a combat. */
 const MAP_EFFECTS = new Set([
   'cooldown_frozen',
-  // for the attacks made with a Style
-  'range_treated_as',
   'range_from_weapon',
   'neutralize_extra_movement',
   'warp_unobstructed',
@@ -673,6 +723,12 @@ const HARMLESS_NOTES = [
   // movement: see movement.ts
   /^(in either case, )?[dD]oes not affect foes with Pass skills( or warp effects from structures, like camps and fortresses in Rival Domains)?$/,
   /^that turn only$/i,
+  // Styles: read as data, or always so here
+  /^unit cannot attack (adjacent foes|foes 2 spaces away)$/,
+  /^Røkkr take at least 1 damage\.?$/,
+  /^excluding when dealing damage with an area-of-effect Special$/,
+  /^This changes unit's and foe's weapon-triangle-advantage state by one stage/,
+  /^only applies to first combat per turn when Style is used by unit$/,
   // Savior: see savior.ts; the conditions are read as data
   /^triggers only if unit is not equipped with a skill that can trigger (the|another) Savior effect$/,
   /^if unit is granted multiple statuses that enable ?["【]Savior["】] ?effects to trigger, ?【?Savior】? ?will not trigger$/,
@@ -737,6 +793,7 @@ export function compileSkill(
     assist: null,
     usableIf: [],
     rules: [],
+    styles: [],
     ignored: [],
   }
   // the descriptions do not state it: a melee weapon refined for an effect gives HP+3
@@ -775,6 +832,7 @@ export function compileStatus(name: string, body: unknown[]): CompiledSkill {
     assist: null,
     usableIf: [],
     rules: [],
+    styles: [],
     ignored: [],
   }
   const movement = movementKeyword(name)
@@ -853,6 +911,61 @@ function classify(skill: CompiledSkill, assist: AssistUsage, body: Node[][]) {
       )
     )
       kinds.push('charge')
+  }
+}
+
+/** What a sentence tells of the use of a Style itself; false when it is an effect. */
+function readStyle(style: CompiledStyle, sentence: Node): boolean {
+  for (const rule of (sentence.rules ?? [sentence.rule]) as string[])
+    switch (rule) {
+      case 'style_no_move':
+      case 'style_no_canto_remaining':
+        style.stationary = true
+        break
+      case 'style_no_structures':
+        style.noStructures = true
+        break
+      case 'no_movement_effects':
+        style.noDisplacement = true
+        break
+      case 'style_not_on_turn_1':
+        style.fromTurn = 2
+        break
+      case 'style_once_per_turn':
+        style.cooldown = 1
+        break
+      // the two turns after the one where it was used
+      case 'style_cooldown_2_turns':
+        style.cooldown = 3
+        break
+      case 'style_cooldown_2_turns_if_action':
+        style.cooldown = 3
+        style.cooldownIfAction = true
+    }
+  if (sentence.rule) return true
+  const effect = sentence.effects?.length === 1 ? sentence.effects[0] : null
+  switch (effect?.type) {
+    case 'attack_range':
+      style.range = effect.range
+      style.arcaneRange = effect.arcane_range
+      return true
+    case 'attack_area':
+      style.area = { within: effect.within, rows: effect.rows }
+      return true
+    case 'assist_area':
+      style.assistArea = { within: effect.within, rows: effect.rows }
+      return true
+    case 'style_bulwark':
+      style.bulwark = effect.within
+      return true
+    case 'style_range':
+      style.unitRange = effect.range
+      return true
+    // the one of its weapon, which the skills read here
+    case 'range_treated_as':
+      return true
+    default:
+      return false
   }
 }
 
@@ -949,9 +1062,8 @@ class Compiler {
       this.rule(node, parent)
       return
     }
-    // another way to attack, which the player chooses: not simulated
     if (node.style !== undefined) {
-      this.ignore({ text: `Style: ${node.style ?? ''}` }, 'map')
+      this.style(node)
       return
     }
     if (node.for) {
@@ -1015,6 +1127,58 @@ class Compiler {
       this.clause(also, { ...ctx, notes: parent.notes })
     }
     for (const note of node.notes ?? []) this.note(note, limited)
+  }
+
+  private style(node: Node) {
+    const reader: ValueReader = {
+      variables: {},
+      target,
+      condition: () => ({ type: 'unknown' }),
+    }
+    const style: CompiledStyle = {
+      name: node.style,
+      kind:
+        this.skill.slot === 'status'
+          ? 'status'
+          : /Arcane/.test(node.kind)
+            ? 'arcane'
+            : 'skill',
+      if: node.if ? [condition(node.if, false, reader)] : [],
+      forAssist: false,
+      stationary: false,
+      noStructures: false,
+      noDisplacement: false,
+      fromTurn: 1,
+      cooldown: 0,
+      cooldownIfAction: false,
+      skill: {
+        ...this.skill,
+        slot: 'style',
+        usableIf: [],
+        rules: [],
+        styles: [],
+        ignored: [],
+      },
+    }
+    // the rules common to the Range+ Styles are in the definition of the keyword
+    const common = /^Range\+/.test(node.kind)
+      ? (this.input.glossary?.[node.kind] ?? [])
+      : []
+    const rest = [...(node.body as Node[]), ...common].filter(
+      (sentence) => !readStyle(style, sentence),
+    )
+    new Compiler(style.skill, { ...this.input, body: [rest] }).run()
+    style.forAssist =
+      style.assistArea !== undefined ||
+      style.skill.rules.some((rule) => rule.when === 'after_assist')
+    this.skill.styles.push(style)
+    if (style.if.some(hasUnknown))
+      this.ignore({ if: [node.if], effect: { text: node.style } }, 'map')
+    for (const { text, kind } of style.skill.ignored)
+      this.ignore(
+        { text: `${node.style}: ${text}` },
+        kind === 'note' ? kind : 'map',
+      )
   }
 
   /** A sentence known by a name: how a skill works, rather than an effect. */
@@ -1129,10 +1293,6 @@ class Compiler {
       ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
-    }
-    if (node.type === 'style') {
-      this.ignore({ text: 'Style' }, 'map')
-      return
     }
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
@@ -1346,7 +1506,9 @@ class Compiler {
     if (
       ctx.uses &&
       !(oncePerTurn && isMapMoment(timing.when[0]!)) &&
-      (!['damage_reduction', 'survive', 'miracle'].includes(node.type) ||
+      (!['damage_reduction', 'damage_cap', 'survive', 'miracle'].includes(
+        node.type,
+      ) ||
         !(oncePerTurn || ctx.uses.per === 'combat'))
     )
       return ignore()
@@ -1540,6 +1702,7 @@ class Compiler {
           type: 'damage_cap',
           value: node.value,
           strikes: node.on ?? 'all',
+          ...(node.who === 'foe' && { by: 'unit' as const }),
         })
       case 'reduce_status_effect':
         return node.status === 'Deep Wounds'
@@ -1668,7 +1831,22 @@ class Compiler {
       // "grants advantage against, and inflicts disadvantage on": the same thing twice
       case 'triangle_advantage':
       case 'triangle_disadvantage':
-        return one({ type: 'triangle_advantage', color: node.color })
+        return one({
+          type: 'triangle_advantage',
+          ...(node.color && { color: node.color }),
+          ...(node.moves && { moves: node.moves }),
+        })
+      case 'triangle_stage':
+        return one({ type: node.type, moves: node.moves })
+      case 'counts_as_color':
+        return one({ type: node.type, color: node.color })
+      case 'style_counter':
+        return one({ type: node.type, armored: node.armored })
+      case 'prevent_area_special':
+      case 'no_damage':
+        return one({ type: node.type })
+      case 'reset_style':
+        return one({ type: node.type, target: { who: 'unit' } })
       case 'prevent_counter':
       case 'prevent_special':
       case 'prevent_heal':
@@ -1933,6 +2111,10 @@ function neutralize(node: Node): Effect | null {
       return { type: 'ignore_reduction' }
     case 'special_charge_penalty':
       return { type: 'neutralize', what: 'unit_special_charge_penalty' }
+    case 'deep_wounds':
+      return node.who === 'unit'
+        ? { type: 'resist_wounds', percent: 100 }
+        : null
     case 'panic':
     case 'foe_non_special_miracle':
     case 'unit_non_special_miracle':
@@ -2029,6 +2211,7 @@ const CHOSEN_KEYS = new Set([
   'or_status',
   'acted',
   'or_unit',
+  'exclude',
 ])
 
 /** The support partner, the ally with the highest stat, or one when there is no other. */
@@ -2055,6 +2238,7 @@ function chosenAlly(node: Node): Target | null {
     ...(node.or_status && { or_status: node.or_status }),
     ...(node.acted && { acted: true }),
     ...(node.or_unit && { orUnit: true }),
+    ...(node.exclude && { notTargetNorRefreshers: true }),
     ...(node.within && { within: node.within }),
     ...(node.rows && { rows: node.rows }),
   }
@@ -2097,6 +2281,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'another_action':
     case 're_enable_canto':
     case 'reset_duo':
+    case 'reset_style':
     case 'strip':
     case 'end_action':
     case 'move_across':
@@ -2649,7 +2834,10 @@ function condition(
       return isSide(who)
         ? { type: node.type, who, negated: node.negated ?? false }
         : unknown
+    case 'own_weapon':
+      return { type: node.type, who: 'unit' }
     case 'can_transform':
+    case 'style_unique':
     case 'no_assist_this_turn':
       return { type: node.type }
     case 'duo_used':
@@ -2718,9 +2906,7 @@ export const WEAPONS: Record<string, string[]> = {
   magic: ['Tome'],
   dragonstone: ['Breath'],
   dragon: ['Breath'],
-  'dragon damage': ['Breath'],
   beast: ['Beast'],
-  'beast damage': ['Beast'],
 }
 
 const COLORS = ['red', 'blue', 'green', 'colorless']

@@ -79,6 +79,8 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
 - `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
   `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
+- `style: true` on an `attack`, `assist` or `break` action uses the Style of the unit. `reach(state, unit).style` is null
+  without one; else it has its `name`, whether it is `ready`, and the `moves`, `attacks`, `assists` and `breaks` it allows.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -118,7 +120,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- Styles, listed in `ignored` with the kind `map` (that of Emblem Lyn too). Two Duo Skills also bring back an effect of a weapon, which is not done.
+- The remaining activations of the Light Eternal Style, and Cadenza (attacking the foe again after combat).
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.

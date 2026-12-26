@@ -2,6 +2,7 @@
 import {
   isOfClass,
   type AssistKind,
+  type CompiledStyle,
   WEAPONS,
   type CompiledSkill,
   type CompiledVein,
@@ -195,10 +196,46 @@ export class World {
       ...Object.values(unit.skills).map((id) => this.db.skill(id)),
       ...(unit.emblemSkill ? [this.db.skill(unit.emblemSkill)] : []),
       ...(unit.duoSkill ? [this.db.skill(unit.duoSkill)] : []),
+      ...(this.activeStyle(unit) ? [this.activeStyle(unit)!.skill] : []),
       ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
         (name) => this.db.status(name) ?? [],
       ),
     ]
+  }
+
+  /** The one Style a unit has: those of two skills disable each other. */
+  style(unit: UnitState): CompiledStyle | null {
+    const styles = [...Object.values(unit.skills), unit.emblemSkill ?? []]
+      .flat()
+      .flatMap((id) => this.db.skill(id).styles)
+    const own = styles.filter((s) => s.kind === 'skill')
+    if (own.length > 0) return own.length === 1 ? own[0]! : null
+    const given = unit.positiveStatuses
+      .flatMap((name) => this.db.status(name)?.styles ?? [])
+      .filter((s) => !s.unitRange || s.unitRange === this.range(unit))
+    return styles[0] ?? given[0] ?? null
+  }
+
+  /** The Style of the action under way. */
+  activeStyle(unit: UnitState): CompiledStyle | null {
+    return unit.styleActive ? this.style(unit) : null
+  }
+
+  /** How far the unit attacks from; `range` is what the skills read. */
+  attackRange(unit: UnitState): number {
+    const style = this.activeStyle(unit)
+    const { weapon } = unit.skills
+    if (!style?.range || !weapon) return this.range(unit)
+    const arcane = /^Arcane /.test(this.db.skill(weapon).name)
+    return (arcane && style.arcaneRange) || style.range
+  }
+
+  canHit(unit: UnitState, from: Position, at: Position): boolean {
+    if (this.range(unit) === 0) return false
+    const area = this.activeStyle(unit)?.area
+    return area
+      ? this.inArea(from, at, area)
+      : distance(from, at) === this.attackRange(unit)
   }
 
   /** The rules of a fighter, with those the skills of other units give it ("For allies within 2 spaces..."). */
@@ -329,6 +366,10 @@ export class World {
     return this.living.filter((u) => u.team !== unit.team)
   }
 
+  assistKinds({ skills }: UnitState): AssistKind[] {
+    return skills.assist ? this.db.skill(skills.assist).assist!.kinds : []
+  }
+
   /** The support partner, while it is on the map. */
   partner(unit: UnitState): UnitState | undefined {
     return this.allies(unit).find((u) => u.id === unit.partner)
@@ -441,6 +482,10 @@ export class World {
       (u) =>
         (!target.acted || u.acted) &&
         (!target.acted_this_turn || u.actedThisTurn) &&
+        !(
+          target.notTargetNorRefreshers &&
+          (u === foe || this.assistKinds(u).includes('refresh'))
+        ) &&
         (!target.same_title ||
           this.hero(u).titles.some((t) => titles.includes(t)) ||
           (!!target.or_status && this.hasStatus(u, target.or_status))),
@@ -731,6 +776,14 @@ export class World {
         return subject.assists.used + subject.assists.received === 0
       case 'acted':
         return subject.acted !== condition.negated
+      case 'own_weapon': {
+        const { weapon } = subject.skills
+        return !!weapon && this.db.skills.get(weapon)?.is_prf === true
+      }
+      case 'style_unique': {
+        const name = this.style(owner)?.name
+        return !this.allies(owner).some((u) => this.style(u)?.name === name)
+      }
       case 'duo_used':
         return subject.duoUsed
       case 'canto_used':
