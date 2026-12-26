@@ -118,7 +118,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- Styles (that of Emblem Lyn too). Two Duo Skills also bring back an effect of a weapon, which is not done.
+- Styles, listed in `ignored` with the kind `map` (that of Emblem Lyn too). Two Duo Skills also bring back an effect of a weapon, which is not done.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.

@@ -429,6 +429,18 @@ export class Movement {
           ),
         )
     }
+    for (const e of this.effects(unit, 'warp_to_foe'))
+      for (const { position } of this.world.foes(unit)) {
+        if (distance(position, unit.position) > e.foeWithin) continue
+        const around = this.spaces(
+          (p) =>
+            distance(p, position) === e.at &&
+            this.terrainCost(unit, p) !== null,
+        )
+        const gap = (p: Position) => distance(p, unit.position)
+        const least = Math.min(...around.map(gap))
+        usual.push(...around.filter((p) => gap(p) === least))
+      }
     for (const ally of this.world.allies(unit)) {
       for (const e of this.effects(ally, 'guidance')) {
         if (

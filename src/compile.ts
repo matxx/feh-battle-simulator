@@ -32,8 +32,14 @@ export interface Target {
   /** Center of the area, default `unit`; `another_foe`: those with another foe around. */
   of?: Side | 'both' | 'another_foe'
   /** Only the units with this status, or of this movement type. */
-  status?: string
+  status?: string | string[]
   move?: string | string[]
+  /** Those with the fewest spaces to a foe. */
+  closest_to_foes?: boolean
+  /** Only the units which acted this turn, even if they can act again. */
+  acted_this_turn?: boolean
+  /** Those with this percentage of their HP. */
+  hp?: { op: Op; value: number }
   /** Only the units from a title of the owner. */
   same_title?: boolean
   /** Or, whatever their titles, those with this status. */
@@ -48,7 +54,7 @@ export interface Target {
   /** The unit itself, without any other. */
   orUnit?: boolean
   /** Only the units with, for example, Res < unit's Res. */
-  filter?: { stat: CombatStat; op: Op }
+  filter?: { stat: Stat; op: Op; plus?: number }
   /** The support partner of the unit; `preferred`: or, without one on the map, the ally which the rest tells. */
   partner?: 'only' | 'preferred'
   /** The units with the highest total of these stats. */
@@ -122,6 +128,9 @@ export type Condition =
   | { type: 'weapon'; who: Side; weapons: string[]; negated: boolean }
   | { type: 'move'; who: Side; move: string }
   | { type: 'foe_kind'; kinds: string[] }
+  | { type: 'color'; who: Side; color: string }
+  | { type: 'assist_equipped'; who: Side; kind: AssistKind }
+  | { type: 'acted_this_turn'; who: Side }
   | { type: 'triangle'; who: Side; value: 1 | -1 }
   /** `period`: the turn 1, then every so many turns. */
   | { type: 'turn'; parity?: 0 | 1; turn?: number; op?: Op; period?: number }
@@ -143,6 +152,11 @@ export type Condition =
   | { type: 'has_special'; who: Side; negated: boolean }
   /** Spd is enough for a follow-up when this much less is necessary. */
   | { type: 'potent_check'; spd: number }
+  /** Its Special triggers with the attack being made. */
+  | { type: 'special_now'; who: Side }
+  /** A skill kept it at 1 HP in this combat. */
+  | { type: 'survived'; who: Side }
+  | { type: 'can_transform' }
   | {
       type: 'stat_sum_compare'
       who: Side
@@ -153,8 +167,8 @@ export type Condition =
       plus: number
       visible: boolean
     }
-  /** The first combat of the turn among those started by `by`, or by the one who started this combat. */
-  | { type: 'first_combat'; who: Side; by?: Side }
+  /** One of the first `count` combats of the turn among those started by `by`, or by the one who started this combat. */
+  | { type: 'first_combat'; who: Side; by?: Side; count: number }
   | { type: 'moved_and_initiates'; who: Side | 'either' }
   /** On a space with a Divine Vein; `own`: applied by the team of the unit. */
   | {
@@ -176,7 +190,8 @@ export type Condition =
   /** The unit is in this combat in the place of an ally. */
   | { type: 'savior'; who: Side | 'any'; negated: boolean }
   | { type: 'attacked'; who: Side }
-  | { type: 'can_trigger_special'; who: Side }
+  /** `unit_or_foe`: the Special of the unit, by an attack of either. */
+  | { type: 'can_trigger_special'; who: Side | 'unit_or_foe' }
   | { type: 'value'; value: Value; op: Op; than: number }
   | {
       type: 'stat_threshold'
@@ -257,6 +272,8 @@ export type MapEffect =
       /** The move types of the ally. */
       move?: string | string[]
     }
+  /** To the nearest spaces `at` this distance of each foe around. */
+  | { type: 'warp_to_foe'; at: number; foeWithin: number }
   | {
       type: 'guidance'
       within: number
@@ -301,7 +318,8 @@ export type Effect =
       type: 'cooldown'
       target: Target
       value: Value
-      before?: { who: Side; strike: 'first' | 'follow_up' }
+      /** `area`: before the Special which triggers before combat. */
+      before?: { who: Side; strike: 'first' | 'follow_up' | 'area' }
     }
   | {
       type: 'charge'
@@ -356,6 +374,8 @@ export type Effect =
   | { type: 'prevent_special'; who: Side }
   | { type: 'prevent_heal'; who: Side }
   | { type: 'vantage' }
+  /** The foe has it. */
+  | { type: 'foe_vantage' }
   | { type: 'desperation' }
   | { type: 'disable_priority_change' }
   | { type: 'effective'; against: string[] }
@@ -368,6 +388,13 @@ export type Effect =
   | { type: 'heal'; target: Target; value: Value }
   /** Max HP − 2 × HP, in addition to `min`. */
   | { type: 'rehabilitate'; target: Target; min: number }
+  /** The penalties and statuses which would be applied at the same moment. */
+  | {
+      type: 'resist'
+      target: Target
+      stats: CombatStat[]
+      statuses: string[]
+    }
   /** Remove bonuses: `statuses` is how many of the positive statuses, from the first. */
   | {
       type: 'strip'
@@ -396,8 +423,8 @@ export type Effect =
       ifAttacks?: boolean
     }
   | { type: 'survive' }
-  /** The next attack deals what was reduced from the foe's attacks. */
-  | { type: 'reflect'; strikes: 'first' | 'all' }
+  /** The next attack deals what was reduced from the foe's attacks, or a percentage of them before reductions. */
+  | { type: 'reflect'; strikes: 'first' | 'all'; percent?: number }
   /** Added to the 20% of the weapon triangle. */
   | { type: 'triangle_adept'; who: Side; percent: number }
   | {
@@ -525,6 +552,11 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   after_action_or_raid_defense: { when: ['after_action'] },
   after_action_and_canto: { when: ['before_canto', 'after_action'] },
   start_of_phase: { when: ['phase_start'] },
+  start_of_phase_and_after_combat: { when: ['phase_start', 'after_combat'] },
+  start_of_turn_3_onward: {
+    when: ['turn_start'],
+    if: { type: 'turn', turn: 3, op: '≥' },
+  },
   start_of_player_phase: { when: ['turn_start'] },
   start_of_enemy_phase: { when: ['foe_phase_start'] },
   after_start_of_turn: { when: ['turn_start_late'] },
@@ -556,6 +588,7 @@ const MAP_EFFECTS = new Set([
   'range_treated_as',
   'range_from_weapon',
   'neutralize_extra_movement',
+  'warp_unobstructed',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -586,6 +619,7 @@ const ASSIST_CONDITIONS: Record<string, AssistKind[]> = {
   refresh_used: ['refresh'],
   staff_heal: ['heal'],
 }
+const HEALS = new Set(['staff_heal'])
 const ASSIST_CONDITION_TYPES = new Set(Object.keys(ASSIST_CONDITIONS))
 
 /** "Excluding cavalry allies with Range = 2", about the target of an Assist. */
@@ -593,6 +627,16 @@ const NOT_ON_CAVALRY =
   /(?:excluding|no effect on) cavalry allies with Range = 2/
 
 const HARMLESS_NOTES = [
+  // read as data, or always so here
+  /^(once|twice) per combat, excluding area-of-effect Specials$/,
+  /^resets at end of combat$/i,
+  /^excluding guaranteed or prevented follow-ups$/,
+  /^calculates each stat independently$/,
+  /^does not stack with (other )?non-Special effects that allow unit to survive with 1 HP if foe's attack would reduce (unit's )?HP to 0$/,
+  /^unless space is impassable terrain$/,
+  /^cannot exceed the foe's maximum Special cooldown$/,
+  // Feud disables the skill itself
+  /^when an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
   // Assists: always so here
   /^(excluding cavalry allies|no effect on cavalry allies) with Range = 2$/,
   /^if another effect that grants action to (unit|ally) has been activated at the same time, this effect is also considered to have been triggered$/,
@@ -914,6 +958,15 @@ class Compiler {
       this.group(node, parent)
       return
     }
+    // "Allies within 2 spaces gain: ...": these sentences already have the point of view of the ally
+    const gaining = node.gain && !parent.group ? target(node.gain) : null
+    if (gaining?.who === 'allies' && gaining.include === undefined) {
+      this.inGroup = true
+      for (const sentence of node.skill as Node[])
+        this.clause(sentence, { ...parent, group: gaining })
+      this.inGroup = false
+      return
+    }
     // the limit of a sentence is on its last effect: the others are not concerned
     const limited = hasLimit(node.effects?.at(-1) ?? {})
     const own = ((node.notes ?? []) as Node[]).filter(
@@ -941,6 +994,7 @@ class Compiler {
           (k) =>
             ![
               'notes',
+              'variables',
               'uses',
               'uses_per',
               'except',
@@ -983,7 +1037,7 @@ class Compiler {
     const group = target(area)
     // "for unit, X = 10; for allies, X = 5"
     const own = group?.include === 'unit' ? forMember(rest, 'unit') : null
-    const { include: _include, ...others } = group ?? ({} as Target)
+    const { include: _include, ...others } = area
     if (own) {
       const clause =
         !parent.group && parent.conditions.length === 0
@@ -1076,6 +1130,10 @@ class Compiler {
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
     }
+    if (node.type === 'style') {
+      this.ignore({ text: 'Style' }, 'map')
+      return
+    }
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
     if (SAVIOR.has(node.type) || node.keyword === 'Savior') {
@@ -1160,11 +1218,22 @@ class Compiler {
     for (const condition of ctx.conditions.flatMap(flattenAll)) {
       const own = condition.who === undefined || condition.who === 'unit'
       if (condition.type === 'deals_damage' && own) trigger = 'on_hit'
-      else if (condition.type === 'would_die' && own) trigger = 'would_die'
-      else if (condition.type === 'special_triggers' && own)
+      else if (condition.type === 'would_die' && own) {
+        // "survives with 1 HP, and after combat, restores 99 HP"
+        if (ctx.timing === 'after_combat' || scope === 'after_combat')
+          atoms.push({ type: 'survived', who: 'unit' })
+        else trigger = 'would_die'
+      } else if (condition.type === 'special_triggers' && own)
         trigger = 'on_special'
       // "If a skill compares unit's Spd to a foe's...": what a phantom stat is for
       else if (condition.type === 'stat_check' && node.type === 'phantom_stat')
+        continue
+      // the target of the effect is chosen the same way: without such a foe, nobody
+      else if (
+        condition.type === 'foe_in_area_stat' &&
+        node.target?.who === 'foes' &&
+        node.target.filter?.stat === condition.stat
+      )
         continue
       else atoms.push(condition)
     }
@@ -1183,11 +1252,19 @@ class Compiler {
       )?.stat,
       changed,
       target: (t) => target(this.asFoe(t)),
-      condition: (c) => condition(c, visible, reader()),
+      condition: (c) =>
+        // "X = 5 when Special triggers"
+        c.type === 'special_triggers' && isSide(c.who)
+          ? { type: 'special_now', who: c.who }
+          : condition(c, visible, reader()),
     })
     const conditions = atoms.map((atom) => condition(atom, visible, reader()))
     // Heavenly Light: the Special triggers when it is ready
-    if (this.skill.slot === 'special' && assist === 'after_assist')
+    if (
+      this.skill.slot === 'special' &&
+      assist === 'after_assist' &&
+      ctx.conditions.some((c) => mentions(c, HEALS))
+    )
       conditions.push(
         { type: 'special_ready', who: 'unit' },
         { type: 'assist', kinds: ['charge'], received: false },
@@ -1413,6 +1490,13 @@ class Compiler {
             ? null
             : one({ type: 'cooldown', target: to, value })
         }
+        if (node.before === 'Special triggers before combat')
+          return one({
+            type: 'cooldown',
+            target: to,
+            value,
+            before: { who: 'unit', strike: 'area' },
+          })
         const moments = String(node.before)
           .split(' and before ')
           .map((text) =>
@@ -1443,6 +1527,13 @@ class Compiler {
           return node.status === 'Undefended'
             ? one({ type: 'ignore_undefended' }, 'savior')
             : null
+        if (node.what === 'new_penalties')
+          return one({
+            type: 'resist',
+            target: { who: 'unit' },
+            stats: node.stats,
+            statuses: node.statuses,
+          })
         return one(cleanse(node, ctx.when) ?? neutralize(node))
       case 'damage_cap':
         return one({
@@ -1463,7 +1554,7 @@ class Compiler {
         if (isSpecial && node.type === 'damage' && plain) return null
         return one({
           type: 'damage',
-          value,
+          value: node.aoe ? { ...value, aoe: true } : value,
           specialOnly: node.type === 'special_damage',
         })
       }
@@ -1515,7 +1606,11 @@ class Compiler {
       case 'miracle':
         return one({ type: 'survive' }, 'would_die')
       case 'reflect_damage':
-        return one({ type: 'reflect', strikes: node.strikes })
+        return one({
+          type: 'reflect',
+          strikes: node.strikes,
+          ...(node.percent && { percent: node.percent }),
+        })
       case 'disable_ally_skills':
         return one({ type: 'silence_allies' })
       case 'damage_scale':
@@ -1559,6 +1654,7 @@ class Compiler {
       case 'attacks_twice':
       case 'counter_any_range':
       case 'vantage':
+      case 'foe_vantage':
       case 'desperation':
       case 'disable_priority_change':
       case 'lower_def_res':
@@ -1872,6 +1968,9 @@ const TARGET_KEYS = new Set([
   'or_status',
   'square',
   'weapons',
+  'closest_to_foes',
+  'acted_this_turn',
+  'hp',
 ])
 
 function target(node: Node): Target | null {
@@ -1990,6 +2089,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'neutralize':
       return when === (effect.what === 'panic' ? 'passive' : 'combat')
     case 'visible_stats':
+    case 'resist':
     case 'cleanse':
     case 'great_talent':
     case 'status':
@@ -2197,7 +2297,12 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
   if (Array.isArray(value)) return value.some((v) => aboutOwner(v, variables))
   if (typeof value !== 'object' || value === null) return false
   const node = value as Node
-  if (node.count || node.among || node.difference) return true
+  // the same for the whole team: "allies on the map with Union active, including unit"
+  const area = node.count ?? node.among
+  if (area?.map && area.include === 'unit' && !area.filter) return false
+  // around the foe of the member
+  if (area?.who === 'foes' && ['foe', 'target'].includes(area.of)) return false
+  if (node.count || node.among || node.difference || node.distance) return true
   if (node.if && conditionAboutOwner(node.if)) return true
   if (node.variable) return aboutOwner(node.variable, variables)
   if (node.of !== undefined)
@@ -2261,11 +2366,12 @@ function signed(value: Value | null, negative?: boolean): Value | null {
 
 /** What the parser gives as data: the definitions of X, Y, Z, their limits, the uses. */
 const READ_NOTES = [
-  /\b[XYZ] = /,
+  /\b[XYZ] ?= /,
   /^calculates [XYZ] based on /i,
   /^(max|min):? \d+%?$/,
   /^(only triggers |triggers only )?(once|twice) per (combat|turn)$/i,
   /, (then the )?(value|[XYZ]) is treated as \d+$/,
+  /^(if .+|otherwise), max \d+%?$/,
   // "five or more times grants +7, four times grants +6"
   /^((and )?\w+ (or (more|fewer) )?times? grants \+\d+(, max)?(, |$))+$/i,
 ]
@@ -2352,11 +2458,22 @@ function condition(
   const who = node.who ?? 'unit'
   switch (node.type) {
     case 'initiates':
+    case 'survived':
     case 'special_ready':
     case 'special_triggered':
     case 'attacked':
-    case 'can_trigger_special':
+    case 'acted_this_turn':
       return isSide(who) ? { type: node.type, who } : unknown
+    case 'can_trigger_special':
+      return isSide(who) || who === 'unit_or_foe'
+        ? { type: node.type, who }
+        : unknown
+    case 'color':
+      return { type: node.type, who: node.who, color: node.color }
+    case 'assist_equipped':
+      return isSide(who) && String(node.kinds) === 'Sing,Dance'
+        ? { type: node.type, who, kind: 'refresh' }
+        : unknown
     case 'can_follow_up':
     case 'attacks_twice':
     case 'has_special':
@@ -2371,11 +2488,12 @@ function condition(
         ? { type: 'value', value, op: node.op, than: node.value }
         : unknown
     }
+    case 'spaces_moved':
     case 'dragonflowers':
       return isSide(who)
         ? {
             type: 'value',
-            value: { formula: { type: 'dragonflowers', who } },
+            value: { formula: { type: node.type, who } },
             op: node.op,
             than: node.value,
           }
@@ -2393,7 +2511,9 @@ function condition(
         visible: visible && node.at !== 'combat',
       }
     case 'first_combat_of_turn':
-      return isSide(who) ? { type: 'first_combat', who, by: node.by } : unknown
+      return isSide(who)
+        ? { type: 'first_combat', who, by: node.by, count: node.count ?? 1 }
+        : unknown
     case 'hp_percent':
       return isSide(who)
         ? { type: 'hp_percent', who, op: node.op, value: node.value }
@@ -2410,7 +2530,8 @@ function condition(
         other: node.other,
         otherStat: node.other_stat,
         plus: node.plus ?? 0,
-        visible: visible && node.at !== 'combat',
+        visible:
+          (visible && node.at !== 'combat') || node.at === 'start_of_combat',
       }
     case 'stat_threshold':
       if (!isSide(who)) return unknown
@@ -2528,6 +2649,7 @@ function condition(
       return isSide(who)
         ? { type: node.type, who, negated: node.negated ?? false }
         : unknown
+    case 'can_transform':
     case 'no_assist_this_turn':
       return { type: node.type }
     case 'duo_used':
@@ -2779,6 +2901,8 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         unobstructed: node.unobstructed ?? false,
         ...(node.move && { move: node.move }),
       }
+    case 'warp_to_foe':
+      return { type: node.type, at: node.at, foeWithin: node.foe_within }
     case 'warp':
       if (!spaces(node.within)) return null
       if (![undefined, 'unit', 'support_partner'].includes(node.of) && !hurt)

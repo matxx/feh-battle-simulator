@@ -156,6 +156,8 @@ export interface UnitState {
   greatTalent: CombatStats
   transformed: boolean
   acted: boolean
+  /** Even when another action was granted since. */
+  actedThisTurn: boolean
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
   /** Canto triggers once per phase. */

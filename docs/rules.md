@@ -241,6 +241,10 @@ Sources: [Duo Heroes](https://feheroes.fandom.com/wiki/Duo_Heroes),
 
 The sources above do not settle these points:
 
+- whether "40% of foe's attack damage prior to reductions" adds up several attacks (it does here, those since the last
+  attack of the unit);
+- whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
+- which penalties Crystalline Water stops: only those of the same start of phase here;
 - whether a Duo Skill can be used after the action of its unit when nothing says so (it can here, as "may be used only
   if unit has already entered combat" implies), and while a unit has to end its Canto (it cannot here);
 - whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");

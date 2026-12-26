@@ -25,12 +25,16 @@ type Formula =
       /** Default: the in-combat stats once they are known. */
       at?: 'start' | 'current'
     }
+  /** Spaces between the two units. */
+  | { type: 'distance' }
   | { type: 'difference'; stat: CombatStat; start: boolean }
   /** `total_damage_taken`: what is missing from the HP of all of them. */
   | { type: 'count' | 'titles' | 'total_damage_taken'; target: Target }
   /** Different statuses active on the map. */
   | { type: 'status_types' }
   | { type: 'great_talent'; stats: CombatStat[]; of: Side }
+  /** The Great Talent of the stat being changed, or the highest one of an area. */
+  | { type: 'each_talent'; of?: Side; among?: Target }
   | { type: 'statuses'; positive: boolean; of: Side[] }
   | {
       type: 'total'
@@ -39,6 +43,8 @@ type Formula =
       /** The unit of the area with the highest total. */
       among?: Target
       stat?: CombatStat
+      /** The sum of these ones only. */
+      stats?: CombatStat[]
     }
   /** The bonus or penalty on the stat being changed. */
   | { type: 'each'; kind: Kind; who?: Side; among?: Target }
@@ -152,6 +158,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
   }
+  if ('distance' in node) return { type: 'distance' }
   if ('hp_restored' in node) return { type: 'hp_restored' }
   if ('status_types' in node) return { type: 'status_types' }
   if ('titles' in node) {
@@ -161,6 +168,12 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   if ('total_damage_taken' in node) {
     const target = reader.target(node.total_damage_taken as Raw)
     return target && { type: 'total_damage_taken', target }
+  }
+  if (node.great_talent === 'each') {
+    const area = among()
+    const of = side(node.of)
+    if (!reader.changed || area === null || (!area && !of)) return null
+    return { type: 'each_talent', ...(area ? { among: area } : { of: of! }) }
   }
   if ('great_talent' in node) {
     const of = side(node.of)
@@ -189,6 +202,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       of: of as Side[],
       ...(area && { among: area }),
       ...(node.stat !== undefined && { stat: node.stat as CombatStat }),
+      ...(node.stats !== undefined && { stats: node.stats as CombatStat[] }),
     }))
   }
   if ('each' in node) {
@@ -280,14 +294,16 @@ export function hasUnknown(c: Condition): boolean {
 export interface ValueContext {
   stat(who: Side, stat: Stat, at?: 'start' | 'current'): number
   difference(stat: CombatStat, start: boolean): number
+  distance(): number
   count(target: Target): number
   titles(target: Target): number
   totalDamageTaken(target: Target): number
   statusTypes(): number
   greatTalent(who: Side, stat: CombatStat): number
+  eachTalent(who?: Side, among?: Target): number
   statuses(who: Side, positive: boolean): number
   total(who: Side, kind: Kind, stat?: CombatStat): number
-  highestTotal(among: Target, kind: Kind, stat?: CombatStat): number
+  highestTotal(among: Target, kind: Kind, stats?: CombatStat[]): number
   each(kind: Kind, who?: Side, among?: Target): number
   spacesMoved(who: Side | 'initiator'): number
   maxCooldown(who: Side): number
@@ -332,6 +348,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.stat(node.who, node.stat, node.at) * 100
     case 'difference':
       return Math.abs(ctx.difference(node.stat, node.start)) * 100
+    case 'distance':
+      return ctx.distance() * 100
     case 'count':
       return ctx.count(node.target) * 100
     case 'hp_restored':
@@ -349,6 +367,8 @@ function run(node: Formula, ctx: ValueContext): number {
           0,
         ) * 100
       )
+    case 'each_talent':
+      return ctx.eachTalent(node.of, node.among) * 100
     case 'statuses':
       return (
         node.of.reduce(
@@ -359,7 +379,11 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'total':
       return (
         (node.among
-          ? ctx.highestTotal(node.among, node.kind, node.stat)
+          ? ctx.highestTotal(
+              node.among,
+              node.kind,
+              node.stats ?? (node.stat && [node.stat]),
+            )
           : node.of.reduce(
               (sum, who) => sum + ctx.total(who, node.kind, node.stat),
               0,

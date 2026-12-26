@@ -192,6 +192,7 @@ export function createEngine(db: Database): Engine {
       greatTalent: zero(),
       transformed: false,
       acted: false,
+      actedThisTurn: false,
       combats: { own: 0, foe: 0 },
       cantoUsed: false,
       assists: { used: 0, received: 0 },
@@ -248,6 +249,7 @@ export function createEngine(db: Database): Engine {
         unit.combats = { own: 0, foe: 0 }
         unit.assists = { used: 0, received: 0 }
         unit.usedThisTurn = []
+        unit.actedThisTurn = false
       }
       if (unit.team !== state.phase) continue
       unit.acted = false
@@ -311,6 +313,8 @@ export function createEngine(db: Database): Engine {
     w.assist = assist ?? null
     const apply: (() => void)[] = []
     const veins: VeinSpace[] = []
+    /** Penalties which do not take effect at this moment. */
+    const resisted = new Map<UnitState, Set<string>>()
     /** Healing and damage of the moment are added up; damage alone never defeats a unit. */
     const hp = new Map<
       UnitState,
@@ -401,6 +405,8 @@ export function createEngine(db: Database): Engine {
                   target[kind === 'bonus' ? 'bonuses' : 'penalties']
                 const changed: Partial<CombatStats> = {}
                 for (const stat of effect.stats) {
+                  if (kind === 'penalty' && resisted.get(target)?.has(stat))
+                    continue
                   // only the highest value counts
                   if (value <= current[stat]) continue
                   current[stat] = value
@@ -563,8 +569,21 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            case 'resist': {
+              const names = resisted.get(target) ?? []
+              resisted.set(
+                target,
+                new Set([...names, ...effect.stats, ...effect.statuses]),
+              )
+              break
+            }
             case 'status':
               apply.push(() => {
+                if (
+                  !effect.positive &&
+                  resisted.get(target)?.has(effect.status)
+                )
+                  return
                 const list = effect.positive
                   ? target.positiveStatuses
                   : target.negativeStatuses
@@ -1095,6 +1114,7 @@ export function createEngine(db: Database): Engine {
 
   function finishAction(unit: UnitState) {
     unit.acted = true
+    unit.actedThisTurn = true
     unit.penalties = zero()
     unit.negativeStatuses = []
   }

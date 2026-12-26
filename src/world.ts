@@ -47,6 +47,9 @@ export interface CombatView {
   spdMargin(id: string): number
   readyAtStart(id: string): boolean
   triggered(id: string): boolean
+  /** The Special triggers with the attack being made. */
+  usesSpecial(id: string): boolean
+  survived(id: string): boolean
   struck(id: string): boolean
   strikes(id: string): number
   /** The percentage of a healing the unit receives. */
@@ -429,12 +432,15 @@ export class World {
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
     const { filter } = target
+    const shown = (u: UnitState, stat: Stat) =>
+      stat === 'hp' ? u.hp : this.visibleStats(u)[stat]
     const titles = this.hero(owner).titles
     const everyone = (
       target.who === 'allies' ? this.allies(owner) : this.foes(owner)
     ).filter(
       (u) =>
         (!target.acted || u.acted) &&
+        (!target.acted_this_turn || u.actedThisTurn) &&
         (!target.same_title ||
           this.hero(u).titles.some((t) => titles.includes(t)) ||
           (!!target.or_status && this.hasStatus(u, target.or_status))),
@@ -452,15 +458,26 @@ export class World {
       (u) =>
         (!filter ||
           compare(
-            this.visibleStats(u)[filter.stat],
+            shown(u, filter.stat),
             filter.op,
-            this.visibleStats(owner)[filter.stat],
+            shown(owner, filter.stat) + (filter.plus ?? 0),
           )) &&
         this.isOfMove(u, target.move) &&
+        (!target.hp ||
+          compare(u.hp * 100, target.hp.op, target.hp.value * u.stats.hp)) &&
         (!target.weapons ||
           target.weapons.some((name) => isOfClass(this.hero(u), name))) &&
-        (!target.status || this.hasStatus(u, target.status)),
+        (!target.status ||
+          [target.status].flat().some((name) => this.hasStatus(u, name))),
     )
+    if (target.closest_to_foes) {
+      const foes = this.foes(owner)
+      const gap = (u: UnitState) =>
+        Math.min(...foes.map((f) => distance(f.position, u.position)))
+      const least = Math.min(...pool.map(gap))
+      const closest = pool.filter((u) => gap(u) === least)
+      return target.include === 'unit' ? [...closest, owner] : closest
+    }
     if (target.of === 'another_foe') {
       const all = this.foes(owner)
       return pool.filter((u) =>
@@ -616,6 +633,15 @@ export class World {
       }
       case 'move':
         return this.hero(subject).moveType.toLowerCase() === condition.move
+      case 'color':
+        return this.hero(subject).color.toLowerCase() === condition.color
+      case 'assist_equipped': {
+        const { assist } = subject.skills
+        const kinds = assist ? this.db.skill(assist).assist?.kinds : undefined
+        return kinds?.includes(condition.kind) ?? false
+      }
+      case 'acted_this_turn':
+        return subject.actedThisTurn
       case 'foe_kind':
         return foe && condition.kinds.some((k) => isOfClass(this.hero(foe), k))
       case 'triangle':
@@ -649,6 +675,18 @@ export class World {
         return combat && combat.attacksTwice(subject.id) !== condition.negated
       case 'has_special':
         return !!subject.skills.special !== condition.negated
+      // its own skills say when it transforms
+      case 'can_transform':
+        return this.rules(subject).some(
+          (rule) =>
+            rule.effect.type === 'transform' &&
+            !rule.group &&
+            this.applies(rule, subject) === true,
+        )
+      case 'special_now':
+        return combat && combat.usesSpecial(subject.id)
+      case 'survived':
+        return combat && combat.survived(subject.id)
       case 'potent_check':
         return combat && combat.spdMargin(owner.id) + condition.spd >= 0
       case 'stat_sum_compare': {
@@ -670,7 +708,7 @@ export class World {
         const own = combat.attackerId === subject.id
         if (condition.by && (condition.by === condition.who) !== own)
           return false
-        return subject.combats[own ? 'own' : 'foe'] === 0
+        return subject.combats[own ? 'own' : 'foe'] < condition.count
       }
       case 'savior':
         if (!combat) return undefined
@@ -743,7 +781,11 @@ export class World {
       case 'can_trigger_special': {
         if (!subject.skills.special) return false
         const special = this.db.skill(subject.skills.special)
-        if (special.special !== 'none') return special.special === 'offensive'
+        if (special.special !== 'none')
+          return (
+            special.special === 'offensive' ||
+            (condition.who === 'unit_or_foe' && special.special === 'defensive')
+          )
         // Miracle; otherwise a Special which is not understood
         return special.rules.some((r) => r.effect.type === 'survive')
           ? false
@@ -808,6 +850,7 @@ export class World {
           (combat?.phantom(u.id, stat) ?? 0)
         return of(owner) - of(foe)
       },
+      distance: () => (foe ? distance(owner.position, foe.position) : 0),
       count: (target) => this.targets(target, owner, foe).length,
       titles: (target) =>
         new Set(
@@ -826,6 +869,12 @@ export class World {
           ]),
         ).size,
       greatTalent: (who, stat) => pick(who)?.greatTalent[stat] ?? 0,
+      eachTalent: (who, among) => {
+        const units = among
+          ? this.targets(among, owner, foe)
+          : [pick(who!)].filter((u) => u !== undefined)
+        return changed ? highest(units, (u) => u.greatTalent[changed]) : 0
+      },
       statuses: (who, positive) => {
         const u = pick(who)
         if (!u) return 0
@@ -835,8 +884,12 @@ export class World {
         const u = pick(who)
         return u ? total(u, kind, stat) : 0
       },
-      highestTotal: (among, kind, stat) =>
-        highest(this.targets(among, owner, foe), (u) => total(u, kind, stat)),
+      highestTotal: (among, kind, stats) =>
+        highest(this.targets(among, owner, foe), (u) =>
+          stats
+            ? stats.reduce((sum, stat) => sum + total(u, kind, stat), 0)
+            : total(u, kind),
+        ),
       each: (kind, who, among) => {
         const units = among
           ? this.targets(among, owner, foe)

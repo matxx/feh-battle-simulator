@@ -347,9 +347,9 @@ describe('damage reduction', () => {
 })
 
 describe('unknown effects', () => {
-  it('reports a skill given to other units', () => {
+  it('reports a skill given to units it does not know', () => {
     const gift = passive('gift', [
-      { gain: { who: 'allies', within: 2 }, skill: [{ effects: [] }] },
+      { gain: { who: 'text', text: 'some allies' }, skill: [{ effects: [] }] },
     ])
     expect(duel(withA(gift), plain).forecast.ignored).toHaveLength(1)
   })

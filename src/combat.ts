@@ -21,6 +21,8 @@ import { percentOf, type Side, type Value } from './values.js'
 import { distance, type CombatView, type World } from './world.js'
 
 type StrikeKind = 'first' | 'follow_up'
+/** `area`: the Special before combat. */
+type Moment = StrikeKind | 'area'
 interface Attack {
   by: Fighter
   kind: StrikeKind
@@ -51,11 +53,15 @@ interface Fighter {
   potent: number
   strikes: number
   triggered: boolean
+  /** The Special triggers with the attack being made. */
+  usesSpecial: boolean
   survived: boolean
   damageTaken: number
   uses: Map<Rule, number>
   /** Damage reduced from the foe's attacks since the last attack of the unit. */
   reducedDamage: { first: number; all: number }
+  /** The same attacks, before any reduction. */
+  fullDamage: { first: number; all: number }
 }
 
 /** What an effect "once per turn" leaves in `usedThisTurn`. */
@@ -141,6 +147,8 @@ class Combat {
       },
       triangle: (id) => get(id).triangle,
       canFollowUp: (id) => get(id).followUp,
+      usesSpecial: (id) => get(id).usesSpecial,
+      survived: (id) => get(id).survived,
       attacksTwice: (id) => this.strikesPerAttack(get(id)) > 1,
       spdMargin: (id) => this.spdMargin(get(id)),
       readyAtStart: (id) => get(id).readyAtStart,
@@ -179,10 +187,12 @@ class Combat {
       potent: 0,
       strikes: 0,
       triggered: false,
+      usesSpecial: false,
       survived: false,
       damageTaken: 0,
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
+      fullDamage: { first: 0, all: 0 },
     }
   }
 
@@ -248,6 +258,7 @@ class Combat {
   runArea() {
     this.computeTriangle()
     this.silenceOtherFoes()
+    this.moveCooldowns(this.a, 'area')
     return { damage: this.areaOfEffect(), hp: this.d.hp }
   }
 
@@ -257,6 +268,7 @@ class Combat {
     this.silenceOtherFoes()
     const before = { a: a.hp, d: d.hp }
     const cooldowns = { a: a.cooldown, d: d.cooldown }
+    this.moveCooldowns(a, 'area')
 
     const aoe = this.savior ? this.afterArea(this.savior) : this.areaOfEffect()
     for (const f of [a, d]) f.startHp = f.hp
@@ -612,7 +624,10 @@ class Combat {
     const fixed =
       this.has(a, 'disable_priority_change') ||
       this.has(d, 'disable_priority_change')
-    const vantage = !fixed && canCounter && this.has(d, 'vantage')
+    const vantage =
+      !fixed &&
+      canCounter &&
+      (this.has(d, 'vantage') || this.has(a, 'foe_vantage'))
     const early = (f: Fighter) => !fixed && this.has(f, 'desperation')
     const attack = [{ by: a, kind: 'first' as StrikeKind }]
     const counter = canCounter ? [{ by: d, kind: 'first' as StrikeKind }] : []
@@ -654,7 +669,7 @@ class Combat {
   }
 
   /** "Special cooldown count-1 to unit before unit's first attack". */
-  private moveCooldowns(by: Fighter, kind: StrikeKind) {
+  private moveCooldowns(by: Fighter, kind: Moment) {
     for (const giver of [this.a, this.d]) {
       const foe = this.foeOf(giver)
       for (const { effect } of this.effects(giver, 'cooldown')) {
@@ -680,7 +695,10 @@ class Combat {
       to.cooldown === 0 &&
       !this.suffers(to, 'prevent_special') &&
       this.shieldPercent(to) > 0
+    by.usesSpecial = special
+    to.usesSpecial = shield
     const { raw, reduced } = this.damage(by, to, kind, special, shield)
+    by.usesSpecial = to.usesSpecial = false
     // percentages of the final damage, one after the other
     const scales = [by, to].flatMap((giver) =>
       this.effects(giver, 'scale_damage')
@@ -698,8 +716,13 @@ class Combat {
       if (left === 1) kept = Math.max(0, before - 1)
     }
     by.reducedDamage = { first: 0, all: 0 }
+    by.fullDamage = { first: 0, all: 0 }
     to.reducedDamage.all += kept
-    if (kind === 'first') to.reducedDamage.first += kept
+    to.fullDamage.all += before
+    if (kind === 'first') {
+      to.reducedDamage.first += kept
+      to.fullDamage.first += before
+    }
     to.hp = left
     to.damageTaken += damage
 
@@ -946,8 +969,10 @@ class Combat {
     }
     fixed += this.vulnerability(to)
     // two of these skills do not deal the same damage twice
-    const reflected = this.effects(by, 'reflect').map(
-      ({ effect }) => by.reducedDamage[effect.strikes],
+    const reflected = this.effects(by, 'reflect').map(({ effect }) =>
+      effect.percent === undefined
+        ? by.reducedDamage[effect.strikes]
+        : percentOf(by.fullDamage[effect.strikes], effect.percent),
     )
     fixed += Math.max(0, ...reflected) * 100
     const total = Math.max(0, damage) + Math.trunc(fixed / 100)
