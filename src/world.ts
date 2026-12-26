@@ -54,6 +54,8 @@ export interface CombatView {
   /** The Special triggers with the attack being made. */
   usesSpecial(id: string): boolean
   survived(id: string): boolean
+  /** The skill which kept the unit at 1 HP. */
+  survivedBy(id: string): string | null
   struck(id: string): boolean
   strikes(id: string): number
   /** The percentage of a healing the unit receives. */
@@ -886,6 +888,12 @@ export class World {
         return combat && combat.usesSpecial(subject.id)
       case 'survived':
         return combat && combat.survived(subject.id)
+      case 'survived_by':
+        return combat && combat.survivedBy(owner.id) === condition.skillId
+      case 'uses_left': {
+        const { key, uses } = condition
+        return owner.usedThisTurn.filter((k) => k === key).length < uses
+      }
       case 'potent_check':
         return combat && combat.spdMargin(owner.id) + condition.spd >= 0
       case 'stat_sum_compare': {

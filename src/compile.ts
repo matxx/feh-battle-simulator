@@ -189,6 +189,10 @@ export type Condition =
   | { type: 'first_combat_against'; who: Side; kinds: string[] }
   /** The team has already used this skill, which works once per map. */
   | { type: 'used_on_map'; skillId: string }
+  /** This skill kept the unit at 1 HP during this combat. */
+  | { type: 'survived_by'; who: 'unit'; skillId: string }
+  /** An effect of the unit, by its key in `usedThisTurn`, can still trigger this turn. */
+  | { type: 'uses_left'; key: string; uses: number }
   /** The team of the unit lost nobody during this phase. */
   | { type: 'no_defeat_this_phase' }
   /** About the owner of a skill which concerns another unit: see `bind` in world.ts. */
@@ -347,6 +351,15 @@ export type MapEffect =
       /** The move types which can use it. */
       move?: string | string[]
     }
+  /** With Canto, allies with this status can go near the unit, however far their Canto goes. */
+  | {
+      type: 'canto_guidance'
+      within: number
+      allyWithin: number
+      status: string
+    }
+  /** What this status of the foes gives can be used so many times per turn. */
+  | { type: 'status_uses'; status: string; times: number }
   /** Charge: in a line. */
   | { type: 'dash'; spaces: number; unobstructed: boolean }
 
@@ -610,6 +623,8 @@ export type When =
   /** An ally of the unit, or a foe of its team, is defeated. */
   | 'ally_defeated'
   | 'foe_defeated'
+  /** The unit itself is defeated, in a combat. */
+  | 'defeated'
   /** The action of an ally is over. */
   | 'ally_acts'
   /** At any moment outside combat: movement. */
@@ -632,6 +647,12 @@ export interface Rule {
   oncePerTurn?: boolean
   /** With `oncePerTurn`: when it is more than once. */
   timesPerTurn?: number
+  /** With `oncePerTurn`: once in the player phase and once in the enemy phase. */
+  perPhase?: boolean
+  /** Once per turn for the whole team which benefits from it. */
+  perTeam?: boolean
+  /** A Special which triggers after combat when it is ready then. */
+  charged?: boolean
   /** Once for the whole team. */
   oncePerMap?: boolean
   /** Not again before this many turns, the one when it triggers included. */
@@ -686,6 +707,8 @@ export interface CompiledStyle {
   cooldown: number
   /** It only counts as used when it gives another action to somebody else. */
   cooldownIfAction: boolean
+  /** It also takes one use of this effect, by its key in `usedThisTurn`. */
+  spends?: string
   skill: CompiledSkill
 }
 
@@ -795,7 +818,17 @@ const HARMLESS_NOTES = [
   // read as data, or always so here
   /^once per map$/,
   /^If a Divine Vein effect is applied, destroyed, and neutralized at the same time, application, destruction, and neutralization of the effect are processed in order$/,
-  /^not again for 2 turns after triggering$/,
+  /^((this effect|effects that can trigger on turn 2( onward)?) )?(will )?not (trigger )?again for 2 turns after triggering$/i,
+  /^once per turn on player phase and enemy phase$/,
+  /^once per turn for the entire map$/,
+  /^activates after combat where Special is triggered$/,
+  // the traps are not simulated
+  /^does not trigger when affected by effects of traps in Aether Raids during Canto$/,
+  // Share Spoils comes before the others
+  /^this effect has priority over other similar effects/,
+  /^if this status and Share Spoils are both active at the same time, they are both treated as having been triggered$/,
+  /^other similar effects aside from Share Spoils are treated as not having triggered$/,
+  /^in such cases, these other similar effects are treated as not having triggered$/,
   /^effect only triggers for player's team once per map$/,
   /^when this effect triggers, other similar effects granted to allies are considered triggered and vice-versa$/,
   /^does not prevent effects that designate a specific status to be canceled$/,
@@ -1078,6 +1111,12 @@ function readStyle(style: CompiledStyle, sentence: Node): boolean {
       case 'style_cooldown_2_turns_if_action':
         style.cooldown = 3
         style.cooldownIfAction = true
+        break
+      // the effect which its condition is about
+      case 'style_uses_effect':
+        style.spends = style.if.flatMap((c) =>
+          c.type === 'uses_left' ? [c.key] : [],
+        )[0]
     }
   if (sentence.rule) return true
   const effect = sentence.effects?.length === 1 ? sentence.effects[0] : null
@@ -1157,7 +1196,7 @@ class Compiler {
     private input: CompilerInput,
   ) {
     // the condition is about the skill itself
-    if (JSON.stringify(input.body).includes('"used_on_map"'))
+    if (NAMED.test(JSON.stringify(input.body)))
       this.input = {
         ...input,
         body: named(input.body, skill.id),
@@ -1549,7 +1588,9 @@ class Compiler {
         if (ctx.timing === 'after_combat' || scope === 'after_combat')
           atoms.push({ type: 'survived', who: 'unit' })
         else trigger = 'would_die'
-      } else if (condition.type === 'special_triggers' && own)
+      } else if (condition.type === 'defeated' && condition.who === 'unit')
+        trigger = 'defeated'
+      else if (condition.type === 'special_triggers' && own)
         trigger = 'on_special'
       // "If a skill compares unit's Spd to a foe's...": what a phantom stat is for
       else if (condition.type === 'stat_check' && node.type === 'phantom_stat')
@@ -1627,8 +1668,9 @@ class Compiler {
     if (scope === 'after_combat' && timing.when[0] === 'combat')
       timing = { when: ['after_combat'] }
     if (trigger) {
-      if (timing.when[0] !== 'combat' && timing.when[0] !== 'on_special')
-        return ignore()
+      const from =
+        trigger === 'defeated' ? ['after_combat'] : ['combat', 'on_special']
+      if (!from.includes(timing.when[0]!)) return ignore()
       timing = { when: [trigger] }
     }
     if (timing.if) conditions.push(timing.if)
@@ -1665,11 +1707,15 @@ class Compiler {
     if (notes.some(changes)) return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     const twicePerTurn =
-      node.type === 'damage_cap' &&
+      (node.type === 'damage_cap' || isMapMoment(timing.when[0]!)) &&
       ctx.uses?.per === 'turn' &&
       ctx.uses.count === 2
+    const perPhase = ctx.uses?.per === 'phase'
+    const perTeam =
+      ctx.uses?.per === 'map_turn' && timing.when[0] === 'defeated'
     const oncePerTurn =
       (ctx.uses?.per === 'turn' && ctx.uses.count === 1) ||
+      perPhase ||
       twicePerTurn ||
       // "Additional action granted once per turn only"
       (assist === 'assist' &&
@@ -1680,16 +1726,22 @@ class Compiler {
       ctx.uses?.count === 1 &&
       ['map', 'three_turns'].includes(ctx.uses.per) &&
       (node.type === 'survive' ||
+        (ctx.uses.per === 'three_turns' && isMapMoment(timing.when[0]!)) ||
         conditions.some((c) => c.type === 'survived' && c.who === 'unit'))
         ? ctx.uses.per
         : null
     if (
       ctx.uses &&
       !rests &&
+      !perTeam &&
       !(oncePerTurn && isMapMoment(timing.when[0]!)) &&
-      (!['damage_reduction', 'damage_cap', 'survive', 'miracle'].includes(
-        node.type,
-      ) ||
+      (![
+        'damage_reduction',
+        'damage_cap',
+        'survive',
+        'miracle',
+        'no_damage',
+      ].includes(node.type) ||
         !(oncePerTurn || ctx.uses.per === 'combat'))
     )
       return ignore()
@@ -1711,6 +1763,16 @@ class Compiler {
           ...(ctx.group && { group: ctx.group }),
           ...(oncePerTurn && { oncePerTurn }),
           ...(twicePerTurn && { timesPerTurn: 2 }),
+          ...(perPhase && { perPhase }),
+          ...(perTeam && { perTeam }),
+          ...(this.skill.slot === 'special' &&
+            effect.type === 'another_action' &&
+            moment === 'after_combat' &&
+            !conditions.some((c) =>
+              ['special_triggered', 'survived', 'special_hits'].includes(
+                c.type,
+              ),
+            ) && { charged: true }),
           ...(rests === 'map' && { oncePerMap: true }),
           ...(rests === 'three_turns' && { restTurns: 3 }),
         })
@@ -2436,11 +2498,13 @@ const TARGET_KEYS = new Set([
   'partner_or_status',
 ])
 
+const NAMED = /"(used_on_map|survived_by_skill|uses_left)"/
+
 /** The conditions on the use of a skill, with its id. */
 function named<T>(node: T, skillId: string): T {
   if (Array.isArray(node)) return node.map((n) => named(n, skillId)) as T
   if (typeof node !== 'object' || node === null) return node
-  if ((node as Node).type === 'used_on_map') return { ...node, skillId }
+  if (NAMED.test(`"${(node as Node).type}"`)) return { ...node, skillId }
   return Object.fromEntries(
     Object.entries(node).map(([key, child]) => [key, named(child, skillId)]),
   ) as T
@@ -2647,6 +2711,7 @@ function isMapMoment(when: When): boolean {
     'duo',
     'ally_defeated',
     'foe_defeated',
+    'defeated',
     'ally_acts',
   ].includes(when)
 }
@@ -3200,6 +3265,16 @@ function condition(
         : { type: 'consecutive', negated: node.negated ?? false }
     case 'used_on_map':
       return { type: node.type, skillId: node.skillId }
+    case 'survived_by_skill':
+      return { type: 'survived_by', who: 'unit', skillId: node.skillId }
+    case 'uses_left': {
+      const { when } = TIMINGS[node.timing as string]!
+      return {
+        type: node.type,
+        key: `${node.skillId} ${when[0]}`,
+        uses: node.uses,
+      }
+    }
     case 'first_combat_against':
       return isSide(who) && node.kinds.every(isClass)
         ? { type: node.type, who, kinds: node.kinds }
@@ -3491,6 +3566,15 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
       }
     case 'warp_unobstructed':
       return { type: node.type }
+    case 'canto_guidance':
+      return {
+        type: node.type,
+        within: node.within,
+        allyWithin: node.ally_within,
+        status: node.status,
+      }
+    case 'status_uses':
+      return { type: node.type, status: node.status, times: node.times }
     case 'warp':
       if (!spaces(node.within)) return null
       if (node.of === 'space')

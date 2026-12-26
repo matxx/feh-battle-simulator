@@ -113,6 +113,21 @@ export class Movement {
     ])
   }
 
+  /** Canto Control ends the action of a unit which would have Canto. */
+  losesCanto(unit: UnitState, made: MoveMade): boolean {
+    return (
+      this.effects(unit, 'canto').some(
+        ({ turns }) =>
+          !turns ||
+          (this.world.turn >= turns[0] && this.world.turn <= turns[1]),
+      ) &&
+      this.world.range(unit) !== 1 &&
+      (made.controlled ||
+        this.isControlled(unit) ||
+        !!this.world.veinOn(unit, 'foes')?.cantoControl)
+    )
+  }
+
   /** The spaces of Canto, or null when the unit does not have it. */
   canto(unit: UnitState, made: MoveMade): Destination[] | null {
     const cantos = this.effects(unit, 'canto').filter(
@@ -157,6 +172,14 @@ export class Movement {
         case 'recall':
           warps.push(made.from)
       }
+    }
+    for (const ally of this.world.allies(unit)) {
+      const away = distance(ally.position, unit.position)
+      for (const e of this.effects(ally, 'canto_guidance'))
+        if (away <= e.allyWithin && this.world.hasStatus(unit, e.status))
+          warps = warps.concat(
+            this.spaces((p) => distance(p, ally.position) <= e.within),
+          )
     }
     if (
       made.controlled ||

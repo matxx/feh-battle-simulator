@@ -176,6 +176,12 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
   ally with a staff" triggers when it is ready.
 - "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
   action.
+- [Galeforce](https://feheroes.fandom.com/wiki/Galeforce) and Njörun's Zeal need a Special which is ready once the other
+  effects after combat are over, and reset it. When something else already granted another action, they are kept.
+- [Share Spoils](https://feheroes.fandom.com/wiki/Share_Spoils) comes before the skills of the unit which defeats the
+  foe: those which would grant another action after this combat do not trigger, and are kept.
+- "After Canto" effects also trigger when Canto Control ends the action.
+- "Once per turn on player phase and enemy phase": once in each of them.
 
 ## Divine Veins
 
@@ -328,6 +334,12 @@ The sources above do not settle these points:
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
   (around the space of the combat here);
+- whether Share Spoils+ is counted for each team (it is here), and whether the effects written in the same sentence as
+  another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
+- whether the Style of Light Eternal takes its use of the other action before Canto (it does here: after two of them,
+  Canto does not give another action);
+- whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
+  the end of the damage (it does here);
 - whether an area-of-effect Special damages the structures and the ice in its area (it does not here);
 - the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
   prevents Specials;

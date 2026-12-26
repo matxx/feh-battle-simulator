@@ -3,6 +3,7 @@ import { inSpecialArea } from './area.js'
 import {
   clamp,
   isUsedUp,
+  PER_PHASE,
   onceKey,
   resolveAreaOfEffect,
   resolveCombat,
@@ -70,6 +71,8 @@ interface MomentOptions {
   spared?: UnitState
   /** Runs once everything is decided, before it applies. */
   before?: () => void
+  /** This unit already got another action, which comes before those of its own skills. */
+  rewarded?: UnitState | null
 }
 
 export class IllegalActionError extends Error {}
@@ -286,6 +289,7 @@ export function createEngine(db: Database): Engine {
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     state.defeats = []
+    if (state.phase === 'player') delete state.usedByTeam
     for (const unit of state.units) {
       if (state.phase === 'player') {
         unit.combats = { own: 0, foe: 0 }
@@ -295,6 +299,9 @@ export function createEngine(db: Database): Engine {
         unit.actedThisTurn = false
         unit.hitByArea = false
       }
+      unit.usedThisTurn = unit.usedThisTurn.filter(
+        (key) => !key.endsWith(PER_PHASE),
+      )
       if (unit.team !== state.phase) continue
       unit.acted = false
       unit.cantoUsed = false
@@ -351,7 +358,7 @@ export function createEngine(db: Database): Engine {
     state: BattleState,
     events: BattleEvent[],
     moments: { unit: UnitState; when: When; foe?: UnitState }[],
-    { combat, hurt = [], assist, spared, before }: MomentOptions = {},
+    { combat, hurt = [], assist, spared, before, rewarded }: MomentOptions = {},
   ) {
     const w = world(state)
     w.assist = assist ?? null
@@ -393,16 +400,22 @@ export function createEngine(db: Database): Engine {
     for (const { unit, when, foe, rules } of turns) {
       if (unit.hp <= 0) continue
       let transforms: boolean | undefined
+      const spent = new Set<string>()
+      const late =
+        when === 'after_combat' && unit === rewarded ? actionRules(rules) : []
       for (const rule of rules) {
-        if (rule.when !== when) continue
+        if (rule.when !== when || rule.charged || late.includes(rule)) continue
         const { effect, skillId } = rule
         const once = onceKey(rule)
         const applies =
           !isUsedUp(rule, unit) && w.applies(rule, unit, foe, combat) === true
-        if (applies && rule.oncePerTurn)
-          apply.push(() => {
-            if (!unit.usedThisTurn.includes(once)) unit.usedThisTurn.push(once)
-          })
+        // one use for all the effects of the skill at this moment
+        if (applies && rule.oncePerTurn && !spent.has(once)) {
+          spent.add(once)
+          apply.push(() => unit.usedThisTurn.push(once))
+        }
+        if (applies && rule.restTurns)
+          apply.push(() => spend(state, unit, rule))
         if (effect.type === 'transform')
           transforms ||= applies || w.transforms(unit)
         if (applies && effect.type === 'apply_vein') {
@@ -1376,6 +1389,109 @@ export function createEngine(db: Database): Engine {
       if (hp === 0) state.defeats = [...(state.defeats ?? []), team]
   }
 
+  /** Share Spoils: the foe which the unit defeated gives it another action, before its own skills. */
+  function spoils(
+    state: BattleState,
+    unit: UnitState,
+    foe: UnitState,
+    view: CombatView,
+    events: BattleEvent[],
+  ): boolean {
+    if (foe.hp > 0 || unit.hp <= 0 || !unit.acted) return false
+    const w = world(state)
+    const used = state.usedByTeam?.[unit.team] ?? []
+    const times = (status: string) =>
+      Math.max(
+        1,
+        ...w.living
+          .filter((u) => u.team === unit.team)
+          .flatMap((u) => w.rules(u).map(({ effect }) => effect))
+          .map((e) =>
+            e.type === 'status_uses' && e.status === status ? e.times : 1,
+          ),
+      )
+    const found = w
+      .rules(foe)
+      .filter(
+        (rule) =>
+          rule.when === 'defeated' && w.applies(rule, foe, unit, view) === true,
+      )
+    const rule =
+      found.find((r) => !r.perTeam) ??
+      found.find(
+        ({ skillId }) =>
+          used.filter((id) => id === skillId).length < times(skillId),
+      )
+    if (!rule) return false
+    // with both statuses, both count as triggered
+    const limited = found.filter((r) => r.perTeam).map((r) => r.skillId)
+    if (limited.length > 0)
+      state.usedByTeam = {
+        ...state.usedByTeam,
+        [unit.team]: [...used, ...limited],
+      }
+    unit.acted = false
+    events.push({
+      type: 'another_action',
+      unit: unit.id,
+      by: foe.id,
+      skillId: rule.skillId,
+    })
+    return true
+  }
+
+  /** The rules which give another action to their unit, with the other effects of the same sentences. */
+  function actionRules(rules: Rule[]): Rule[] {
+    const same = (a: Rule, b: Rule) =>
+      a.skillId === b.skillId &&
+      a.oncePerTurn === b.oncePerTurn &&
+      a.restTurns === b.restTurns &&
+      JSON.stringify(a.if) === JSON.stringify(b.if)
+    const actions = rules.filter(
+      ({ when, effect }) =>
+        when === 'after_combat' &&
+        effect.type === 'another_action' &&
+        effect.target.who === 'unit',
+    )
+    return rules.filter((rule) => actions.some((action) => same(action, rule)))
+  }
+
+  /** Galeforce: a Special which is ready once the other effects after combat are over. */
+  function chargedAction(
+    state: BattleState,
+    unit: UnitState,
+    foe: UnitState,
+    view: CombatView,
+    events: BattleEvent[],
+  ) {
+    if (unit.hp <= 0 || !unit.acted || unit.cooldown !== 0) return
+    const w = world(state)
+    const rule = w
+      .combatRules(unit, foe)
+      .find(
+        (r) =>
+          r.charged &&
+          !isUsedUp(r, unit) &&
+          w.applies(r, unit, foe, view) === true,
+      )
+    if (!rule) return
+    const { skillId } = rule
+    if (rule.oncePerTurn) unit.usedThisTurn.push(onceKey(rule))
+    unit.acted = false
+    unit.cooldown = w.maxCooldown(unit)
+    events.push(
+      {
+        type: 'cooldown_changed',
+        unit: unit.id,
+        by: unit.id,
+        skillId,
+        from: 0,
+        to: unit.cooldown,
+      },
+      { type: 'another_action', unit: unit.id, by: unit.id, skillId },
+    )
+  }
+
   /** What kept a unit at 1 HP, and cannot do it again before some turns or on this map. */
   function spentBy(
     w: World,
@@ -1429,6 +1545,17 @@ export function createEngine(db: Database): Engine {
       runMoment(state, events, [{ unit, when: 'before_canto' }])
       return
     }
+    // "after Canto (including cases where action is ended due to Canto Control)"
+    if (
+      unit.hp > 0 &&
+      unit.acted &&
+      !unit.cantoUsed &&
+      movement(state).losesCanto(unit, made)
+    ) {
+      unit.cantoUsed = true
+      endCanto(state, unit, events)
+      return
+    }
     actionOver(state, unit, events)
   }
 
@@ -1466,6 +1593,7 @@ export function createEngine(db: Database): Engine {
     const style = world(state).activeStyle(unit)
     unit.styleActive = false
     if (!style) return
+    if (style.spends) unit.usedThisTurn.push(style.spends)
     const helped = events.find((e) => e.type === 'assist')?.target
     const others = events.some(
       (e) =>
@@ -1712,6 +1840,7 @@ export function createEngine(db: Database): Engine {
           ...spentBy(w, unit, target, view).map((r) => [unit, r] as const),
           ...spentBy(w, target, unit, view).map((r) => [target, r] as const),
         ]
+        const rewarded = spoils(state, unit, target, view, events) ? unit : null
         runMoment(
           state,
           events,
@@ -1719,8 +1848,9 @@ export function createEngine(db: Database): Engine {
             { unit, when: 'after_combat', foe: target },
             { unit: target, when: 'after_combat', foe: unit },
           ],
-          { combat: view, spared: savior?.ally },
+          { combat: view, spared: savior?.ally, rewarded },
         )
+        chargedAction(state, unit, target, view, events)
         for (const [u, rule] of spent) spend(state, u, rule)
         afterDefeats(state, [unit, target], events)
         if (savior) target.position = savior.home

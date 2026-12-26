@@ -259,6 +259,8 @@ export interface BattleState {
   cadenza: CadenzaState | null
   /** The skills "once per map" each team has used. */
   usedOnMap?: Partial<Record<Team, string[]>>
+  /** The effects limited to some uses per turn for a whole team, those of this turn. */
+  usedByTeam?: Partial<Record<Team, string[]>>
   /** The teams which lost a unit during this phase. */
   defeats?: Team[]
 }

@@ -57,6 +57,8 @@ interface Fighter {
   /** The Special triggers with the attack being made. */
   usesSpecial: boolean
   survived: boolean
+  /** The skill which did it. */
+  survivedBy: string | null
   damageTaken: number
   uses: Map<Rule, number>
   /** Damage reduced from the foe's attacks since the last attack of the unit. */
@@ -65,10 +67,14 @@ interface Fighter {
   fullDamage: { first: number; all: number }
 }
 
+/** The end of the keys which the next phase clears, not the next turn. */
+export const PER_PHASE = ' phase'
+
 /** What an effect "once per turn" leaves in `usedThisTurn`. */
-export function onceKey({ skillId, when }: Rule): string {
+export function onceKey({ skillId, when, perPhase }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
-  return when === 'would_die' ? when : `${skillId} ${when}`
+  const key = when === 'would_die' ? when : `${skillId} ${when}`
+  return perPhase ? key + PER_PHASE : key
 }
 
 export function isUsedUp(rule: Rule, { usedThisTurn }: UnitState): boolean {
@@ -191,6 +197,7 @@ class Combat {
       canFollowUp: (id) => get(id).followUp,
       usesSpecial: (id) => get(id).usesSpecial,
       survived: (id) => get(id).survived,
+      survivedBy: (id) => get(id).survivedBy,
       attacksTwice: (id) => this.strikesPerAttack(get(id)) > 1,
       spdMargin: (id) => this.spdMargin(get(id)),
       readyAtStart: (id) => get(id).readyAtStart,
@@ -238,6 +245,7 @@ class Combat {
       triggered: false,
       usesSpecial: false,
       survived: false,
+      survivedBy: null,
       damageTaken: 0,
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
@@ -904,7 +912,9 @@ class Combat {
         f.triggered = true
       }
       f.survived = true
+      f.survivedBy = rule.skillId
       this.use(f, rule)
+      this.noDamage()
       return true
     }
     return false
@@ -1051,8 +1061,13 @@ class Combat {
     )
   }
 
+  /** From then on, until the end of the combat. */
   private noDamage(): boolean {
-    return this.has(this.a, 'no_damage') || this.has(this.d, 'no_damage')
+    const found = [this.a, this.d].flatMap((f) =>
+      this.effects(f, 'no_damage').map(({ rule }) => ({ f, rule })),
+    )
+    for (const { f, rule } of found) this.use(f, rule)
+    return found.length > 0
   }
 
   /** The number the game shows: without Special, reductions and effects which change during the combat. */
