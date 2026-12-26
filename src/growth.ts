@@ -25,21 +25,38 @@ export function growthError(hero: Hero, build: Build): string | null {
   return null
 }
 
-/** Without skills. */
-export function grow(
-  hero: Pick<Hero, 'level1' | 'growthRates'>,
-  build: Build = {},
+type Growth = Pick<Hero, 'level1' | 'growthRates'>
+
+/** The stats from the highest at level 1. */
+function statOrder(hero: Growth, { boon, bane }: Build): Stat[] {
+  const read = (stat: Stat) =>
+    hero.level1[stat] + Number(stat === boon) - Number(stat === bane)
+  return [...STATS].sort(
+    (a, b) => read(b) - read(a) || STATS.indexOf(a) - STATS.indexOf(b),
+  )
+}
+
+/** +1 to HP, then to the other stats in their order, again and again: Dragonflowers, merges of an Emblem Hero. */
+export function inFlowerOrder(
+  hero: Growth,
+  build: Build,
+  times: number,
 ): Stats {
+  const order = statOrder(hero, build).filter((stat) => stat !== 'hp')
+  const flowers: Stat[] = ['hp', ...order]
+  const result: Stats = { hp: 0, atk: 0, spd: 0, def: 0, res: 0 }
+  for (let i = 0; i < times; i++) result[flowers[i % STATS.length]!] += 1
+  return result
+}
+
+/** Without skills. */
+export function grow(hero: Growth, build: Build = {}): Stats {
   const { merges = 0, dragonflowers = 0, boon, bane, ascended } = build
   const traits = (stat: Stat) => Number(stat === boon) - Number(stat === bane)
 
   // the ascended boon changes neither the order of the merges nor the one of the Dragonflowers
-  const order = [...STATS].sort(
-    (a, b) =>
-      hero.level1[b] + traits(b) - (hero.level1[a] + traits(a)) ||
-      STATS.indexOf(a) - STATS.indexOf(b),
-  )
-  const flowers: Stat[] = ['hp', ...order.filter((stat) => stat !== 'hp')]
+  const order = statOrder(hero, build)
+  const flowers = inFlowerOrder(hero, build, dragonflowers)
 
   const result = {} as Stats
   for (const stat of STATS) {
@@ -52,8 +69,7 @@ export function grow(
   if (merges > 0 && boon === undefined)
     for (const stat of order.filter((s) => s !== ascended).slice(0, 3))
       result[stat] += 1
-  for (let i = 0; i < dragonflowers; i++)
-    result[flowers[i % STATS.length]!] += 1
+  for (const stat of STATS) result[stat] += flowers[stat]
   return result
 }
 

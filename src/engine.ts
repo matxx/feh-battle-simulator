@@ -2,13 +2,21 @@
 import { clamp, resolveAreaOfEffect, resolveCombat } from './combat.js'
 import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
-import { add, allyBoost, buildError, ownBoosts } from './boosts.js'
+import {
+  add,
+  allyBoost,
+  buildError,
+  entwinedOf,
+  ownBoosts,
+  supportError,
+} from './boosts.js'
 import { grow } from './growth.js'
 import {
   COMBAT_STATS,
   SLOTS,
   STATS,
   type Action,
+  type AllySupport,
   type ActionResult,
   type BattleEvent,
   type BattleSetup,
@@ -82,12 +90,19 @@ export function createEngine(db: Database): Engine {
     new World(db, state.units, state.turn, state.map, state.veins)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
+  /** Engage enhances a Special: without one, nothing. */
+  function emblemSkill(skills: SkillSet, { engage }: Build): string | null {
+    if (!skills.special || !engage) return null
+    return db.hero(engage.hero).emblemSkill ?? null
+  }
+
   function stats(heroId: string, skills: SkillSet, build: Build = {}): Stats {
     const hero = db.hero(heroId)
-    const error = buildError(hero, build)
+    const error = buildError(hero, build, db.heroes)
     if (error) throw new IllegalActionError(error)
     const result = add(grow(hero, build), ownBoosts(hero, build))
-    for (const id of Object.values(skills)) {
+    const emblem = emblemSkill(skills, build)
+    for (const id of [...Object.values(skills), ...(emblem ? [emblem] : [])]) {
       const skill = db.skill(id)
       if (skill.slot === 'weapon') result.atk += skill.might
       for (const { effect } of skill.rules) {
@@ -115,11 +130,24 @@ export function createEngine(db: Database): Engine {
     setups: UnitSetup[],
     team: Team,
     seasons: Element[] = [],
-  ): UnitState[] =>
-    setups.map((setup, i) => {
+  ): UnitState[] => {
+    const emblems = setups.flatMap((s) => s.build?.engage?.hero ?? [])
+    if (new Set(emblems).size !== emblems.length)
+      throw new IllegalActionError('an Emblem Hero engages with only one hero')
+    return setups.map((setup, i) => {
       const allies = setups.filter((other) => other !== setup)
       return createUnit(setup, team, i, allyBoosts(setup, allies, seasons))
     })
+  }
+
+  function pair(units: UnitState[], { units: ids, rank }: AllySupport) {
+    const [a, b] = ids.map((id) => units.find((u) => u.id === id))
+    const error = supportError(a, b, rank)
+    if (error) throw new IllegalActionError(error)
+    a!.partner = b!.id
+    b!.partner = a!.id
+    a!.partnerRank = b!.partnerRank = rank
+  }
 
   function createUnit(
     setup: UnitSetup,
@@ -148,6 +176,11 @@ export function createEngine(db: Database): Engine {
         ...setup.stats,
       },
       dragonflowers: setup.build?.dragonflowers ?? 0,
+      allyBoosts: boosts,
+      partner: null,
+      partnerRank: null,
+      entwined: entwinedOf(db.hero(setup.heroId), setup.build ?? {}),
+      emblemSkill: emblemSkill(skills, setup.build ?? {}),
       hp: 0,
       cooldown: null,
       bonuses: zero(),
@@ -199,6 +232,7 @@ export function createEngine(db: Database): Engine {
     }
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
       throw new IllegalActionError('two units have the same id')
+    for (const support of setup.supports ?? []) pair(state.units, support)
     for (const unit of state.units) checkSpace(state, unit, unit.position)
     const events: BattleEvent[] = []
     startPhase(state, events)
@@ -840,6 +874,7 @@ export function createEngine(db: Database): Engine {
         found.filter((f) => f.skillId === skillId).map((f) => f.kind),
         owner,
         other,
+        w.partner(owner),
       )
       for (const { unit: moved, to } of moves ?? []) {
         events.push({
@@ -1009,11 +1044,8 @@ export function createEngine(db: Database): Engine {
         break
       }
       case 'attack': {
-        const { unit, target, made, savior, forecast, view } = startAttack(
-          state,
-          action,
-          events,
-        )
+        const { unit, target, made, savior, forecast, view, used } =
+          startAttack(state, action, events)
         events.push({ type: 'combat', forecast })
         for (const [u, side] of [
           [unit, forecast.attacker],
@@ -1023,6 +1055,8 @@ export function createEngine(db: Database): Engine {
           u.cooldown = side.cooldownAfter
           if (u.hp === 0) events.push({ type: 'defeated', unit: u.id })
         }
+        for (const u of [unit, target])
+          u.usedThisTurn.push(...(used.get(u.id) ?? []))
         // before the effects of this combat, which last through the next action
         finishAction(unit)
         runMoment(

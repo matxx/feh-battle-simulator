@@ -62,6 +62,16 @@ export interface Build {
   essence?: boolean
   /** It gives stats only next to a Legendary or Mythic Hero of this element, during its season. */
   blessing?: Element
+  /** The Emblem Hero engaged with this one, and its merges. */
+  engage?: { hero: string; merges?: number }
+  /** The Entwined Hero whose Bouquet was given to this one. */
+  bouquet?: string
+}
+
+/** Ally Support between two units of a team, by their ids. S+ needs an Entwined Hero, or a Bouquet, on one side. */
+export interface AllySupport {
+  units: [string, string]
+  rank: SupportRank
 }
 
 export interface UnitSetup {
@@ -105,6 +115,8 @@ export interface BattleSetup {
   map?: BattleMap
   /** The elements of the current seasons, for the blessings. Default: none. */
   seasons?: Element[]
+  /** At most one for each unit. */
+  supports?: AllySupport[]
   player: UnitSetup[]
   enemy: UnitSetup[]
 }
@@ -120,6 +132,15 @@ export interface UnitState {
   stats: Stats
   /** How many were used on the unit: some skills depend on it. */
   dragonflowers: number
+  /** The part of `stats` which comes from the Legendary and Mythic Heroes of its team. */
+  allyBoosts: Stats
+  /** The id of its support partner. */
+  partner: string | null
+  partnerRank: SupportRank | null
+  /** The Entwined Hero whose stats it gives with its Ally Support: itself, or the one of its Bouquet. */
+  entwined: string | null
+  /** The skill which enhances its Special, from an Emblem Hero. */
+  emblemSkill: string | null
   hp: number
   /** Current Special cooldown, null without a Special. */
   cooldown: number | null

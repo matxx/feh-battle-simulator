@@ -95,10 +95,12 @@ describe('in a battle', () => {
       { boon: 'atk', bane: 'spd', ascended: 'atk' },
     ]
     for (const build of wrong) {
-      expect(buildError(hero, build)).not.toBeNull()
+      expect(buildError(hero, build, new Map())).not.toBeNull()
       expect(() => engine.stats('red', {}, build)).toThrow()
     }
-    expect(buildError(hero, { ascended: 'atk', merges: 10 })).toBeNull()
+    expect(
+      buildError(hero, { ascended: 'atk', merges: 10 }, new Map()),
+    ).toBeNull()
   })
 
   it('counts the Dragonflowers for the skills which depend on them', () => {

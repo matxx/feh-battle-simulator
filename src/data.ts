@@ -36,6 +36,7 @@ export interface RawUnit {
   is_chosen?: boolean
   is_aided?: boolean
   is_vista?: boolean
+  is_emblem?: boolean
 }
 export type RawUnitStats = { id: string } & Record<string, unknown>
 export interface RawSkill {
@@ -118,6 +119,8 @@ export interface Hero {
   isAided: boolean
   isVista: boolean
   maxVignettes: number
+  /** Of an Emblem Hero: the skill it gives to the hero it is engaged with. */
+  emblemSkill?: string
 }
 
 export interface Database {
@@ -139,6 +142,10 @@ export class UnknownIdError extends Error {}
 export function createDatabase(raw: RawData): Database {
   const statsById = new Map(raw.unitsStats.map((s) => [s.id, s]))
   const heroes = new Map<string, Hero>()
+  const skills = new Map(raw.skills.map((s) => [s.id, s]))
+  const effects = new Map(raw.skillEffects.map((e) => [e.id, e]))
+  // they are not in feh-data: no hero can equip them
+  const emblemSkills = new Map<string, RawSkill>()
   const latest = Math.max(...raw.units.map(versionOf))
   for (const unit of raw.units) {
     const stats = statsById.get(unit.id)
@@ -155,6 +162,13 @@ export function createDatabase(raw: RawData): Database {
           ? 'chosen'
           : undefined
     const base = { level1: read('level1'), growthRates: read('growth_rate') }
+    const emblemSkill = unit.id.replace(/^PID_/, 'SID_')
+    if (unit.is_emblem && effects.has(emblemSkill))
+      emblemSkills.set(emblemSkill, {
+        id: emblemSkill,
+        name: `Engage: ${unit.full_name}`,
+        category: 'emblem',
+      })
     const [color = '', weapon = ''] = unit.weapon_type.split(' ')
     heroes.set(unit.id, {
       id: unit.id,
@@ -168,6 +182,7 @@ export function createDatabase(raw: RawData): Database {
       maxDragonflowers: unit.max_df ?? 0,
       hasResplendent: unit.has_respl ?? false,
       ...(kind && { kind, element: unit.element as Element }),
+      ...(emblemSkills.has(emblemSkill) && { emblemSkill }),
       isAided: unit.is_aided ?? false,
       isVista: unit.is_vista ?? false,
       // a second one two versions later
@@ -176,8 +191,6 @@ export function createDatabase(raw: RawData): Database {
     })
   }
 
-  const skills = new Map(raw.skills.map((s) => [s.id, s]))
-  const effects = new Map(raw.skillEffects.map((e) => [e.id, e]))
   const owned = new Map<string, RawSkill[]>()
   for (const { unit_id, skill_id } of raw.skillsUnits) {
     const skill = skills.get(skill_id)
@@ -203,7 +216,7 @@ export function createDatabase(raw: RawData): Database {
   function skill(id: string): CompiledSkill {
     let result = compiled.get(id)
     if (!result) {
-      const rawSkill = skills.get(id)
+      const rawSkill = skills.get(id) ?? emblemSkills.get(id)
       if (!rawSkill) throw new UnknownIdError(`unknown skill: ${id}`)
       // a Sacred Seal has the effects of the passive with the same name
       const entry = effects.get(id) ?? effects.get(id.replace(/^SSID_/, 'SID_'))

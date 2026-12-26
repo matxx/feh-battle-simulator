@@ -12,6 +12,7 @@ import {
   type TerrainKind,
   type VeinArea,
 } from './compile.js'
+import { partnerBoost } from './boosts.js'
 import type { Database, Hero } from './data.js'
 import { spacesOf, terrainAt } from './terrain.js'
 import type {
@@ -189,6 +190,7 @@ export class World {
   sources(unit: UnitState): CompiledSkill[] {
     return [
       ...Object.values(unit.skills).map((id) => this.db.skill(id)),
+      ...(unit.emblemSkill ? [this.db.skill(unit.emblemSkill)] : []),
       ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
         (name) => this.db.status(name) ?? [],
       ),
@@ -314,6 +316,47 @@ export class World {
     return this.living.filter((u) => u.team !== unit.team)
   }
 
+  /** The support partner, while it is on the map. */
+  partner(unit: UnitState): UnitState | undefined {
+    return this.allies(unit).find((u) => u.id === unit.partner)
+  }
+
+  /** What Ally Support gives to a unit in combat. */
+  supportStats(unit: UnitState): CombatStats {
+    const partner = this.partner(unit)
+    return partnerBoost(
+      unit.partnerRank ?? 'C',
+      partner ? distance(unit.position, partner.position) : Infinity,
+      [unit.entwined, partner?.entwined ?? null],
+    )
+  }
+
+  /** The ally or allies a target names: the support partner, those with the highest stat. */
+  private chosen(
+    pool: UnitState[],
+    owner: UnitState,
+    { partner, highest, battle, amongWithin, onlyOne }: Target,
+  ): UnitState[] {
+    const own = partner && this.partner(owner)
+    if (own) return pool.filter((u) => u === own)
+    if (partner === 'only') return []
+    const near = pool.filter(
+      (u) => distance(u.position, owner.position) <= (amongWithin ?? Infinity),
+    )
+    if (!highest) return near
+    const read = (u: UnitState) => {
+      const visible = { ...this.visibleStats(u), hp: u.stats.hp }
+      return highest.reduce((sum, stat) => {
+        const talent = stat === 'hp' ? 0 : u.greatTalent[stat]
+        const start = u.stats[stat] - u.allyBoosts[stat] - talent
+        return sum + (battle ? start : visible[stat])
+      }, 0)
+    }
+    const best = Math.max(...near.map(read))
+    const found = near.filter((u) => read(u) === best)
+    return onlyOne && found.length > 1 ? [] : found
+  }
+
   inArea(
     center: Position,
     other: Position,
@@ -372,8 +415,12 @@ export class World {
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
     const { filter } = target
-    const pool = (
+    const everyone =
       target.who === 'allies' ? this.allies(owner) : this.foes(owner)
+    const pool = (
+      target.partner || target.highest
+        ? this.chosen(everyone, owner, target)
+        : everyone
     ).filter(
       (u) =>
         (!filter ||
@@ -468,8 +515,39 @@ export class World {
         return this.range(subject) === condition.range
       case 'distance':
         return (
-          foe && distance(owner.position, foe.position) === condition.spaces
+          foe &&
+          compare(
+            distance(owner.position, foe.position),
+            condition.op,
+            condition.spaces,
+          )
         )
+      case 'near_support': {
+        const partner = this.partner(owner)
+        return (
+          partner !== undefined &&
+          distance(owner.position, partner.position) <= condition.within
+        )
+      }
+      case 'support_on_map':
+        return (
+          (this.partner(owner) !== undefined &&
+            (!condition.rank || owner.partnerRank === condition.rank)) !==
+          condition.negated
+        )
+      case 'near_support_pair': {
+        const near = this.allies(owner).filter(
+          (u) =>
+            distance(u.position, owner.position) <=
+            (condition.within ?? Infinity),
+        )
+        return near.some((u) => near.some((other) => other.id === u.partner))
+      }
+      case 'aoe_special': {
+        const { special } = subject.skills
+        const aoe = !!special && this.db.skill(special).special === 'aoe'
+        return aoe !== condition.negated
+      }
       case 'near': {
         const pool =
           condition.side === 'ally' ? this.allies(subject) : this.foes(subject)

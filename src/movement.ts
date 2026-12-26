@@ -1,5 +1,5 @@
 /** Where a unit can go: its movement, the skills which change it, warps and Canto. */
-import type { AssistUsage, Effect } from './compile.js'
+import type { AssistUsage, Displacement, Effect } from './compile.js'
 import { isOnMap, spacesOf, terrainAt } from './terrain.js'
 import type { BattleMap, MoveType, Position, UnitState } from './types.js'
 import { distance, inDifficultArea, type World } from './world.js'
@@ -201,9 +201,10 @@ export class Movement {
 
   /** The movements after a combat, or null when one of the units cannot go there. */
   combatMoves(
-    kinds: Extract<Effect, { type: 'displace' }>['kind'][],
+    kinds: Displacement[],
     unit: UnitState,
     foe: UnitState,
+    partner?: UnitState,
   ): { unit: UnitState; to: Position }[] | null {
     const [here, there] = [unit.position, foe.position]
     const dx = Math.sign(there.x - here.x)
@@ -214,7 +215,10 @@ export class Movement {
     const wanted: { unit: UnitState; to: Position | null }[] = []
     if (kinds.includes('swap'))
       wanted.push({ unit, to: there }, { unit: foe, to: here })
-    else if (kinds.includes('unit_away')) {
+    else if (kinds.includes('swap_partner')) {
+      if (partner)
+        wanted.push({ unit, to: partner.position }, { unit: partner, to: here })
+    } else if (kinds.includes('unit_away')) {
       wanted.push({ unit, to: away(here, -1) })
       if (kinds.includes('follow')) wanted.push({ unit: foe, to: here })
     } else if (kinds.includes('foe_away'))
@@ -415,6 +419,10 @@ export class Movement {
             e.allyWithin,
             e.within,
             (ally) =>
+              (!e.partner ||
+                ally.id === unit.partner ||
+                (e.partner !== true &&
+                  this.world.hasStatus(ally, e.partner.orStatus))) &&
               this.world.isOfMove(ally, e.move) &&
               (!e.hp || this.world.hpPercentIs(ally, e.hp.op, e.hp.value)) &&
               (!e.enteredCombat || ally.combats.own + ally.combats.foe > 0),

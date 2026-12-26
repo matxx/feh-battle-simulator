@@ -70,10 +70,13 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
 - Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon,
-  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence` and `blessing`; without it they are neutral.
+  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence`, `blessing`, `bouquet` (an Entwined Hero)
+  and `engage` (an Emblem Hero and its `merges`); without it they are neutral.
   `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
 - `seasons` in the setup lists the elements whose blessings are active: Legendary and Mythic Heroes then raise the stats of
-  their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one is released.
+  their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
+  Entwined Hero, is released.
+- `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -97,23 +100,24 @@ set, else from `feh-data` and `feh-skill-effects` checked out next to this repo.
 Node 22. `npm test`, `npm run typecheck`, `npm run prettier`. `test/wiki.test.ts` replays the worked examples of the
 wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is not there.
 
-| File                              | Content                           |
-| --------------------------------- | --------------------------------- |
-| `src/types.ts`                    | States, actions, events, forecast |
-| `src/data.ts`                     | Database, kits, search            |
-| `src/growth.ts`                   | Merges, Dragonflowers, traits     |
-| `src/boosts.ts`                   | Attire, items, support, blessings |
-| `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules       |
-| `src/world.ts`                    | Areas, targets, conditions        |
-| `src/terrain.ts`                  | Kinds of spaces, maps of the game |
-| `src/movement.ts`                 | Movement range, warps, Canto      |
-| `src/combat.ts`                   | One combat                        |
-| `src/engine.ts`                   | Turns and actions                 |
+| File                              | Content                            |
+| --------------------------------- | ---------------------------------- |
+| `src/types.ts`                    | States, actions, events, forecast  |
+| `src/data.ts`                     | Database, kits, search             |
+| `src/growth.ts`                   | Merges, Dragonflowers, traits      |
+| `src/boosts.ts`                   | Attire, items, supports, blessings |
+| `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules        |
+| `src/world.ts`                    | Areas, targets, conditions         |
+| `src/terrain.ts`                  | Kinds of spaces, maps of the game  |
+| `src/movement.ts`                 | Movement range, warps, Canto       |
+| `src/combat.ts`                   | One combat                         |
+| `src/engine.ts`                   | Turns and actions                  |
 
 ## Not done yet
 
 - Structures of Aether Raids and Rival Domains.
-- Duo and Harmonized Skills, Styles, support partners.
+- Duo and Harmonized Skills, Styles (that of Emblem Lyn too).
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
-- Ally Support and bouquets; stats from the merges of Emblem and Chosen Heroes; Engage and Clash effects.
+- Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.
+- Chosen Heroes: the stats from their merges, Clash effects.

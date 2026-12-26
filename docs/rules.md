@@ -35,6 +35,23 @@ Then, for every stat unless written otherwise:
   element has no blessing; when the seasons have both elements, Legendary Heroes get the stats of Mythic Heroes, and
   Mythic and Chosen Heroes those of Legendary Heroes.
 
+- [Engage](https://feheroes.fandom.com/wiki/Engage): one Emblem Hero for a hero, and one hero for an Emblem Hero. Each merge
+  of the Emblem Hero gives +1 to one stat, in the order of the Dragonflowers. It also enhances the Special of the hero:
+  its effect is one more skill, here only when the hero has a Special.
+
+## Ally Support
+
+Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
+[Entwined Heroes](https://feheroes.fandom.com/wiki/Category:Entwined_Heroes) and a
+[notice](<https://feheroes.fandom.com/wiki/What_Are_Entwined_Heroes%3F_(Notification)>) of the game.
+
+- During combat, both partners get +2 when they are adjacent, +1 two spaces away: rank C Res; B Def/Res; A Spd/Def/Res; S
+  Atk/Spd/Def/Res. At rank S+, it is always +2 to the four stats while both are on the map.
+- S+ needs an Entwined Hero, or a hero which received a Bouquet. When the support gives stats, such a hero also gives +2
+  to two stats of both partners; a Bouquet gives the same ones as the Entwined Hero it comes from.
+- A unit has one support partner. "Certain target ally" is this partner when it is on the map, wherever it is; otherwise
+  the ally the skill describes. Allies with the same highest stat are all targets, unless the skill says otherwise.
+
 ## Damage of a strike
 
 1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
@@ -205,12 +222,19 @@ Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the 
 - It comes after an area-of-effect Special, which hits the ally.
 - The unit fights from the space of the ally, and counts as adjacent to it. It has the after-combat effects; the ally has
   none.
+- An ally with the space taken counts as adjacent for Ally Support too.
 - No movement after combat. "Excluding when unit's Savior effect triggers" stops the effect.
 
 ## To confirm in the game
 
 The sources above do not settle these points:
 
+- whether an Emblem Hero has its own effect without engaging (it does not here), and whether a hero without a Special
+  gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
+- whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
+- whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
+- whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
+- whether "reduces Special damage by 8" (Emblem Marth) comes before the damage reductions of the foe (it does here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);

@@ -8,7 +8,8 @@ export {
   type Hero,
   type RawData,
 } from './data.js'
-export { buildError } from './boosts.js'
+export { buildError, entwinedOf } from './boosts.js'
+export { ENTWINED_BOOSTS } from './entwined-boosts.js'
 export { MAX_MERGES } from './growth.js'
 export { gameMap, TERRAINS } from './terrain.js'
 export { createEngine, IllegalActionError, type Engine } from './engine.js'

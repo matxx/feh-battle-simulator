@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ENTWINED_BOOSTS } from '../src/entwined-boosts.js'
 import { createEngine, STATS } from '../src/index.js'
 import { defaultPaths, loadDatabase } from '../src/node.js'
 
@@ -47,6 +48,35 @@ describe.skipIf(!available)('real data', () => {
     })
     expect(missing.map((h) => h.name)).toEqual([])
     expect(givers.length).toBeGreaterThan(100)
+  })
+
+  it('engages the Emblem Heroes, and knows the Entwined ones', () => {
+    const units = JSON.parse(
+      readFileSync(join(paths.fehData, 'units.json'), 'utf8'),
+    ) as Record<string, unknown>[]
+    const emblems = units.filter((u) => u.is_emblem)
+    expect(emblems.length).toBeGreaterThan(10)
+    for (const { id } of emblems) {
+      const { emblemSkill } = db.hero(id as string)
+      expect(db.skill(emblemSkill!).rules.length).toBeGreaterThan(0)
+    }
+    // when it fails: scripts/ally-boosts.mjs
+    const entwined = units.filter((u) => u.is_entwined)
+    const unknown = entwined.filter((u) => !ENTWINED_BOOSTS[u.id as string])
+    expect(unknown.map((u) => u.full_name)).toEqual([])
+  })
+
+  it('gives the stats of an Emblem Hero', () => {
+    const { special } = db.kit(ike, 'base')
+    const roy = { hero: 'PID_紋章ロイ' }
+    const stats = (skills: object, build: object) =>
+      engine.stats(ike, skills, build)
+    const alone = stats({}, {})
+    expect(stats({}, { engage: roy })).toEqual(alone)
+    expect(stats({ special }, { engage: roy }).hp).toBe(alone.hp + 3)
+    expect(stats({}, { engage: { ...roy, merges: 7 } })).toEqual(
+      stats({}, { dragonflowers: 7 }),
+    )
   })
 
   it('builds the three kits', () => {

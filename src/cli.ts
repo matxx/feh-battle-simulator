@@ -34,7 +34,7 @@ feh-battle apply <file>
     new state and its events.
 
 A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd,resplendent,support=S,
-vignettes=1,essence.
+vignettes=1,essence,engage=<Emblem Hero>+<merges>.
 A hero is a PID_... id or words of its name. --json prints the raw result.`
 
 class UsageError extends Error {}
@@ -74,7 +74,7 @@ function main() {
       const stats = createEngine(db).stats(
         hero.id,
         skills,
-        parseBuild(values.build),
+        parseBuild(db, values.build),
       )
       if (values.json) return json({ hero, skills, stats })
       console.log(hero.name)
@@ -106,7 +106,7 @@ function main() {
             id: 'attacker',
             heroId: heroes[0].id,
             skills: kits[0],
-            build: parseBuild(values.build),
+            build: parseBuild(db, values.build),
             position: { x: 2, y: 2 },
           },
         ],
@@ -115,7 +115,7 @@ function main() {
             id: 'defender',
             heroId: heroes[1].id,
             skills: kits[1],
-            build: parseBuild(values['foe-build']),
+            build: parseBuild(db, values['foe-build']),
             position: { x: 2, y: 2 + range },
           },
         ],
@@ -169,13 +169,19 @@ function integer(text: string, min: number, max: number): number {
   return value
 }
 
-function parseBuild(text?: string): Build {
-  const build: Record<string, string | number | boolean> = {}
+function parseBuild(db: Database, text?: string): Build {
+  const build: Record<string, Build[keyof Build]> = {}
   for (const item of text?.split(',') ?? []) {
     const [key = '', value = ''] = item.split('=')
     if (['merges', 'dragonflowers', 'vignettes'].includes(key))
       build[key] = integer(value, 0, 99)
-    else if (['resplendent', 'essence'].includes(item)) build[item] = true
+    else if (key === 'engage') {
+      const [name, merges = '0'] = value.split('+')
+      build[key] = {
+        hero: findHero(db, name).id,
+        merges: integer(merges, 0, 10),
+      }
+    } else if (['resplendent', 'essence'].includes(item)) build[item] = true
     else if (
       key === 'support' &&
       (SUPPORT_RANKS as readonly string[]).includes(value)

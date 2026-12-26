@@ -32,7 +32,7 @@ describe('the hero alone', () => {
 
   it('refuses what the game does not allow', () => {
     const refused = (change: Partial<Hero>, build: object) =>
-      buildError(hero(change), build) !== null
+      buildError(hero(change), build, new Map()) !== null
     expect(refused({ hasResplendent: false }, { resplendent: true })).toBe(true)
     expect(refused({ isAided: true }, { essence: true })).toBe(true)
     expect(refused({ maxVignettes: 1 }, { vignettes: 2 })).toBe(true)

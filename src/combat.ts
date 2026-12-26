@@ -58,7 +58,15 @@ interface Fighter {
   reducedDamage: { first: number; all: number }
 }
 
+/** What an effect "once per turn" leaves in `usedThisTurn`. */
+export function onceKey({ skillId, when }: Rule): string {
+  // "when this effect triggers, other similar effects granted to unit are considered triggered"
+  return when === 'would_die' ? when : `${skillId} ${when}`
+}
+
 export interface CombatResult {
+  /** The effects "once per turn" which triggered, by unit. */
+  used: Map<string, Set<string>>
   forecast: CombatForecast
   view: CombatView
 }
@@ -94,6 +102,7 @@ class Combat {
   /** Read the current HP rather than the HP at the start of combat. */
   private liveHp = false
   private extraIgnored: IgnoredEffect[] = []
+  private used: CombatResult['used'] = new Map()
 
   constructor(
     private world: World,
@@ -194,6 +203,7 @@ class Combat {
     const foe = this.foeOf(f)
     this.liveHp = when !== 'combat'
     const found = (f.index.get(`${when} ${type}`) ?? []).flatMap((rule) =>
+      !(rule.oncePerTurn && f.unit.usedThisTurn.includes(onceKey(rule))) &&
       this.world.applies(rule, f.unit, foe.unit, this.view) === true
         ? [{ rule, effect: rule.effect as EffectOf<T> }]
         : [],
@@ -334,7 +344,14 @@ class Combat {
         ignored: [...ignored, ...this.extraIgnored],
       },
       view: this.view,
+      used: this.used,
     }
+  }
+
+  private use(f: Fighter, rule: Rule) {
+    if (!rule.oncePerTurn) return
+    const keys = this.used.get(f.unit.id) ?? new Set()
+    this.used.set(f.unit.id, keys.add(onceKey(rule)))
   }
 
   // --- before the strikes ---
@@ -505,6 +522,7 @@ class Combat {
     for (const f of fighters) {
       const bonuses = view.counted(f.unit.id, 'bonuses')
       const penalties = view.counted(f.unit.id, 'penalties')
+      const support = world.supportStats(f.unit)
       const stats = zero()
       for (const stat of COMBAT_STATS) {
         stats[stat] = Math.max(
@@ -512,7 +530,8 @@ class Combat {
           f.unit.stats[stat] +
             bonuses[stat] -
             penalties[stat] +
-            changes.get(f)![stat],
+            changes.get(f)![stat] +
+            support[stat],
         )
       }
       f.stats = stats
@@ -748,6 +767,7 @@ class Combat {
         f.triggered = true
       }
       f.survived = true
+      this.use(f, rule)
       return true
     }
     return false
@@ -930,7 +950,8 @@ class Combat {
       ({ effect }) => by.reducedDamage[effect.strikes],
     )
     fixed += Math.max(0, ...reflected) * 100
-    const raw = this.staff(by, Math.max(0, damage) + Math.trunc(fixed / 100))
+    const total = Math.max(0, damage) + Math.trunc(fixed / 100)
+    const raw = this.staff(by, Math.max(0, total))
     return { raw, reduced: this.reduced(by, to, raw, kind, special, shield) }
   }
 
@@ -967,10 +988,11 @@ class Combat {
         if (used >= effect.uses) continue
         to.uses.set(rule, used + 1)
       }
+      this.use(to, rule)
       if (effect.percent !== undefined)
         add(
           this.whole(effect.percent, to),
-          rule.skillId === to.unit.skills.special,
+          effect.asSpecial || rule.skillId === to.unit.skills.special,
         )
       if (effect.flat) flat += this.hundredths(effect.flat, to)
     }
