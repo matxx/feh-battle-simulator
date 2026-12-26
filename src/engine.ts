@@ -2,6 +2,7 @@
 import { inSpecialArea } from './area.js'
 import {
   clamp,
+  isUsedUp,
   onceKey,
   resolveAreaOfEffect,
   resolveCombat,
@@ -96,11 +97,19 @@ export interface Engine {
   ): Stats
 }
 
+/** "After start-of-turn skills trigger", or a Duo Skill. */
+const PROTECTED_MOMENTS: When[] = [
+  'turn_start_late',
+  'phase_start_late',
+  'foe_phase_start_late',
+  'duo',
+]
+
 export function createEngine(db: Database): Engine {
   const other = (team: Team): Team => (team === 'player' ? 'enemy' : 'player')
   const zero = (): CombatStats => ({ atk: 0, spd: 0, def: 0, res: 0 })
   const world = (state: BattleState) =>
-    new World(db, state.units, state.turn, state.map, state.veins)
+    new World(db, state.units, state.turn, state.map, state.veins, state)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
   /** Engage enhances a Special: without one, nothing. */
@@ -276,9 +285,11 @@ export function createEngine(db: Database): Engine {
 
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
+    state.defeats = []
     for (const unit of state.units) {
       if (state.phase === 'player') {
         unit.combats = { own: 0, foe: 0 }
+        unit.foesFought = []
         unit.assists = { used: 0, received: 0 }
         unit.usedThisTurn = []
         unit.actedThisTurn = false
@@ -346,6 +357,8 @@ export function createEngine(db: Database): Engine {
     w.assist = assist ?? null
     const apply: (() => void)[] = []
     const veins: VeinSpace[] = []
+    /** The units under which a vein of their team disappears. */
+    const neutralized: UnitState[] = []
     /** Penalties which do not take effect at this moment. */
     const resisted = new Map<UnitState, Set<string>>()
     /** Healing and damage of the moment are added up; damage alone never defeats a unit. */
@@ -367,9 +380,12 @@ export function createEngine(db: Database): Engine {
         // "at start of turn, for allies within 2 spaces": each of them has the effect
         ...rules.flatMap((rule) =>
           rule.group && unit.hp > 0
-            ? w
-                .targets(rule.group, unit)
-                .map((member) => ({ unit: member, foe, when, rules: [rule] }))
+            ? w.targets(rule.group, unit).map((member) => ({
+                unit: member,
+                foe,
+                when,
+                rules: [w.bind(rule, unit, foe)],
+              }))
             : [],
         ),
       ]
@@ -382,13 +398,13 @@ export function createEngine(db: Database): Engine {
         const { effect, skillId } = rule
         const once = onceKey(rule)
         const applies =
-          !(rule.oncePerTurn && unit.usedThisTurn.includes(once)) &&
-          w.applies(rule, unit, foe, combat) === true
+          !isUsedUp(rule, unit) && w.applies(rule, unit, foe, combat) === true
         if (applies && rule.oncePerTurn)
           apply.push(() => {
             if (!unit.usedThisTurn.includes(once)) unit.usedThisTurn.push(once)
           })
-        if (effect.type === 'transform') transforms ||= applies
+        if (effect.type === 'transform')
+          transforms ||= applies || w.transforms(unit)
         if (applies && effect.type === 'apply_vein') {
           const at = w.veinSpaces(effect.area, unit, foe).filter((p) => {
             const { broken } = terrainAt(state.map, p)
@@ -423,6 +439,7 @@ export function createEngine(db: Database): Engine {
             at.forEach((p) => breakSpace(state, unit, p, events)),
           )
         }
+        if (applies && effect.type === 'remove_vein') neutralized.push(unit)
         if (applies && effect.type === 'move_across')
           apply.push(() => moveAcross(state, unit, skillId, events))
         if (applies && effect.type === 'reset_once_per_turn') {
@@ -495,6 +512,8 @@ export function createEngine(db: Database): Engine {
               break
             }
             case 'strip': {
+              if (PROTECTED_MOMENTS.includes(when) && w.keepsBonuses(target))
+                break
               const removed = target.positiveStatuses.slice(0, effect.statuses)
               // reversed by Panic, they are penalties
               const stats = effect.stats && !w.panicked(target)
@@ -673,9 +692,9 @@ export function createEngine(db: Database): Engine {
             case 'status':
               apply.push(() => {
                 if (
-                  !effect.positive &&
-                  (resisted.get(target)?.has(effect.status) ||
-                    w.isImmune(target, effect.status))
+                  (!effect.positive &&
+                    resisted.get(target)?.has(effect.status)) ||
+                  w.isImmune(target, effect.status)
                 )
                   return
                 const list = effect.positive
@@ -739,6 +758,19 @@ export function createEngine(db: Database): Engine {
     before?.()
     apply.forEach((run) => run())
     applyVeins(state, veins)
+    // "application, destruction, and neutralization of the effect are processed in order"
+    for (const { id, team, position } of neutralized) {
+      const vein = state.veins.find((v) => distance(v.at, position) === 0)
+      if (vein?.team !== team) continue
+      state.veins = state.veins.filter((v) => v !== vein)
+      events.push({
+        type: 'vein_broken',
+        by: id,
+        at: { ...vein.at },
+        vein: vein.vein,
+        becomes: null,
+      })
+    }
     for (const [unit, { delta, by, skillId }] of hp) {
       const from = unit.hp
       unit.hp = clamp(from + delta, 1, unit.stats.hp)
@@ -1297,7 +1329,82 @@ export function createEngine(db: Database): Engine {
   ) {
     state.canto = null
     runMoment(state, events, [{ unit, when: 'after_canto' }])
+    actionOver(state, unit, events)
+  }
+
+  /** The effects of the unit, then those of its allies about its action. */
+  function actionOver(
+    state: BattleState,
+    unit: UnitState,
+    events: BattleEvent[],
+  ) {
     runMoment(state, events, [{ unit, when: 'after_action' }])
+    if (unit.hp > 0)
+      runMoment(
+        state,
+        events,
+        world(state)
+          .allies(unit)
+          .map((ally) => ({ unit: ally, when: 'ally_acts', foe: unit })),
+      )
+  }
+
+  /** The effects of the others when a unit is defeated in combat, by one who started it or not. */
+  function afterDefeats(
+    state: BattleState,
+    [attacker, defender]: [UnitState, UnitState],
+    events: BattleEvent[],
+  ) {
+    const w = world(state)
+    const moments = (
+      defeated: UnitState,
+      when: 'ally_defeated' | 'foe_defeated',
+    ) =>
+      defeated.hp > 0
+        ? []
+        : w.living
+            .filter(
+              (u) => (u.team === defeated.team) === (when === 'ally_defeated'),
+            )
+            .map((unit) => ({ unit, when, foe: defeated }))
+    // both are about a combat which the attacker started
+    runMoment(state, events, [
+      ...moments(defender, 'ally_defeated'),
+      ...moments(defender, 'foe_defeated'),
+    ])
+    for (const { hp, team } of [attacker, defender])
+      if (hp === 0) state.defeats = [...(state.defeats ?? []), team]
+  }
+
+  /** What kept a unit at 1 HP, and cannot do it again before some turns or on this map. */
+  function spentBy(
+    w: World,
+    unit: UnitState,
+    foe: UnitState,
+    view: CombatView,
+  ): Rule[] {
+    if (!view.survived(unit.id)) return []
+    return w
+      .combatRules(unit, foe)
+      .filter(
+        (rule) =>
+          (rule.oncePerMap || rule.restTurns) &&
+          rule.effect.type === 'survive' &&
+          w.applies(rule, unit, foe, view) === true,
+      )
+  }
+
+  function spend(
+    state: BattleState,
+    unit: UnitState,
+    { skillId, oncePerMap, restTurns }: Rule,
+  ) {
+    if (oncePerMap) {
+      const used = (state.usedOnMap ??= {})
+      used[unit.team] = [...(used[unit.team] ?? []), skillId]
+    }
+    if (restTurns)
+      unit.readyAt = { ...unit.readyAt, [skillId]: state.turn + restTurns }
   }
 
   /** After an attack, an Assist or a hit on a structure: Canto if the unit has it, else the end of its action. */
@@ -1322,7 +1429,7 @@ export function createEngine(db: Database): Engine {
       runMoment(state, events, [{ unit, when: 'before_canto' }])
       return
     }
-    runMoment(state, events, [{ unit, when: 'after_action' }])
+    actionOver(state, unit, events)
   }
 
   /** Why the unit cannot use its Style for this kind of action, or for any. */
@@ -1577,7 +1684,7 @@ export function createEngine(db: Database): Engine {
         const { unit } = moveUnit(state, action.unit, action.to, events)
         finishAction(unit)
         runMoment(state, events, [{ unit, when: 'without_combat' }])
-        runMoment(state, events, [{ unit, when: 'after_action' }])
+        actionOver(state, unit, events)
         break
       }
       case 'attack': {
@@ -1600,6 +1707,11 @@ export function createEngine(db: Database): Engine {
           u.usedThisTurn.push(...(used.get(u.id) ?? []))
         // before the effects of this combat, which last through the next action; Cadenza is not another action
         if (!again) finishAction(unit)
+        const w = world(state)
+        const spent = [
+          ...spentBy(w, unit, target, view).map((r) => [unit, r] as const),
+          ...spentBy(w, target, unit, view).map((r) => [target, r] as const),
+        ]
         runMoment(
           state,
           events,
@@ -1609,12 +1721,22 @@ export function createEngine(db: Database): Engine {
           ],
           { combat: view, spared: savior?.ally },
         )
+        for (const [u, rule] of spent) spend(state, u, rule)
+        afterDefeats(state, [unit, target], events)
         if (savior) target.position = savior.home
         else if (!again) displace(state, unit, target, view, events)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
         unit.fought = target.fought = true
+        for (const [u, foe] of [
+          [unit, target],
+          [target, unit],
+        ] as const)
+          u.foesFought = [
+            ...(u.foesFought ?? []),
+            { foe: foe.id, own: u === unit },
+          ]
         const effects = again ?? cadenzas(state, unit, target, view)
         unit.cadenzaActive = false
         endStyle(state, unit, events)

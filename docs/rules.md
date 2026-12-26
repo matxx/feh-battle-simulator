@@ -228,7 +228,9 @@ definition in the descriptions.
   When the unit survives with 1 HP, all the damage but 1 counts as reduced.
 - "Reduces damage to a maximum of X" comes after every other reduction.
 - "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
-- A skill that survives a fatal strike is used before the Special Miracle.
+- A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
+  once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
+- "Sets damage before damage reduction as foe's HP - 1" is a minimum, read before the reductions of the foe.
 
 ## After combat
 
@@ -307,6 +309,14 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 
 The sources above do not settle these points:
 
+- when a skill which does "not trigger again for 2 turns after triggering" is back: used on the turn 2, it is ready on the
+  turn 5 here;
+- "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
+  not in line;
+- "consecutive attacks": attacks of the foe without one of the unit in between (here);
+- whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
+- whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
+- whether the effects "once per map" of two units with the same skill are counted together (they are here);
 - whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
 - whether several "deals damage as combat begins" effects add up (they do here, except that the foe keeps 1 HP), and
   whether "X% of foe's Atk" there reads Atk in combat (it does here);

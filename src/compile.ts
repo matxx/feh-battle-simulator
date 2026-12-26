@@ -65,7 +65,13 @@ export interface Target {
   /** The unit itself, without any other. */
   orUnit?: boolean
   /** Only the units with, for example, Res < unit's Res. */
-  filter?: { stat: Stat; op: Op; plus?: number }
+  filter?: {
+    stat: Stat
+    op: Op
+    plus?: number
+    /** Added for each space between the two units. */
+    per_space?: number
+  }
   /** The support partner of the unit; `preferred`: or, without one on the map, the ally which the rest tells. */
   partner?: 'only' | 'preferred'
   /** The units with the highest total of these stats. */
@@ -78,6 +84,10 @@ export interface Target {
   amongWithin?: number
   /** Nobody when two units have the highest stats. */
   onlyOne?: boolean
+  /** The allies with this status, and the support partner. */
+  partnerOrStatus?: string
+  /** Never cavalry with Range = 2. */
+  notRangedCavalry?: boolean
 }
 
 /** `charge`: a heal which charges the Special. */
@@ -171,6 +181,18 @@ export type Condition =
   /** A skill kept it at 1 HP in this combat. */
   | { type: 'survived'; who: Side }
   | { type: 'can_transform' }
+  /** The foe attacks again without a counterattack in between. */
+  | { type: 'consecutive'; negated: boolean }
+  /** Both even, or both odd. */
+  | { type: 'same_hp_parity' }
+  /** The first of the turn against such foes, among those started by the same side. */
+  | { type: 'first_combat_against'; who: Side; kinds: string[] }
+  /** The team has already used this skill, which works once per map. */
+  | { type: 'used_on_map'; skillId: string }
+  /** The team of the unit lost nobody during this phase. */
+  | { type: 'no_defeat_this_phase' }
+  /** About the owner of a skill which concerns another unit: see `bind` in world.ts. */
+  | { type: 'by_giver'; condition: Condition }
   /** No ally has the same Style. */
   | { type: 'style_unique' }
   /** Equipped with a weapon that only it can have. */
@@ -235,7 +257,7 @@ export type TerrainKind = 'vein' | 'difficult' | 'defensive' | 'impassable'
 
 /** The spaces of a Divine Vein: a center and one shape. */
 export interface VeinArea {
-  of: Side | 'nearest_foes'
+  of: Side | 'both' | 'nearest_foes'
   /** Among the nearest foes, only those with the lowest stat. */
   lowest?: CombatStat
   within?: number
@@ -296,6 +318,8 @@ export type MapEffect =
       partner?: true | { orStatus: string }
       /** Only to spaces with a Divine Vein. */
       vein?: boolean
+      /** Around the spaces with one of these, within so many spaces of the unit. */
+      around?: { within: number; kinds: (TerrainKind | 'ally')[] }
       hp?: { op: Op; value: number }
       enteredCombat?: boolean
       /** With `enteredCombat`: or used an Assist. */
@@ -304,11 +328,21 @@ export type MapEffect =
       move?: string | string[]
     }
   /** To the nearest spaces `at` this distance of each foe around. */
-  | { type: 'warp_to_foe'; at: number; foeWithin: number }
+  | {
+      type: 'warp_to_foe'
+      at: number
+      foeWithin?: number
+      /** Only the foes which were in a combat of this battle. */
+      fought?: boolean
+    }
+  /** The warps of the same skill are never stopped. */
+  | { type: 'warp_unobstructed' }
+  /** Other units cannot remove the bonuses of the target at the start of a phase, or with a Duo Skill. */
+  | { type: 'protect_bonuses'; target: Target }
   | {
       type: 'guidance'
       within: number
-      allyWithin: number
+      allyWithin?: number
       unobstructed: boolean
       /** The move types which can use it. */
       move?: string | string[]
@@ -350,7 +384,10 @@ export type Effect =
       target: Target
       value: Value
       /** `area`: before the Special which triggers before combat; `each`: before every strike. */
-      before?: { who: Side; strike: 'first' | 'follow_up' | 'area' | 'each' }
+      before?: {
+        who: Side
+        strike: 'first' | 'second' | 'follow_up' | 'area' | 'each'
+      }
     }
   | {
       type: 'charge'
@@ -395,7 +432,9 @@ export type Effect =
   | { type: 'ignore_reduction' }
   | { type: 'pierce_reduction'; percent: Value }
   /** The reductions of the Special which work once per combat work twice. */
-  | { type: 'special_reduction_twice' }
+  | { type: 'special_reduction_twice'; unlimited?: boolean }
+  /** Before reductions: enough to leave the foe with this many HP. */
+  | { type: 'minimum_damage'; leaves: number; strikes: 'first' | 'all' }
   | {
       type: 'reduce'
       percent?: Value
@@ -471,6 +510,8 @@ export type Effect =
   /** The Divine Veins of the foes which are ice. */
   | { type: 'destroy_ice'; rows: number }
   | { type: 'end_action'; target: Target }
+  /** The Divine Vein of its team under the unit. */
+  | { type: 'remove_vein' }
   /** The allies next to the unit go to the other side of it. */
   | { type: 'move_across' }
   /** Its effects "once per turn" can trigger again. */
@@ -537,6 +578,8 @@ export type Effect =
   | { type: 'displace'; kind: Displacement }
   | CadenzaEffect
   | { type: 'transform' }
+  /** Without the condition to transform. */
+  | { type: 'always_transform' }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
   | { type: 'special_damage_percent'; percent: number }
@@ -564,6 +607,11 @@ export type When =
   | 'after_assist'
   /** The player uses the Duo or Harmonized Skill. */
   | 'duo'
+  /** An ally of the unit, or a foe of its team, is defeated. */
+  | 'ally_defeated'
+  | 'foe_defeated'
+  /** The action of an ally is over. */
+  | 'ally_acts'
   /** At any moment outside combat: movement. */
   | 'map'
   /** Before a combat: who fights. */
@@ -582,6 +630,12 @@ export interface Rule {
   /** "For allies within 2 spaces...": who has the effect instead of the owner. For foes, their opponent has it. */
   group?: Target
   oncePerTurn?: boolean
+  /** With `oncePerTurn`: when it is more than once. */
+  timesPerTurn?: number
+  /** Once for the whole team. */
+  oncePerMap?: boolean
+  /** Not again before this many turns, the one when it triggers included. */
+  restTurns?: number
 }
 
 export type SpecialKind = 'offensive' | 'defensive' | 'aoe' | 'none'
@@ -664,6 +718,7 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
     if: { type: 'turn', turn: 3, op: '≥' },
   },
   start_of_player_phase: { when: ['turn_start'] },
+  start_of_player_phase_or_raid_defense: { when: ['turn_start'] },
   start_of_enemy_phase: { when: ['foe_phase_start'] },
   after_start_of_turn: { when: ['turn_start_late'] },
   after_start_of_phase: { when: ['phase_start_late'] },
@@ -674,6 +729,9 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   after_action_without_combat: { when: ['without_combat'] },
   special_triggers: { when: ['on_special'] },
   before_combat: { when: ['combat'] },
+  ally_defeated: { when: ['ally_defeated'] },
+  foe_defeated: { when: ['foe_defeated'] },
+  ally_acts: { when: ['ally_acts'] },
 }
 
 const LATE: Partial<Record<When, When>> = {
@@ -693,7 +751,6 @@ const MAP_EFFECTS = new Set([
   'cooldown_frozen',
   'range_from_weapon',
   'neutralize_extra_movement',
-  'warp_unobstructed',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -732,6 +789,19 @@ const NOT_ON_CAVALRY =
   /(?:excluding|no effect on) cavalry allies with Range = 2/
 
 const HARMLESS_NOTES = [
+  // Aether Raids and Rival Domains are not simulated
+  /^or if it is turns \d through \d and unit is defending in Aether Raids during \w+ season$/,
+  /^excludes warp spaces in Rival Domains$/,
+  // read as data, or always so here
+  /^once per map$/,
+  /^If a Divine Vein effect is applied, destroyed, and neutralized at the same time, application, destruction, and neutralization of the effect are processed in order$/,
+  /^not again for 2 turns after triggering$/,
+  /^effect only triggers for player's team once per map$/,
+  /^when this effect triggers, other similar effects granted to allies are considered triggered and vice-versa$/,
+  /^does not prevent effects that designate a specific status to be canceled$/,
+  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/,
+  /^includes effects such as the "once per combat" from Armored Floe and "twice per combat" from Armored Ice Cap$/,
+  /^does not include damage reductions for the "first attack," etc$/,
   /^rounded down$/,
   /^triggers only when X ≥ 1$/,
   /^excluding when deployed as a cohort using Pair Up$/,
@@ -768,8 +838,8 @@ const HARMLESS_NOTES = [
   // Summoner Duels are not simulated
   /^for foes who have not yet taken an action in Summoner Duels, instead of inflicting this effect, ends their action immediately$/,
   // support partners: read as data, and a unit has only one of them here
-  /^if support partner is on player team, (targets|target ally is) any support partner( within \d+ spaces of unit)?$/i,
-  /^otherwise, (targets|target ally is) (any ally|(the )?ally with (the )?highest (max )?(HP|Atk|Spd|Def|Res)( on player team)?( at start of battle)?( within \d+ spaces of unit)?(, excluding unit)?)$/,
+  /^if support partner( other than cavalry with a Range = 2)? is on player team, (targets|target ally is) any support partner( within \d+ spaces of unit)?$/i,
+  /^otherwise, (targets|target ally is) (any ally|(the )?ally with (the )?highest (max )?(HP|Atk|Spd|Def|Res)( on player team)?( at start of battle)?( within \d+ spaces of unit)?(, excluding unit( and cavalry allies with Range = 2)?)?)$/,
   /^"at start of battle" excludes increases to (HP|Atk|Spd|Def|Res) granted after ally is deployed/,
   /^if number of allies that qualify ≥ 2, it's treated as though there is no target ally$/,
   /^if more than one support partner is present, effect is not granted$/i,
@@ -1085,7 +1155,14 @@ class Compiler {
   constructor(
     private skill: CompiledSkill,
     private input: CompilerInput,
-  ) {}
+  ) {
+    // the condition is about the skill itself
+    if (JSON.stringify(input.body).includes('"used_on_map"'))
+      this.input = {
+        ...input,
+        body: named(input.body, skill.id),
+      }
+  }
 
   run() {
     for (const paragraph of this.input.body) {
@@ -1330,9 +1407,12 @@ class Compiler {
   private effect(raw: Node, parent: Context) {
     const moment = this.assistMoment(raw, parent)
     if (moment === 'duo') return this.compile(raw, parent, moment)
+    // the other unit of these moments has the place of the foe
+    const partner =
+      moment !== null || (raw.timing ?? parent.timing) === 'ally_acts'
     this.compile(
-      moment ? asPartner(raw) : raw,
-      moment
+      partner ? asPartner(raw) : raw,
+      partner
         ? {
             ...parent,
             conditions: parent.conditions.map(asPartner),
@@ -1362,6 +1442,23 @@ class Compiler {
       ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
+    }
+    // "by 40%, but by 70% from the second of consecutive attacks"
+    if (node.type === 'damage_reduction' && node.consecutive) {
+      const { consecutive, ...rest } = node
+      for (const negated of [true, false])
+        this.compile(
+          { ...rest, percent: negated ? rest.percent : consecutive },
+          {
+            ...parent,
+            conditions: [
+              ...parent.conditions,
+              { type: 'consecutive_attacks', negated },
+            ],
+          },
+          assist,
+        )
+      return
     }
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
@@ -1567,14 +1664,28 @@ class Compiler {
       CHANGING_NOTES.test(unreadNote(n.text ?? '', limited) ?? '')
     if (notes.some(changes)) return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
+    const twicePerTurn =
+      node.type === 'damage_cap' &&
+      ctx.uses?.per === 'turn' &&
+      ctx.uses.count === 2
     const oncePerTurn =
       (ctx.uses?.per === 'turn' && ctx.uses.count === 1) ||
+      twicePerTurn ||
       // "Additional action granted once per turn only"
       (assist === 'assist' &&
         node.type === 'another_action' &&
         node.target?.who !== 'foe')
+    // what keeps a unit at 1 HP, and what follows
+    const rests =
+      ctx.uses?.count === 1 &&
+      ['map', 'three_turns'].includes(ctx.uses.per) &&
+      (node.type === 'survive' ||
+        conditions.some((c) => c.type === 'survived' && c.who === 'unit'))
+        ? ctx.uses.per
+        : null
     if (
       ctx.uses &&
+      !rests &&
       !(oncePerTurn && isMapMoment(timing.when[0]!)) &&
       (!['damage_reduction', 'damage_cap', 'survive', 'miracle'].includes(
         node.type,
@@ -1599,6 +1710,9 @@ class Compiler {
           effect,
           ...(ctx.group && { group: ctx.group }),
           ...(oncePerTurn && { oncePerTurn }),
+          ...(twicePerTurn && { timesPerTurn: 2 }),
+          ...(rests === 'map' && { oncePerMap: true }),
+          ...(rests === 'three_turns' && { restTurns: 3 }),
         })
       }
     }
@@ -1700,7 +1814,9 @@ class Compiler {
       }
 
       case 'apply_vein': {
-        const of = node.area.of === 'target' ? 'foe' : node.area.of
+        const of =
+          { target: 'foe', unit_and_ally: 'both' }[node.area.of as string] ??
+          node.area.of
         const without = (kind: string) => node.exclude?.includes(kind) ?? false
         return one({
           type: 'apply_vein',
@@ -1747,6 +1863,13 @@ class Compiler {
             target: to,
             value,
             before: { who: 'unit', strike: 'each' },
+          })
+        if (node.before === "foe's second strike")
+          return one({
+            type: 'cooldown',
+            target: to,
+            value,
+            before: { who: 'foe', strike: 'second' },
           })
         const moments = String(node.before)
           .split(' and before ')
@@ -1830,6 +1953,8 @@ class Compiler {
         return one(percent && { type: 'pierce_reduction', percent })
       }
       case 'special_reduction_uses':
+        if (node.times === 'unlimited')
+          return one({ type: 'special_reduction_twice', unlimited: true })
         return node.times === 2
           ? one({ type: 'special_reduction_twice' })
           : null
@@ -1986,8 +2111,25 @@ class Compiler {
         const to = target(node.target ?? { who: 'unit' })
         return one(to && { type: node.type, target: to })
       }
-      case 'end_action':
-        return one({ type: node.type, target: { who: 'unit' } })
+      case 'always_transform':
+        return one({ type: node.type }, 'turn_start')
+      case 'end_action': {
+        const to = target(node.target ?? { who: 'unit' })
+        return one(to && { type: node.type, target: to })
+      }
+      case 'remove_vein':
+        return one({ type: node.type })
+      case 'protect_bonuses': {
+        const to = target(node.target)
+        if (!to || !plain || ctx.conditions.length > 0) return null
+        return one({ type: node.type, target: to }, 'map')
+      }
+      case 'minimum_damage':
+        return one({
+          type: node.type,
+          leaves: node.foe_hp_minus,
+          strikes: node.on,
+        })
       case 'move_adjacent_allies_across':
         return one({ type: 'move_across' })
       case 'reset_once_per_turn':
@@ -2289,7 +2431,20 @@ const TARGET_KEYS = new Set([
   'closest_to_foes',
   'acted_this_turn',
   'hp',
+  'highest',
+  'only_one',
+  'partner_or_status',
 ])
+
+/** The conditions on the use of a skill, with its id. */
+function named<T>(node: T, skillId: string): T {
+  if (Array.isArray(node)) return node.map((n) => named(n, skillId)) as T
+  if (typeof node !== 'object' || node === null) return node
+  if ((node as Node).type === 'used_on_map') return { ...node, skillId }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, child]) => [key, named(child, skillId)]),
+  ) as T
+}
 
 function target(node: Node): Target | null {
   // Pair Up is not simulated: the unit is alone
@@ -2302,6 +2457,8 @@ function target(node: Node): Target | null {
   const {
     columns: _columns,
     map: _map,
+    only_one: onlyOne,
+    partner_or_status: partnerOrStatus,
     ...rest
   } = {
     ...node,
@@ -2316,10 +2473,14 @@ function target(node: Node): Target | null {
   )
     return null
   if (Object.keys(node).some((key) => !TARGET_KEYS.has(key))) return null
+  // for the other allies, see `chosenAlly`
+  if (node.highest && node.who !== 'foes' && !node.closest_to_foes) return null
   if (!['unit', 'foe', 'both', 'another_foe', undefined].includes(rest.of))
     return null
   if (rest.include && !['unit', 'foe', 'both'].includes(rest.include))
     return null
+  if (onlyOne) rest.onlyOne = true
+  if (partnerOrStatus) rest.partnerOrStatus = partnerOrStatus
   const weapons = rest.weapons as string[] | undefined
   if (weapons?.some((name) => !(name in WEAPONS))) return null
   // "within 3 rows or 3 columns" is a cross; "within 3 rows" only, a band
@@ -2348,6 +2509,7 @@ const CHOSEN_KEYS = new Set([
   'acted',
   'or_unit',
   'exclude',
+  'without_ranged_cavalry',
 ])
 
 /** The support partner, the ally with the highest stat, or one when there is no other. */
@@ -2375,6 +2537,7 @@ function chosenAlly(node: Node): Target | null {
     ...(node.acted && { acted: true }),
     ...(node.or_unit && { orUnit: true }),
     ...(node.exclude && { notTargetNorRefreshers: true }),
+    ...(node.without_ranged_cavalry && { notRangedCavalry: true }),
     ...(node.within && { within: node.within }),
     ...(node.rows && { rows: node.rows }),
   }
@@ -2428,7 +2591,9 @@ function allowed(effect: Effect, when: When): boolean {
     case 'remove_status':
     case 'raise_bonuses':
     case 'destroy_ice':
+    case 'remove_vein':
       return isMapMoment(when)
+    case 'protect_bonuses':
     case 'immune':
       return when === 'map'
     case 'heal':
@@ -2441,12 +2606,15 @@ function allowed(effect: Effect, when: When): boolean {
     case 'cadenza':
       return when === 'after_combat'
     case 'transform':
+    case 'always_transform':
       return when === 'turn_start'
     case 'cooldown':
       return effect.before ? when === 'combat' : isMapMoment(when)
     case 'damage':
     case 'ignore_reduction':
     case 'lower_def_res':
+      return when === 'combat' || when === 'on_special'
+    case 'minimum_damage':
       return when === 'combat' || when === 'on_special'
     case 'attack_with':
       return when === 'on_special'
@@ -2477,6 +2645,9 @@ function isMapMoment(when: When): boolean {
     'assist',
     'after_assist',
     'duo',
+    'ally_defeated',
+    'foe_defeated',
+    'ally_acts',
   ].includes(when)
 }
 
@@ -2501,6 +2672,7 @@ const FOE_GROUP_EFFECTS = new Set([
 ])
 /** Conditions which are about the member of the group even without naming it. */
 const MEMBER_CONDITIONS = new Set([
+  'distance',
   'special_triggers',
   'special_cooldown_max',
   'odd_turn',
@@ -2523,6 +2695,8 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
     if (node.any) return { ...node, any: node.any.map(atom) }
     if (node.all) return { ...node, all: node.all.map(atom) }
     const known = [...names, 'foe']
+    // "if this unit's Res ≥ foe's Res+5": read when the effect is given
+    if (allies && node.who === 'owner') return node
     // who protects whom in this combat, whoever has the skill
     if (node.type === 'savior' && node.who === 'any') return node
     if (
@@ -2587,7 +2761,10 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
     }
   }
   let variables: Record<string, Node> = {}
-  const visit = (node: Node): Node => {
+  const visit = (raw: Node): Node => {
+    const node = raw.variables
+      ? { ...raw, variables: ofGiver(raw.variables) }
+      : raw
     variables = { ...variables, ...node.variables }
     if (node.for || node.only_if) certain = false
     const effects = (node.effects ?? []) as Node[]
@@ -2602,6 +2779,18 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
   }
   const result = visit(clause)
   return certain ? (renameValues(result, names) as Node) : null
+}
+
+/** "Number of allies on the map with this status, excluding unit": the allies of the owner of the skill. */
+function ofGiver<T>(node: T): T {
+  if (Array.isArray(node)) return node.map(ofGiver) as T
+  if (typeof node !== 'object' || node === null) return node
+  const { count } = node as Node
+  if (count?.who === 'allies' && count.map && !count.include && !count.filter)
+    return { by_giver: node } as T
+  return Object.fromEntries(
+    Object.entries(node).map(([key, child]) => [key, ofGiver(child)]),
+  ) as T
 }
 
 function conditionAboutOwner(node: Node): boolean {
@@ -2636,6 +2825,7 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
   if (Array.isArray(value)) return value.some((v) => aboutOwner(v, variables))
   if (typeof value !== 'object' || value === null) return false
   const node = value as Node
+  if (node.by_giver) return false
   // the same for the whole team: "allies on the map with Union active, including unit"
   const area = node.count ?? node.among
   if (area?.map && area.include === 'unit' && !area.filter) return false
@@ -2803,6 +2993,10 @@ function condition(
     return items.some((i) => i.type === 'unknown')
       ? unknown
       : { type: 'all', items }
+  }
+  if (node.who === 'owner') {
+    const own = condition({ ...node, who: 'unit' }, true, reader)
+    return hasUnknown(own) ? unknown : { type: 'by_giver', condition: own }
   }
   const who = node.who ?? 'unit'
   switch (node.type) {
@@ -3000,6 +3194,18 @@ function condition(
         : unknown
     case 'own_weapon':
       return { type: node.type, who: 'unit' }
+    case 'consecutive_attacks':
+      return node.weapons
+        ? unknown
+        : { type: 'consecutive', negated: node.negated ?? false }
+    case 'used_on_map':
+      return { type: node.type, skillId: node.skillId }
+    case 'first_combat_against':
+      return isSide(who) && node.kinds.every(isClass)
+        ? { type: node.type, who, kinds: node.kinds }
+        : unknown
+    case 'same_hp_parity':
+    case 'no_defeat_this_phase':
     case 'can_transform':
     case 'style_unique':
     case 'no_assist_this_turn':
@@ -3267,18 +3473,32 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         ...(node.range && { range: node.range }),
       }
     case 'guidance':
-      if (!spaces(node.within) || !spaces(node.ally_within)) return null
+      if (!spaces(node.within)) return null
       return {
         type: 'guidance',
         within: node.within,
-        allyWithin: node.ally_within,
+        ...(spaces(node.ally_within) && { allyWithin: node.ally_within }),
         unobstructed: node.unobstructed ?? false,
         ...(node.move && { move: node.move }),
       }
     case 'warp_to_foe':
-      return { type: node.type, at: node.at, foeWithin: node.foe_within }
+      if (node.only && node.only !== 'fought') return null
+      return {
+        type: node.type,
+        at: node.at,
+        ...(node.foe_within && { foeWithin: node.foe_within }),
+        ...(node.only && { fought: true }),
+      }
+    case 'warp_unobstructed':
+      return { type: node.type }
     case 'warp':
       if (!spaces(node.within)) return null
+      if (node.of === 'space')
+        return {
+          type: 'warp',
+          within: node.within,
+          around: { within: node.space_within, kinds: node.space_with },
+        }
       if (![undefined, 'unit', 'support_partner'].includes(node.of) && !hurt)
         return null
       return {

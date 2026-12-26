@@ -19,6 +19,7 @@ import type { Database, Hero } from './data.js'
 import { spacesOf, terrainAt } from './terrain.js'
 import type {
   BattleMap,
+  BattleState,
   CombatStat,
   CombatStats,
   Position,
@@ -64,6 +65,8 @@ export interface CombatView {
   areaHits(id: string): number
   /** The skills of its allies are disabled. */
   feud(id: string): boolean
+  /** The foe of the unit is attacking it again without a counterattack in between. */
+  consecutive(id: string): boolean
 }
 
 export function distance(a: Position, b: Position): number {
@@ -101,7 +104,18 @@ export class World {
     readonly turn: number,
     private map?: BattleMap,
     readonly veins: VeinSpace[] = [],
+    private history: Pick<BattleState, 'usedOnMap' | 'defeats'> = {},
   ) {}
+
+  /** Whether a skill with a limit on the map, or a rest of some turns, cannot trigger for the unit. */
+  isSpent({ oncePerMap, restTurns, skillId }: Rule, unit: UnitState): boolean {
+    if (oncePerMap) return this.usedOnMap(unit, skillId)
+    return !!restTurns && (unit.readyAt?.[skillId] ?? 0) > this.turn
+  }
+
+  private usedOnMap({ team }: UnitState, skillId: string): boolean {
+    return this.history.usedOnMap?.[team]?.includes(skillId) ?? false
+  }
 
   veinAt(p: Position): VeinSpace | undefined {
     return this.veins.find((v) => distance(v.at, p) === 0)
@@ -132,7 +146,7 @@ export class World {
     return this.veinOn(unit, 'foes', p)?.ice ?? false
   }
 
-  private isTerrain(p: Position, kind: TerrainKind): boolean {
+  isTerrain(p: Position, kind: TerrainKind): boolean {
     const { cost, defense } = terrainAt(this.map!, p)
     const onFoot = [cost.Infantry, cost.Armored, cost.Cavalry]
     switch (kind) {
@@ -256,17 +270,55 @@ export class World {
   ): Rule[] {
     const givers = this.living.filter((u) => !silenced.has(u))
     const given = givers.flatMap((owner) =>
-      this.rules(owner).filter(({ group }) => {
-        if (!group) return false
-        const member = group.who === 'allies' ? unit : foe
-        return this.targets(group, owner).some((u) => u.id === member.id)
-      }),
+      this.rules(owner)
+        .filter(({ group }) => {
+          if (!group) return false
+          const member = group.who === 'allies' ? unit : foe
+          return this.targets(group, owner).some((u) => u.id === member.id)
+        })
+        .map((rule) => this.bind(rule, owner, foe)),
     )
     return [
       ...this.rules(unit).filter((rule) => !rule.group),
       ...given,
       ...this.combatVeins(unit, foe).flatMap((vein) => vein.rules),
-    ]
+    ].filter((rule) => !this.isSpent(rule, unit))
+  }
+
+  /** The parts of a rule about its owner, read before the rule goes to another unit. */
+  bind(rule: Rule, owner: UnitState, foe?: UnitState): Rule {
+    const visit = (node: unknown): unknown => {
+      if (Array.isArray(node)) return node.map(visit)
+      if (typeof node !== 'object' || node === null) return node
+      const { type, condition, formula } = node as {
+        type?: string
+        condition: Condition
+        formula: Value['formula']
+      }
+      if (type === 'by_giver')
+        return condition
+          ? {
+              type: this.check(condition, owner, foe) === true ? 'all' : 'any',
+              items: [],
+            }
+          : this.value({ formula }, owner, foe)
+      return Object.fromEntries(
+        Object.entries(node).map(([key, child]) => [key, visit(child)]),
+      )
+    }
+    return this.isBound(rule) ? rule : (visit(rule) as Rule)
+  }
+
+  private bound = new WeakMap<Rule, boolean>()
+
+  /** Whether nothing in the rule is about its owner. */
+  private isBound(rule: Rule): boolean {
+    let bound = this.bound.get(rule)
+    if (bound === undefined) {
+      bound = !JSON.stringify(rule).includes('"by_giver"')
+      this.bound.set(rule, bound)
+    }
+    return bound
   }
 
   /** Always true without a move type. */
@@ -375,6 +427,16 @@ export class World {
     return this.living.filter((u) => u.team !== unit.team)
   }
 
+  transforms(unit: UnitState): boolean {
+    const rules = this.rules(unit).filter((rule) => !rule.group)
+    const always = rules.some((r) => r.effect.type === 'always_transform')
+    return rules.some(
+      (rule) =>
+        rule.effect.type === 'transform' &&
+        (always || this.applies(rule, unit) === true),
+    )
+  }
+
   assistKinds({ skills }: UnitState): AssistKind[] {
     return skills.assist ? this.db.skill(skills.assist).assist!.kinds : []
   }
@@ -398,13 +460,25 @@ export class World {
   private chosen(
     pool: UnitState[],
     owner: UnitState,
-    { partner, highest, maxHp, battle, amongWithin, onlyOne }: Target,
+    {
+      partner,
+      highest,
+      maxHp,
+      battle,
+      amongWithin,
+      onlyOne,
+      notRangedCavalry,
+    }: Target,
   ): UnitState[] {
+    const fits = (u: UnitState) =>
+      !notRangedCavalry || !this.isOfMove(u, 'cavalry') || this.range(u) !== 2
     const own = partner && this.partner(owner)
-    if (own) return pool.filter((u) => u === own)
+    if (own && fits(own)) return pool.filter((u) => u === own)
     if (partner === 'only') return []
     const near = pool.filter(
-      (u) => distance(u.position, owner.position) <= (amongWithin ?? Infinity),
+      (u) =>
+        fits(u) &&
+        distance(u.position, owner.position) <= (amongWithin ?? Infinity),
     )
     if (!highest) return near
     const read = (u: UnitState) => {
@@ -439,6 +513,20 @@ export class World {
     return !area.cardinal || dx === 0 || dy === 0
   }
 
+  /** "With Res < unit's Res", outside combat. */
+  private passes(
+    u: UnitState,
+    owner: UnitState,
+    filter: Target['filter'],
+  ): boolean {
+    if (!filter) return true
+    const { stat, op, plus = 0, per_space: perSpace = 0 } = filter
+    const shown = (unit: UnitState) =>
+      stat === 'hp' ? unit.hp : this.visibleStats(unit)[stat]
+    const spaces = distance(u.position, owner.position)
+    return compare(shown(u), op, shown(owner) + plus + perSpace * spaces)
+  }
+
   targets(target: Target, owner: UnitState, foe?: UnitState): UnitState[] {
     if (target.who === 'unit') return [owner]
     if (target.who === 'foe') return foe ? [foe] : []
@@ -464,14 +552,36 @@ export class World {
       if (include === 'both' || include === 'foe') found.add(foe)
       return [...found]
     }
+    if (target.highest && (target.who === 'foes' || target.closest_to_foes)) {
+      const { highest, onlyOne, splash, ...area } = target
+      const pool = this.targets(area, owner, foe)
+      const best = this.chosen(pool, owner, {
+        who: target.who,
+        highest,
+        ...(onlyOne && { onlyOne }),
+      })
+      if (splash === undefined) return best
+      return this.foes(owner).filter((u) =>
+        best.some((b) => distance(b.position, u.position) <= splash),
+      )
+    }
     if (target.who === 'nearest_foes') {
       const center = target.of === 'foe' ? foe : owner
       if (!center) return []
       const gap = (u: UnitState) => distance(u.position, center.position)
       const foes = this.foes(owner)
-      const least = Math.min(...foes.map(gap))
-      const nearest = foes.filter(
-        (u) => gap(u) === least && least <= (target.within ?? Infinity),
+      const pool = target.cardinal
+        ? foes.filter((u) =>
+            this.inArea(center.position, u.position, { cardinal: true }),
+          )
+        : foes
+      const least = Math.min(...pool.map(gap))
+      const nearest = pool.filter(
+        (u) =>
+          gap(u) === least &&
+          least <= (target.within ?? Infinity) &&
+          !(target.without && this.hasStatus(u, target.without)) &&
+          this.passes(u, owner, target.filter),
       )
       return foes.filter((u) =>
         nearest.some(
@@ -489,15 +599,15 @@ export class World {
     }
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
-    const { filter } = target
-    const shown = (u: UnitState, stat: Stat) =>
-      stat === 'hp' ? u.hp : this.visibleStats(u)[stat]
     const titles = this.hero(owner).titles
     const everyone = (
       target.who === 'allies' ? this.allies(owner) : this.foes(owner)
     ).filter(
       (u) =>
         (!target.acted || u.acted) &&
+        (!target.partnerOrStatus ||
+          u === this.partner(owner) ||
+          this.hasStatus(u, target.partnerOrStatus)) &&
         (!target.acted_this_turn || u.actedThisTurn) &&
         !(
           target.notTargetNorRefreshers &&
@@ -518,12 +628,7 @@ export class World {
         : everyone
     ).filter(
       (u) =>
-        (!filter ||
-          compare(
-            shown(u, filter.stat),
-            filter.op,
-            shown(owner, filter.stat) + (filter.plus ?? 0),
-          )) &&
+        this.passes(u, owner, target.filter) &&
         this.isOfMove(u, target.move) &&
         (!target.hp ||
           compare(u.hp * 100, target.hp.op, target.hp.value * u.stats.hp)) &&
@@ -567,6 +672,17 @@ export class World {
     const included = target.include === 'unit' ? owner : target.include && foe
     if (included && !found.includes(included)) found.push(included)
     return found
+  }
+
+  /** At the start of a phase, or against a Duo Skill. */
+  keepsBonuses(unit: UnitState): boolean {
+    return this.living.some((owner) =>
+      this.rules(owner).some(
+        ({ effect }) =>
+          effect.type === 'protect_bonuses' &&
+          this.targets(effect.target, owner).includes(unit),
+      ),
+    )
   }
 
   isImmune(unit: UnitState, status: string): boolean {
@@ -765,12 +881,7 @@ export class World {
         return !!subject.skills.special !== condition.negated
       // its own skills say when it transforms
       case 'can_transform':
-        return this.rules(subject).some(
-          (rule) =>
-            rule.effect.type === 'transform' &&
-            !rule.group &&
-            this.applies(rule, subject) === true,
-        )
+        return this.transforms(subject)
       case 'special_now':
         return combat && combat.usesSpecial(subject.id)
       case 'survived':
@@ -823,6 +934,30 @@ export class World {
         )
       case 'feud_triggers':
         return combat && combat.feud(subject.id)
+      case 'consecutive':
+        return combat && combat.consecutive(owner.id) !== condition.negated
+      case 'same_hp_parity':
+        return foe && hp(owner) % 2 === hp(foe) % 2
+      case 'first_combat_against': {
+        const other = subject === owner ? foe : owner
+        if (!combat || !other) return undefined
+        const own = combat.attackerId === subject.id
+        const fits = (u: UnitState | undefined) =>
+          !!u && condition.kinds.some((k) => isOfClass(this.hero(u), k))
+        return (
+          fits(other) &&
+          !subject.foesFought?.some(
+            (c) =>
+              c.own === own && fits(this.units.find((u) => u.id === c.foe)),
+          )
+        )
+      }
+      case 'used_on_map':
+        return this.usedOnMap(owner, condition.skillId)
+      case 'no_defeat_this_phase':
+        return !this.history.defeats?.includes(owner.team)
+      case 'by_giver':
+        return this.check(condition.condition, owner, foe, combat)
       case 'attacked':
         return combat?.struck(subject.id)
       case 'assist': {
@@ -1009,12 +1144,16 @@ export class World {
         const u = pick(who)
         return u ? total(u, kind, stat) : 0
       },
-      highestTotal: (among, kind, stats) =>
-        highest(this.targets(among, owner, foe), (u) =>
-          stats
-            ? stats.reduce((sum, stat) => sum + total(u, kind, stat), 0)
-            : total(u, kind),
-        ),
+      highestTotal: (among, kind, stats, top = 1) =>
+        this.targets(among, owner, foe)
+          .map((u) =>
+            stats
+              ? stats.reduce((sum, stat) => sum + total(u, kind, stat), 0)
+              : total(u, kind),
+          )
+          .sort((a, b) => b - a)
+          .slice(0, top)
+          .reduce((a, b) => a + b, 0),
       each: (kind, who, among) => {
         const units = among
           ? this.targets(among, owner, foe)

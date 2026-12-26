@@ -23,7 +23,7 @@ import { distance, type CombatView, type World } from './world.js'
 
 type StrikeKind = 'first' | 'follow_up'
 /** `area`: the Special before combat. */
-type Moment = StrikeKind | 'area' | 'each'
+type Moment = StrikeKind | 'second' | 'area' | 'each'
 interface Attack {
   by: Fighter
   kind: StrikeKind
@@ -69,6 +69,14 @@ interface Fighter {
 export function onceKey({ skillId, when }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
   return when === 'would_die' ? when : `${skillId} ${when}`
+}
+
+export function isUsedUp(rule: Rule, { usedThisTurn }: UnitState): boolean {
+  if (!rule.oncePerTurn) return false
+  const key = onceKey(rule)
+  return (
+    usedThisTurn.filter((k) => k === key).length >= (rule.timesPerTurn ?? 1)
+  )
 }
 
 export interface CombatResult {
@@ -130,6 +138,9 @@ class Combat {
   private silenced = new Set<UnitState>()
   /** Those whose allies are silenced. */
   private feud = new Set<Fighter>()
+  /** Who makes the attack under way, and who made the one before it. */
+  private striking: Fighter | null = null
+  private lastStriker: Fighter | null = null
   private a: Fighter
   private d: Fighter
   private view: CombatView
@@ -192,6 +203,10 @@ class Combat {
       areaHits: (id) =>
         area && id === attacker.id ? 1 + area.splash.length : 0,
       feud: (id) => this.feud.has(get(id)),
+      consecutive: (id) =>
+        this.striking !== null &&
+        this.striking !== get(id) &&
+        this.striking === this.lastStriker,
     }
   }
 
@@ -247,7 +262,7 @@ class Combat {
     const foe = this.foeOf(f)
     this.liveHp = when !== 'combat'
     const found = (f.index.get(`${when} ${type}`) ?? []).flatMap((rule) =>
-      !(rule.oncePerTurn && f.unit.usedThisTurn.includes(onceKey(rule))) &&
+      !isUsedUp(rule, f.unit) &&
       this.world.applies(rule, f.unit, foe.unit, this.view) === true
         ? [{ rule, effect: rule.effect as EffectOf<T> }]
         : [],
@@ -746,6 +761,7 @@ class Combat {
           started.add(key)
           this.moveCooldowns(by, kind)
         }
+        if (i === 1 && kind === 'first') this.moveCooldowns(by, 'second')
         this.moveCooldowns(by, 'each')
         this.strike(by, this.foeOf(by), kind, potent)
       }
@@ -770,6 +786,7 @@ class Combat {
   }
 
   private strike(by: Fighter, to: Fighter, kind: StrikeKind, potent?: number) {
+    this.striking = by
     const special =
       by.special === 'offensive' &&
       by.cooldown === 0 &&
@@ -855,6 +872,8 @@ class Combat {
     by.triggered ||= special
     to.triggered ||= shield
     by.strikes++
+    this.striking = null
+    this.lastStriker = by
     this.sequence.push({
       by: by.unit.id,
       damage,
@@ -1104,7 +1123,14 @@ class Combat {
     )
     fixed += Math.max(0, ...reflected) * 100
     const total = Math.max(0, damage) + Math.trunc(fixed / 100)
-    const raw = this.staff(by, Math.max(0, total))
+    // "sets damage before damage reduction as foe's HP - 1"
+    const least = [
+      ...this.effects(by, 'minimum_damage'),
+      ...(special ? this.effects(by, 'minimum_damage', 'on_special') : []),
+    ]
+      .filter(({ effect }) => ['all', kind].includes(effect.strikes))
+      .map(({ effect }) => to.hp - effect.leaves)
+    const raw = Math.max(this.staff(by, Math.max(0, total)), ...least)
     return { raw, reduced: this.reduced(by, to, raw, kind, special, shield) }
   }
 
@@ -1125,7 +1151,9 @@ class Combat {
     const pierces = this.effects(by, 'pierce_reduction').map(
       ({ effect }) => 100 - clamp(this.whole(effect.percent, by), 0, 100),
     )
-    const twice = this.has(to, 'special_reduction_twice')
+    const extra = this.effects(to, 'special_reduction_twice')
+    const twice = extra.length > 0
+    const unlimited = extra.some(({ effect }) => effect.unlimited)
     // the reductions of a Special skill are not concerned by "non-Special" neutralizations
     const add = (percent: number, fromSpecialSkill: boolean) => {
       if (fromSpecialSkill) percents.push([percent])
@@ -1139,12 +1167,12 @@ class Combat {
       if (effect.strikes === 'second_onward' && by.strikes === 0) continue
       if (effect.uses !== undefined) {
         const used = to.uses.get(rule) ?? 0
-        const again =
-          twice &&
-          effect.uses === 1 &&
+        const ofSpecial =
           effect.percent !== undefined &&
           rule.skillId === to.unit.skills.special
-        if (used >= (again ? 2 : effect.uses)) continue
+        const again = twice && ofSpecial && effect.uses === 1
+        const limit = again ? 2 : effect.uses
+        if (used >= (unlimited && ofSpecial ? Infinity : limit)) continue
         to.uses.set(rule, used + 1)
       }
       this.use(to, rule)

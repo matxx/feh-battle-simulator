@@ -178,6 +178,8 @@ export interface UnitState {
   actedThisTurn: boolean
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
+  /** The same combats, with their foes. */
+  foesFought?: { foe: string; own: boolean }[]
   /** It was in a combat of this battle. */
   fought: boolean
   /** An area-of-effect Special hit it this turn. */
@@ -190,6 +192,8 @@ export interface UnitState {
   assists: { used: number; received: number }
   /** Effects "once per turn" which already triggered. */
   usedThisTurn: string[]
+  /** The first turn when a skill which has to rest works again, by skill. */
+  readyAt?: Record<string, number>
 }
 
 /** A Divine Vein on a space. */
@@ -253,6 +257,10 @@ export interface BattleState {
   canto: { unit: string; to: Position[] } | null
   /** Same with an attack: `attack` one of these targets, or `move` to its own position to give it up. */
   cadenza: CadenzaState | null
+  /** The skills "once per map" each team has used. */
+  usedOnMap?: Partial<Record<Team, string[]>>
+  /** The teams which lost a unit during this phase. */
+  defeats?: Team[]
 }
 
 export type Action =

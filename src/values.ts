@@ -49,6 +49,8 @@ type Formula =
       of: Side[]
       /** The unit of the area with the highest total. */
       among?: Target
+      /** The sum of this many units of the area, those with the highest totals. */
+      top?: number
       stat?: CombatStat
       /** The sum of these ones only. */
       stats?: CombatStat[]
@@ -69,6 +71,8 @@ type Formula =
     }
   /** By the Assist just used. */
   | { type: 'hp_restored' }
+  /** Read by the owner of a skill which concerns another unit: see `bind` in world.ts. */
+  | { type: 'by_giver'; formula: Formula }
   /** X, Y or Z: the first case whose condition is met. */
   | { type: 'variable'; cases: { if?: Condition; value: Value }[] }
 
@@ -173,6 +177,10 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       start: node.at === 'start_of_combat',
     }
   }
+  if ('by_giver' in node) {
+    const formula = parseFormula(node.by_giver, reader)
+    return formula === null ? null : { type: 'by_giver', formula }
+  }
   if ('count' in node) {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
@@ -222,6 +230,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       kind: kindOf(node.total),
       of: of as Side[],
       ...(area && { among: area }),
+      ...(node.top !== undefined && { top: node.top as number }),
       ...(node.stat !== undefined && { stat: node.stat as CombatStat }),
       ...(node.stats !== undefined && { stats: node.stats as CombatStat[] }),
     }))
@@ -334,7 +343,13 @@ export interface ValueContext {
   turn(): number
   maxHp(who: Side, battle: boolean): number
   total(who: Side, kind: Kind, stat?: CombatStat): number
-  highestTotal(among: Target, kind: Kind, stats?: CombatStat[]): number
+  /** `top`: the sum of the highest ones, so many of them. */
+  highestTotal(
+    among: Target,
+    kind: Kind,
+    stats?: CombatStat[],
+    top?: number,
+  ): number
   each(kind: Kind, who?: Side, among?: Target): number
   spacesMoved(who: Side | 'initiator'): number
   maxCooldown(who: Side): number
@@ -389,6 +404,9 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.distance() * 100
     case 'count':
       return ctx.count(node.target) * 100
+    // a unit reads its own skill
+    case 'by_giver':
+      return run(node.formula, ctx)
     case 'hp_restored':
       return ctx.hpRestored() * 100
     case 'status_types':
@@ -421,6 +439,7 @@ function run(node: Formula, ctx: ValueContext): number {
               node.among,
               node.kind,
               node.stats ?? (node.stat && [node.stat]),
+              node.top,
             )
           : node.of.reduce(
               (sum, who) => sum + ctx.total(who, node.kind, node.stat),

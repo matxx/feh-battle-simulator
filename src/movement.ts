@@ -49,6 +49,23 @@ export class Movement {
 
   /** The effects of a type which act on the map now. */
   private effects<T extends Effect['type']>(unit: UnitState, type: T): Of<T>[] {
+    return this.found(unit, type).map(({ effect }) => effect)
+  }
+
+  /** "Warp movement granted by this skill is not affected by movement obstruction effects". */
+  private unstoppable(owner: UnitState, skillId: string): boolean {
+    return this.world
+      .rules(owner)
+      .some(
+        (rule) =>
+          rule.skillId === skillId && rule.effect.type === 'warp_unobstructed',
+      )
+  }
+
+  private found<T extends Effect['type']>(
+    unit: UnitState,
+    type: T,
+  ): { skillId: string; effect: Of<T> }[] {
     return this.world
       .rules(unit)
       .filter(
@@ -57,7 +74,10 @@ export class Movement {
           rule.effect.type === type &&
           this.world.applies(rule, unit) === true,
       )
-      .map((rule) => rule.effect as Of<T>)
+      .map((rule) => ({
+        skillId: rule.skillId,
+        effect: rule.effect as Of<T>,
+      }))
   }
 
   private has(unit: UnitState, type: Effect['type']): boolean {
@@ -414,9 +434,28 @@ export class Movement {
   private warps(unit: UnitState): Position[] {
     const usual: Position[] = []
     const sure: Position[] = []
-    for (const e of this.effects(unit, 'warp')) {
-      if (e.ofUnit)
-        usual.push(
+    for (const { effect: e, skillId } of this.found(unit, 'warp')) {
+      const found = this.unstoppable(unit, skillId) ? sure : usual
+      if (e.around) {
+        const { within, kinds } = e.around
+        const centers = this.spaces(
+          (p) =>
+            distance(p, unit.position) <= within &&
+            kinds.some((kind) =>
+              kind === 'ally'
+                ? this.world
+                    .allies(unit)
+                    .some((ally) => distance(ally.position, p) === 0)
+                : this.world.isTerrain(p, kind),
+            ),
+        )
+        found.push(
+          ...this.spaces((p) =>
+            centers.some((center) => distance(center, p) <= e.within),
+          ),
+        )
+      } else if (e.ofUnit)
+        found.push(
           ...this.spaces(
             (p) =>
               distance(p, unit.position) <= e.within &&
@@ -424,7 +463,7 @@ export class Movement {
           ),
         )
       else
-        usual.push(
+        found.push(
           ...this.nearAllies(
             unit,
             e.allyWithin,
@@ -442,9 +481,11 @@ export class Movement {
           ),
         )
     }
-    for (const e of this.effects(unit, 'warp_to_foe'))
-      for (const { position } of this.world.foes(unit)) {
-        if (distance(position, unit.position) > e.foeWithin) continue
+    for (const { effect: e, skillId } of this.found(unit, 'warp_to_foe'))
+      for (const { position, fought } of this.world.foes(unit)) {
+        if (e.fought && !fought) continue
+        if (distance(position, unit.position) > (e.foeWithin ?? Infinity))
+          continue
         const around = this.spaces(
           (p) =>
             distance(p, position) === e.at &&
@@ -452,17 +493,21 @@ export class Movement {
         )
         const gap = (p: Position) => distance(p, unit.position)
         const least = Math.min(...around.map(gap))
-        usual.push(...around.filter((p) => gap(p) === least))
+        const nearest = around.filter((p) => gap(p) === least)
+        ;(this.unstoppable(unit, skillId) ? sure : usual).push(...nearest)
       }
     for (const ally of this.world.allies(unit)) {
-      for (const e of this.effects(ally, 'guidance')) {
+      for (const { effect: e, skillId } of this.found(ally, 'guidance')) {
         if (
-          distance(ally.position, unit.position) > e.allyWithin ||
+          distance(ally.position, unit.position) > (e.allyWithin ?? Infinity) ||
           !this.world.isOfMove(unit, e.move)
         )
           continue
         const area = this.spaces((p) => distance(p, ally.position) <= e.within)
-        ;(e.unobstructed ? sure : usual).push(...area)
+        ;(e.unobstructed || this.unstoppable(ally, skillId)
+          ? sure
+          : usual
+        ).push(...area)
       }
     }
     for (const e of this.effects(unit, 'dash')) {
