@@ -10,7 +10,7 @@ export {
 } from './data.js'
 export { buildError, entwinedOf } from './boosts.js'
 export { ENTWINED_BOOSTS } from './entwined-boosts.js'
-export { MAX_MERGES } from './growth.js'
+export { MAX_LEVEL, MAX_MERGES, MAX_RARITY } from './growth.js'
 export { gameMap, TERRAINS } from './terrain.js'
 export { createEngine, IllegalActionError, type Engine } from './engine.js'
 export type { CompiledSkill, Rule } from './compile.js'

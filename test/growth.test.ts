@@ -1,4 +1,4 @@
-/** Merges, Dragonflowers and traits: https://feheroes.fandom.com/wiki/Merge_Allies and /Use_Dragonflowers. */
+/** https://feheroes.fandom.com/wiki/Stat_growth, /Merge_Allies and /Use_Dragonflowers. */
 import { describe, expect, it } from 'vitest'
 import { buildError } from '../src/boosts.js'
 import { grow } from '../src/growth.js'
@@ -82,11 +82,79 @@ it('Dragonflowers raise HP, then the other stats from the highest at level 1', (
   ])
 })
 
+describe('rarity and level', () => {
+  const hero = (
+    level1: Stats,
+    growthRates: Stats,
+    baseVector: number,
+  ): typeof olwen & { baseVector: number } => ({
+    level1,
+    growthRates,
+    baseVector,
+  })
+  const jagen = hero(stats(20, 8, 7, 8, 11), stats(40, 45, 40, 40, 55), 2)
+  const ike = hero(stats(18, 9, 7, 8, 5), stats(55, 60, 55, 55, 30), 85)
+  const alfred = hero(stats(22, 10, 14, 13, 3), stats(65, 90, 75, 80, 35), 83)
+  const beruka = hero(stats(20, 7, 6, 9, 5), stats(60, 50, 40, 65, 40), 207)
+  const homer = hero(stats(18, 10, 8, 6, 11), stats(50, 75, 90, 45, 50), 194)
+
+  it('follow the tables of the wiki', () => {
+    const jagenAt10 = (build: Build) =>
+      grow(jagen, { rarity: 4, level: 10, ...build }).hp
+    expect(jagenAt10({ boon: 'spd', bane: 'hp' })).toBe(21)
+    expect(jagenAt10({})).toBe(22)
+    expect(jagenAt10({ boon: 'hp', bane: 'spd' })).toBe(25)
+    expect(grow(ike, { level: 10 })).toEqual(stats(24, 16, 13, 14, 8))
+    expect(grow(ike, { level: 20 })).toEqual(stats(29, 23, 18, 19, 12))
+    expect(grow(ike, { level: 30 })).toEqual(stats(36, 29, 24, 25, 14))
+    expect(grow(ike)).toEqual(stats(42, 35, 31, 32, 18))
+  })
+
+  it('raise the two highest stats, then the others', () => {
+    const at = (rarity: number) => grow(alfred, { level: 1, rarity })
+    expect([1, 2, 3, 4, 5].map(at)).toEqual([
+      stats(20, 8, 12, 11, 1),
+      stats(20, 8, 13, 12, 1),
+      stats(21, 9, 13, 12, 2),
+      stats(21, 9, 14, 13, 2),
+      stats(22, 10, 14, 13, 3),
+    ])
+  })
+
+  it('raise by more than one point per level above 39 points', () => {
+    const boon = { boon: 'atk', bane: 'res' } as const
+    expect(grow(alfred, { ...boon, level: 40 }).atk).toBe(53)
+    expect(grow(alfred, { ...boon, level: 39 }).atk).toBeGreaterThan(10 + 38)
+  })
+
+  // read in the game on 2026-12-26: neutral, 3★, before and after the first merge
+  it('in the game: Beruka: Quiet Assassin', () => {
+    const at = (level: number, merges = 0) =>
+      grow(beruka, { rarity: 3, level, merges })
+    expect(at(1)).toEqual(stats(19, 6, 5, 8, 4))
+    expect(at(5)).toEqual(stats(22, 8, 8, 12, 5))
+    expect(at(6)).toEqual(stats(22, 8, 9, 12, 5))
+    // Atk, although Spd is higher at this level
+    expect(at(6, 1)).toEqual(stats(24, 9, 9, 14, 5))
+  })
+
+  it('in the game: Homer: Traveling Bard', () => {
+    const at = (merges: number) => grow(homer, { rarity: 3, level: 1, merges })
+    expect(at(0)).toEqual(stats(17, 9, 7, 5, 10))
+    expect(at(1)).toEqual(stats(19, 10, 7, 5, 12))
+  })
+})
+
 describe('in a battle', () => {
   it('refuses what the game does not allow', () => {
     const { db, engine } = engineWith()
     const hero = db.hero('red')
     const wrong: Build[] = [
+      { rarity: 0 },
+      { rarity: 6 },
+      { level: 41 },
+      // without its base vector
+      { level: 39 },
       { merges: 11 },
       { merges: 1.5 },
       { dragonflowers: 11 },

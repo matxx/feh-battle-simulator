@@ -7,15 +7,23 @@ Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki
 
 ## Stats of a unit
 
-5★, level 40 ([growth](https://feheroes.fandom.com/wiki/Stat_growth),
+From its rarity and level ([growth](https://feheroes.fandom.com/wiki/Stat_growth),
 [merges](https://feheroes.fandom.com/wiki/Merge_Allies),
 [Dragonflowers](https://feheroes.fandom.com/wiki/Use_Dragonflowers)).
 
-- Level 40 = level 1 + trunc(39 × trunc(growth rate × 1.14)%). A boon is +1 at level 1 and +5% of growth rate, a bane the
-  opposite: 3 or 4 points.
-- The order of a hero: its stats at level 1 with its boon and bane, from the highest; ties: HP, Atk, Spd, Def, Res.
+- Level 40 = level 1 + trunc(39 × applied rate%), where the applied rate is trunc(growth rate × (0.79 + 0.07 × rarity)).
+  A boon is +1 at level 1 and +5% of growth rate, a bane the opposite: 3 or 4 points at 5★.
+- At level 1, going to 2★ and 4★ gives +1 to the two highest stats besides HP (ties: Atk, Spd, Def, Res), going to 3★
+  and 5★ gives +1 to HP and the other two.
+- Between levels 1 and 40, a growth vector of the game files tells which levels raise a stat. Its number is
+  (3 × neutral 5★ level 1 stat + offset of the stat + applied rate + `bv_id` of the hero) mod 64. Checked in the game with
+  Beruka: Quiet Assassin, 3★, at levels 1, 5 and 6.
+- The order of a hero, whatever its rarity and level: its stats at 5★ level 1 with its boon and bane, from
+  the highest; ties: HP, Atk, Spd, Def, Res.
 - Each merge gives +1 to the next two stats of this order, again from the start after the fifth stat.
-- The first merge also removes the bane, or gives +1 to the first three stats of a neutral hero.
+- The first merge also removes the bane, or gives +1 to the first three stats of a neutral hero. Checked in
+  the game with two neutral 3★ heroes: Beruka: Quiet Assassin at level 6 (HP, Def, Atk, although Spd was higher than Atk
+  at that level) and Homer: Traveling Bard at level 1 (HP, Res, Atk).
 - Each Dragonflower gives +1 to one stat: HP, then the other stats in their order.
 - An ascended boon counts like a boon ([source](<https://feheroes.fandom.com/wiki/Video_Supplement:_About_Ascended_Heroes_(Notification)>),
   a notice of the game). It cancels a bane on the same stat until the first merge. It does not change the order of the

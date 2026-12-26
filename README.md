@@ -69,9 +69,9 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
-- Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon,
-  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence`, `blessing`, `bouquet` (an Entwined Hero),
-  `engage` and `chosenBy` (an Emblem and a Chosen Hero, with their `merges`); without it they are neutral.
+- Units are 5★, level 40 by default. `build` in the setup holds their `rarity`, `level`, `merges`, `dragonflowers`,
+  `boon`, `bane` and `ascended` boon, the rank of their Summoner `support`, `resplendent`, `vignettes`,
+  `essence`, `blessing`, `bouquet` (an Entwined Hero), `engage` and `chosenBy` (an Emblem and a Chosen Hero, with their `merges`); without it they are neutral.
   `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
 - `seasons` in the setup lists the elements whose blessings are active: Legendary and Mythic Heroes then raise the stats of
   their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
@@ -109,7 +109,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 | --------------------------------- | ---------------------------------- |
 | `src/types.ts`                    | States, actions, events, forecast  |
 | `src/data.ts`                     | Database, kits, search             |
-| `src/growth.ts`                   | Merges, Dragonflowers, traits      |
+| `src/growth.ts`                   | Rarity, level, merges, traits...   |
 | `src/boosts.ts`                   | Attire, items, supports, blessings |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules        |
 | `src/world.ts`                    | Areas, targets, conditions         |

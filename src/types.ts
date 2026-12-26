@@ -43,6 +43,10 @@ export type SkillSet = Partial<Record<Slot, string>>
 
 /** What a player did to a 5★ level 40 hero. */
 export interface Build {
+  /** 1 to 5; default: 5. */
+  rarity?: number
+  /** 1 to 40; default: 40. */
+  level?: number
   /** 0 to 10. */
   merges?: number
   /** 0 to `maxDragonflowers` of the hero. */

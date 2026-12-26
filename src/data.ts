@@ -114,6 +114,8 @@ export interface Hero {
   level1: Stats
   /** In percent. */
   growthRates: Stats
+  /** Which levels raise each stat; unknown in the older files of feh-data. */
+  baseVector?: number
   maxDragonflowers: number
   hasResplendent: boolean
   /** Of the heroes which have an element, and cannot receive a blessing. */
@@ -168,7 +170,11 @@ export function createDatabase(raw: RawData): Database {
         : unit.is_chosen
           ? 'chosen'
           : undefined
-    const base = { level1: read('level1'), growthRates: read('growth_rate') }
+    const base = {
+      level1: read('level1'),
+      growthRates: read('growth_rate'),
+      ...(typeof stats.bv_id === 'number' && { baseVector: stats.bv_id }),
+    }
     const emblemSkill = unit.id.replace(/^PID_/, 'SID_')
     if (unit.is_emblem && effects.has(emblemSkill))
       emblemSkills.set(emblemSkill, {

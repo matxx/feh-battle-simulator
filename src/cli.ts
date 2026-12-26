@@ -33,8 +33,8 @@ feh-battle apply <file>
     Read { "state", "action" } or { "setup" } in a JSON file ("-": standard input) and print the
     new state and its events.
 
-A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd,resplendent,support=S,
-vignettes=1,essence,engage=<Emblem Hero>+<merges>,
+A build is a list among rarity=5,level=40,merges=10,dragonflowers=5,boon=atk,bane=res,
+ascended=spd,resplendent,support=S,vignettes=1,essence,engage=<Emblem Hero>+<merges>,
 chosen=<Chosen Hero>+<merges>.
 A hero is a PID_... id or words of its name. --json prints the raw result.`
 
@@ -174,7 +174,9 @@ function parseBuild(db: Database, text?: string): Build {
   const build: Record<string, Build[keyof Build]> = {}
   for (const item of text?.split(',') ?? []) {
     const [key = '', value = ''] = item.split('=')
-    if (['merges', 'dragonflowers', 'vignettes'].includes(key))
+    if (
+      ['rarity', 'level', 'merges', 'dragonflowers', 'vignettes'].includes(key)
+    )
       build[key] = integer(value, 0, 99)
     else if (key === 'engage' || key === 'chosen') {
       const [name, merges = '0'] = value.split('+')
