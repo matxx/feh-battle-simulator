@@ -69,8 +69,11 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
   to stay), or `end_phase`.
-- Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon;
-  without it they are neutral. `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
+- Units are 5★, level 40. `build` in the setup holds their `merges`, `dragonflowers`, `boon`, `bane` and `ascended` boon,
+  the rank of their Summoner `support`, `resplendent`, `vignettes`, `essence` and `blessing`; without it they are neutral.
+  `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
+- `seasons` in the setup lists the elements whose blessings are active: Legendary and Mythic Heroes then raise the stats of
+  their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one is released.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -99,6 +102,7 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 | `src/types.ts`                    | States, actions, events, forecast |
 | `src/data.ts`                     | Database, kits, search            |
 | `src/growth.ts`                   | Merges, Dragonflowers, traits     |
+| `src/boosts.ts`                   | Attire, items, support, blessings |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules       |
 | `src/world.ts`                    | Areas, targets, conditions        |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game |
@@ -112,4 +116,4 @@ wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is n
 - Duo and Harmonized Skills, Styles, support partners.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Damage of area-of-effect Specials to the foes around the target.
-- Resplendent attires, supports and blessings: use `stats`.
+- Ally Support and bouquets; stats from the merges of Emblem and Chosen Heroes; Engage and Clash effects.

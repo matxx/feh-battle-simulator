@@ -22,6 +22,19 @@ Main sources, on the wiki: [Damage calculation](https://feheroes.fandom.com/wiki
   merges and Dragonflowers, but the +1 of the first merge of a neutral hero skips its stat. The wiki page about
   Dragonflowers says that it changes their order: the notice wins here.
 
+Then, for every stat unless written otherwise:
+
+- [Resplendent attire](https://feheroes.fandom.com/wiki/Resplendent_Heroes): +2, whichever attire is worn.
+- [Aide's Essence](https://feheroes.fandom.com/wiki/Aide%27s_Essence): +1, once. Aided Heroes have it without the item.
+- [Vignette](https://feheroes.fandom.com/wiki/Vignette): +2, and a second one for the heroes released two versions before
+  the current one (8.9 as of 10.9). Vista Heroes have the first one without the item.
+- [Summoner Support](https://feheroes.fandom.com/wiki/Summoner_Support): C HP+3 Res+2; B HP+4 Def/Res+2; A HP+4
+  Spd/Def/Res+2; S HP+5 and +2 to the others; S+ HP+7 and +2 to the others.
+- [Blessings](https://feheroes.fandom.com/wiki/Confer_Blessing): during the season of its element, a Legendary Hero gives
+  HP+3 to its blessed allies, a Mythic Hero HP+5, and one more stat for most of them (the game files say which). A hero with an
+  element has no blessing; when the seasons have both elements, Legendary Heroes get the stats of Mythic Heroes, and
+  Mythic and Chosen Heroes those of Legendary Heroes.
+
 ## Damage of a strike
 
 1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
@@ -198,6 +211,7 @@ Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the 
 
 The sources above do not settle these points:
 
+- whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
 - whether two skills which deal the damage reduced both count (only the highest does here);

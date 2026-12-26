@@ -2,7 +2,8 @@
 import { clamp, resolveAreaOfEffect, resolveCombat } from './combat.js'
 import type { AssistUsage, Rule, When } from './compile.js'
 import type { Database } from './data.js'
-import { buildError, grow } from './growth.js'
+import { add, allyBoost, buildError, ownBoosts } from './boosts.js'
+import { grow } from './growth.js'
 import {
   COMBAT_STATS,
   SLOTS,
@@ -13,6 +14,7 @@ import {
   type BattleSetup,
   type BattleState,
   type Build,
+  type Element,
   type CombatForecast,
   type CombatStats,
   type Position,
@@ -65,6 +67,12 @@ export interface Engine {
   apply(state: BattleState, action: Action): ActionResult
   /** The stats of a hero with these skills, as on its status page; throws on a build the game does not allow. */
   stats(heroId: string, skills: SkillSet, build?: Build): Stats
+  /** What a hero gets besides from the Legendary and Mythic Heroes of its team; `allies`: without itself. */
+  allyBoosts(
+    unit: Pick<UnitSetup, 'heroId' | 'build'>,
+    allies: Pick<UnitSetup, 'heroId'>[],
+    seasons: Element[],
+  ): Stats
 }
 
 export function createEngine(db: Database): Engine {
@@ -78,7 +86,7 @@ export function createEngine(db: Database): Engine {
     const hero = db.hero(heroId)
     const error = buildError(hero, build)
     if (error) throw new IllegalActionError(error)
-    const result = grow(hero, build)
+    const result = add(grow(hero, build), ownBoosts(hero, build))
     for (const id of Object.values(skills)) {
       const skill = db.skill(id)
       if (skill.slot === 'weapon') result.atk += skill.might
@@ -90,7 +98,35 @@ export function createEngine(db: Database): Engine {
     return result
   }
 
-  function createUnit(setup: UnitSetup, team: Team, index: number): UnitState {
+  function allyBoosts(
+    { heroId, build }: Pick<UnitSetup, 'heroId' | 'build'>,
+    allies: Pick<UnitSetup, 'heroId'>[],
+    seasons: Element[],
+  ): Stats {
+    const hero = db.hero(heroId)
+    return add(
+      ...allies.map((ally) =>
+        allyBoost(hero, build?.blessing, db.hero(ally.heroId), seasons),
+      ),
+    )
+  }
+
+  const createTeam = (
+    setups: UnitSetup[],
+    team: Team,
+    seasons: Element[] = [],
+  ): UnitState[] =>
+    setups.map((setup, i) => {
+      const allies = setups.filter((other) => other !== setup)
+      return createUnit(setup, team, i, allyBoosts(setup, allies, seasons))
+    })
+
+  function createUnit(
+    setup: UnitSetup,
+    team: Team,
+    index: number,
+    boosts: Stats,
+  ): UnitState {
     const skills: SkillSet = {}
     for (const slot of SLOTS) {
       const id = setup.skills[slot]
@@ -107,7 +143,10 @@ export function createEngine(db: Database): Engine {
       name: db.hero(setup.heroId).name,
       skills,
       position: { ...setup.position },
-      stats: { ...stats(setup.heroId, skills, setup.build), ...setup.stats },
+      stats: {
+        ...add(stats(setup.heroId, skills, setup.build), boosts),
+        ...setup.stats,
+      },
       dragonflowers: setup.build?.dragonflowers ?? 0,
       hp: 0,
       cooldown: null,
@@ -153,8 +192,8 @@ export function createEngine(db: Database): Engine {
       turn: 1,
       phase: 'player',
       units: [
-        ...setup.player.map((u, i) => createUnit(u, 'player', i)),
-        ...setup.enemy.map((u, i) => createUnit(u, 'enemy', i)),
+        ...createTeam(setup.player, 'player', setup.seasons),
+        ...createTeam(setup.enemy, 'enemy', setup.seasons),
       ],
       canto: null,
     }
@@ -1041,5 +1080,5 @@ export function createEngine(db: Database): Engine {
     return { state, events }
   }
 
-  return { createBattle, preview, reach, apply, stats }
+  return { createBattle, preview, reach, apply, stats, allyBoosts }
 }

@@ -4,8 +4,8 @@ import { STATS, type Build, type Stat, type Stats } from './types.js'
 
 export const MAX_MERGES = 10
 
-/** What the game does not allow in a build, or null. */
-export function buildError(hero: Hero, build: Build): string | null {
+/** What the game does not allow in the merges, Dragonflowers and traits, or null. */
+export function growthError(hero: Hero, build: Build): string | null {
   const { merges = 0, dragonflowers = 0, boon, bane, ascended } = build
   const isCount = (n: number, max: number) =>
     Number.isInteger(n) && n >= 0 && n <= max

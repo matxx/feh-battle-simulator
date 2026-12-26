@@ -1,6 +1,7 @@
 /** Merges, Dragonflowers and traits: https://feheroes.fandom.com/wiki/Merge_Allies and /Use_Dragonflowers. */
 import { describe, expect, it } from 'vitest'
-import { buildError, grow } from '../src/growth.js'
+import { buildError } from '../src/boosts.js'
+import { grow } from '../src/growth.js'
 import { STATS, type Build, type Stats } from '../src/types.js'
 import { duel, engineWith, skill } from './fixtures.js'
 

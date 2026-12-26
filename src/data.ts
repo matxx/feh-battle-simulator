@@ -10,6 +10,7 @@ import { grow } from './growth.js'
 import {
   SLOTS,
   STATS,
+  type Element,
   type KitName,
   type MoveType,
   type SkillSet,
@@ -27,6 +28,14 @@ export interface RawUnit {
   games?: string[]
   book?: number
   max_df?: number
+  version?: string
+  element?: string
+  has_respl?: boolean
+  is_legendary?: boolean
+  is_mythic?: boolean
+  is_chosen?: boolean
+  is_aided?: boolean
+  is_vista?: boolean
 }
 export type RawUnitStats = { id: string } & Record<string, unknown>
 export interface RawSkill {
@@ -101,6 +110,14 @@ export interface Hero {
   /** In percent. */
   growthRates: Stats
   maxDragonflowers: number
+  hasResplendent: boolean
+  /** Of the heroes which have an element, and cannot receive a blessing. */
+  kind?: 'legendary' | 'mythic' | 'chosen'
+  element?: Element
+  /** They have the stats of an Aide's Essence, or of a Vignette, without using one. */
+  isAided: boolean
+  isVista: boolean
+  maxVignettes: number
 }
 
 export interface Database {
@@ -122,6 +139,7 @@ export class UnknownIdError extends Error {}
 export function createDatabase(raw: RawData): Database {
   const statsById = new Map(raw.unitsStats.map((s) => [s.id, s]))
   const heroes = new Map<string, Hero>()
+  const latest = Math.max(...raw.units.map(versionOf))
   for (const unit of raw.units) {
     const stats = statsById.get(unit.id)
     if (!stats) continue
@@ -129,6 +147,13 @@ export function createDatabase(raw: RawData): Database {
       Object.fromEntries(
         STATS.map((stat) => [stat, Number(stats[`${prefix}_${stat}`])]),
       ) as Stats
+    const kind = unit.is_legendary
+      ? 'legendary'
+      : unit.is_mythic
+        ? 'mythic'
+        : unit.is_chosen
+          ? 'chosen'
+          : undefined
     const base = { level1: read('level1'), growthRates: read('growth_rate') }
     const [color = '', weapon = ''] = unit.weapon_type.split(' ')
     heroes.set(unit.id, {
@@ -141,6 +166,13 @@ export function createDatabase(raw: RawData): Database {
       stats: grow(base),
       ...base,
       maxDragonflowers: unit.max_df ?? 0,
+      hasResplendent: unit.has_respl ?? false,
+      ...(kind && { kind, element: unit.element as Element }),
+      isAided: unit.is_aided ?? false,
+      isVista: unit.is_vista ?? false,
+      // a second one two versions later
+      maxVignettes:
+        (versionOf(unit) + 200 <= latest ? 2 : 1) - (unit.is_vista ? 1 : 0),
     })
   }
 
@@ -275,6 +307,12 @@ export function createDatabase(raw: RawData): Database {
   }
 
   return { heroes, skills, hero, skill, status, vein, kit, search }
+}
+
+/** `10.9` is before `10.11`. */
+function versionOf({ version = '0.0' }: RawUnit): number {
+  const [major = 0, minor = 0] = version.split('.').map(Number)
+  return major * 100 + minor
 }
 
 function rank(skill: RawSkill): number {

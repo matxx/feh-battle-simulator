@@ -8,6 +8,7 @@ import {
   COMBAT_STATS,
   KIT_NAMES,
   STATS,
+  SUPPORT_RANKS,
   type BattleState,
   type Build,
   type CombatForecast,
@@ -32,7 +33,8 @@ feh-battle apply <file>
     Read { "state", "action" } or { "setup" } in a JSON file ("-": standard input) and print the
     new state and its events.
 
-A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd.
+A build is a list among merges=10,dragonflowers=5,boon=atk,bane=res,ascended=spd,resplendent,support=S,
+vignettes=1,essence.
 A hero is a PID_... id or words of its name. --json prints the raw result.`
 
 class UsageError extends Error {}
@@ -168,11 +170,17 @@ function integer(text: string, min: number, max: number): number {
 }
 
 function parseBuild(text?: string): Build {
-  const build: Record<string, string | number> = {}
+  const build: Record<string, string | number | boolean> = {}
   for (const item of text?.split(',') ?? []) {
     const [key = '', value = ''] = item.split('=')
-    if (['merges', 'dragonflowers'].includes(key))
+    if (['merges', 'dragonflowers', 'vignettes'].includes(key))
       build[key] = integer(value, 0, 99)
+    else if (['resplendent', 'essence'].includes(item)) build[item] = true
+    else if (
+      key === 'support' &&
+      (SUPPORT_RANKS as readonly string[]).includes(value)
+    )
+      build[key] = value
     else if (
       ['boon', 'bane', 'ascended'].includes(key) &&
       (STATS as readonly string[]).includes(value)

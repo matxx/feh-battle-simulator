@@ -7,6 +7,20 @@ export const COMBAT_STATS = ['atk', 'spd', 'def', 'res'] as const
 export type CombatStat = (typeof COMBAT_STATS)[number]
 export type CombatStats = Record<CombatStat, number>
 
+export const ELEMENTS = [
+  'Fire',
+  'Water',
+  'Wind',
+  'Earth',
+  'Light',
+  'Dark',
+  'Astra',
+  'Anima',
+] as const
+export type Element = (typeof ELEMENTS)[number]
+export const SUPPORT_RANKS = ['C', 'B', 'A', 'S', 'S+'] as const
+export type SupportRank = (typeof SUPPORT_RANKS)[number]
+
 export type Team = 'player' | 'enemy'
 export type MoveType = 'Infantry' | 'Armored' | 'Cavalry' | 'Flying'
 export type Position = { x: number; y: number }
@@ -38,6 +52,16 @@ export interface Build {
   bane?: Stat
   /** The Ascended Asset; never the same stat as the boon. */
   ascended?: Stat
+  /** The Resplendent attire is owned. */
+  resplendent?: boolean
+  /** Rank of the Summoner Support. */
+  support?: SupportRank
+  /** Vignettes used, 0 to `maxVignettes` of the hero. */
+  vignettes?: number
+  /** An Aide's Essence was used. */
+  essence?: boolean
+  /** It gives stats only next to a Legendary or Mythic Hero of this element, during its season. */
+  blessing?: Element
 }
 
 export interface UnitSetup {
@@ -79,6 +103,8 @@ export interface BattleMap {
 export interface BattleSetup {
   /** Default: 6×8, only plains. */
   map?: BattleMap
+  /** The elements of the current seasons, for the blessings. Default: none. */
+  seasons?: Element[]
   player: UnitSetup[]
   enemy: UnitSetup[]
 }

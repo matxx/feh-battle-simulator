@@ -36,6 +36,19 @@ describe.skipIf(!available)('real data', () => {
     expect(db.heroes.size).toBeGreaterThan(1000)
   })
 
+  it('knows what every Legendary and Mythic Hero gives to its allies', () => {
+    const givers = [...db.heroes.values()].filter((h) =>
+      ['legendary', 'mythic'].includes(h.kind!),
+    )
+    // when it fails: scripts/ally-boosts.mjs
+    const missing = givers.filter(({ id, element }) => {
+      const blessed = { heroId: ike, build: { blessing: element! } }
+      return engine.allyBoosts(blessed, [{ heroId: id }], [element!]).hp === 0
+    })
+    expect(missing.map((h) => h.name)).toEqual([])
+    expect(givers.length).toBeGreaterThan(100)
+  })
+
   it('builds the three kits', () => {
     const names = (kit: 'weapon' | 'prfs' | 'base') =>
       Object.values(db.kit(ike, kit)).map((id) => db.skills.get(id)!.name)
