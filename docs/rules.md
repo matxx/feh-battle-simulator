@@ -307,6 +307,13 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 
 The sources above do not settle these points:
 
+- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
+- whether several "deals damage as combat begins" effects add up (they do here, except that the foe keeps 1 HP), and
+  whether "X% of foe's Atk" there reads Atk in combat (it does here);
+- whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
+  here);
+- whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
+  same moment (it does not here);
 - whether "unit has triggered Cadenza" stays true after the Cadenza combat, for example with another action (it does not
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior

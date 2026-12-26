@@ -412,6 +412,17 @@ export function createEngine(db: Database): Engine {
             events.push({ type: 'vein', by: unit.id, skillId, vein, at })
           continue
         }
+        if (applies && effect.type === 'destroy_ice') {
+          const { rows } = effect
+          const at = w.veins
+            .map((v) => v.at)
+            .filter(
+              (p) => w.isIced(unit, p) && w.inArea(unit.position, p, { rows }),
+            )
+          apply.push(() =>
+            at.forEach((p) => breakSpace(state, unit, p, events)),
+          )
+        }
         if (applies && effect.type === 'move_across')
           apply.push(() => moveAcross(state, unit, skillId, events))
         if (applies && effect.type === 'reset_once_per_turn') {
@@ -508,6 +519,50 @@ export function createEngine(db: Database): Engine {
                   statuses: removed,
                   stats,
                 })
+              })
+              break
+            }
+            case 'remove_status': {
+              const { status } = effect
+              if (!w.hasStatus(target, status)) break
+              apply.push(() => {
+                const positive = target.positiveStatuses.includes(status)
+                const without = (list: string[]) =>
+                  list.filter((s) => s !== status)
+                target.positiveStatuses = without(target.positiveStatuses)
+                target.negativeStatuses = without(target.negativeStatuses)
+                events.push({
+                  type: positive ? 'stripped' : 'cleansed',
+                  unit: target.id,
+                  ...source,
+                  statuses: [status],
+                  stats: false,
+                })
+              })
+              break
+            }
+            case 'raise_bonuses': {
+              const { bonuses } = structuredClone(target)
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  if (bonuses[stat] === 0) continue
+                  const next = Math.min(
+                    bonuses[stat] + effect.value,
+                    effect.max,
+                  )
+                  if (next <= target.bonuses[stat]) continue
+                  target.bonuses[stat] = next
+                  changed[stat] = next
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'bonus',
+                    stats: changed,
+                  })
               })
               break
             }
@@ -619,7 +674,8 @@ export function createEngine(db: Database): Engine {
               apply.push(() => {
                 if (
                   !effect.positive &&
-                  resisted.get(target)?.has(effect.status)
+                  (resisted.get(target)?.has(effect.status) ||
+                    w.isImmune(target, effect.status))
                 )
                   return
                 const list = effect.positive
@@ -1520,6 +1576,7 @@ export function createEngine(db: Database): Engine {
         }
         const { unit } = moveUnit(state, action.unit, action.to, events)
         finishAction(unit)
+        runMoment(state, events, [{ unit, when: 'without_combat' }])
         runMoment(state, events, [{ unit, when: 'after_action' }])
         break
       }
@@ -1585,6 +1642,7 @@ export function createEngine(db: Database): Engine {
           )
         breakSpace(state, unit, at, events)
         finishAction(unit)
+        runMoment(state, events, [{ unit, when: 'without_combat' }])
         endAction(state, unit, made, events)
         break
       }

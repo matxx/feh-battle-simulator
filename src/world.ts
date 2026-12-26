@@ -13,6 +13,7 @@ import {
   type TerrainKind,
   type VeinArea,
 } from './compile.js'
+import { inSpecialArea } from './area.js'
 import { chosenPower, partnerBoost } from './boosts.js'
 import type { Database, Hero } from './data.js'
 import { spacesOf, terrainAt } from './terrain.js'
@@ -35,6 +36,7 @@ export interface CombatView {
   hp(id: string): number
   currentHp(id: string): number
   cooldown(id: string): number | null
+  startCooldown(id: string): number | null
   /** Null while the in-combat stats are not computed yet. */
   stats(id: string): CombatStats | null
   /** Added to a stat when a skill compares it. */
@@ -477,6 +479,14 @@ export class World {
         ),
       )
     }
+    if (target.special_area) {
+      const { special } = owner.skills
+      if (!special || !foe) return []
+      const spaces = [foe.position, owner.position] as const
+      return this.foes(owner).filter(
+        (u) => inSpecialArea(special, ...spaces, u.position) === true,
+      )
+    }
     const center = target.of === 'foe' ? foe : owner
     if (!center) return []
     const { filter } = target
@@ -519,6 +529,9 @@ export class World {
           compare(u.hp * 100, target.hp.op, target.hp.value * u.stats.hp)) &&
         (!target.weapons ||
           target.weapons.some((name) => isOfClass(this.hero(u), name))) &&
+        !(target.without && this.hasStatus(u, target.without)) &&
+        (!target.classes ||
+          target.classes.some((name) => isOfClass(this.hero(u), name))) &&
         (!target.status ||
           [target.status].flat().some((name) => this.hasStatus(u, name))),
     )
@@ -539,14 +552,32 @@ export class World {
         ),
       )
     }
+    const anywhere = (u: UnitState) => {
+      const { status, hp } = target.or ?? {}
+      return (
+        (!!status && this.hasStatus(u, status)) ||
+        (!!hp && this.hpPercentIs(u, hp.op, hp.value))
+      )
+    }
     const found = pool.filter(
       (u) =>
         !(target.of === 'foe' && u.id === center.id) &&
-        this.inArea(center.position, u.position, target),
+        (this.inArea(center.position, u.position, target) || anywhere(u)),
     )
     const included = target.include === 'unit' ? owner : target.include && foe
     if (included && !found.includes(included)) found.push(included)
     return found
+  }
+
+  isImmune(unit: UnitState, status: string): boolean {
+    return this.living.some((owner) =>
+      this.rules(owner).some(
+        ({ effect }) =>
+          effect.type === 'immune' &&
+          effect.statuses.includes(status) &&
+          this.targets(effect.target, owner).includes(unit),
+      ),
+    )
   }
 
   /** `undefined`: the engine cannot tell, for example a condition on a foe outside combat. */
@@ -717,8 +748,13 @@ export class World {
         return combat?.triggered(subject.id)
       case 'cooldown_max': {
         const value = combat ? combat.cooldown(subject.id) : subject.cooldown
-        return value !== null && value === this.maxCooldown(subject)
+        return (
+          value !== null &&
+          value === this.maxCooldown(subject) - (condition.minus ?? 0)
+        )
       }
+      case 'engaged':
+        return subject.emblemSkill !== null
       case 'max_cooldown':
         return compare(this.maxCooldown(subject), condition.op, condition.value)
       case 'can_follow_up':
@@ -958,6 +994,17 @@ export class World {
         if (!u) return 0
         return (positive ? u.positiveStatuses : u.negativeStatuses).length
       },
+      statusesAmong: (among, positive) =>
+        this.targets(among, owner, foe).reduce(
+          (sum, u) =>
+            sum + (positive ? u.positiveStatuses : u.negativeStatuses).length,
+          0,
+        ),
+      turn: () => this.turn,
+      maxHp: (who, battle) => {
+        const u = pick(who)
+        return u ? u.stats.hp - (battle ? u.allyBoosts.hp : 0) : 0
+      },
       total: (who, kind, stat) => {
         const u = pick(who)
         return u ? total(u, kind, stat) : 0
@@ -982,9 +1029,10 @@ export class World {
         const u = pick(who)
         return u ? this.maxCooldown(u) : 0
       },
-      cooldown: (who) => {
+      cooldown: (who, start) => {
         const u = pick(who)
-        return (u && (combat?.cooldown(u.id) ?? u.cooldown)) ?? 0
+        const read = start ? combat?.startCooldown : combat?.cooldown
+        return (u && (read?.(u.id) ?? u.cooldown)) ?? 0
       },
       damageTaken: (who) => {
         const u = pick(who)

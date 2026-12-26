@@ -436,7 +436,9 @@ export class Movement {
                   this.world.hasStatus(ally, e.partner.orStatus))) &&
               this.world.isOfMove(ally, e.move) &&
               (!e.hp || this.world.hpPercentIs(ally, e.hp.op, e.hp.value)) &&
-              (!e.enteredCombat || ally.combats.own + ally.combats.foe > 0),
+              (!e.enteredCombat ||
+                ally.combats.own + ally.combats.foe > 0 ||
+                (!!e.orAssist && ally.assists.used > 0)),
           ),
         )
     }

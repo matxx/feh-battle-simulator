@@ -28,6 +28,12 @@ type Formula =
   /** Spaces between the two units. */
   | { type: 'distance' }
   | { type: 'difference'; stat: CombatStat; start: boolean }
+  /** Rounded down. */
+  | { type: 'quotient'; of: Formula; by: number }
+  /** The number of the turn. */
+  | { type: 'turn' }
+  /** `battle`: as the battle starts, without what allies give. */
+  | { type: 'max_hp'; who: Side; battle: boolean }
   /** `total_damage_taken`: what is missing from the HP of all of them. */
   | { type: 'count' | 'titles' | 'total_damage_taken'; target: Target }
   /** Different statuses active on the map. */
@@ -35,7 +41,8 @@ type Formula =
   | { type: 'great_talent'; stats: CombatStat[]; of: Side }
   /** The Great Talent of the stat being changed, or the highest one of an area. */
   | { type: 'each_talent'; of?: Side; among?: Target }
-  | { type: 'statuses'; positive: boolean; of: Side[] }
+  /** `among`: those of all the units of an area. */
+  | { type: 'statuses'; positive: boolean; of: Side[]; among?: Target }
   | {
       type: 'total'
       kind: Kind
@@ -57,6 +64,8 @@ type Formula =
         | 'strikes'
         | 'dragonflowers'
       who: Side
+      /** The cooldown at the start of the combat. */
+      start?: boolean
     }
   /** By the Assist just used. */
   | { type: 'hp_restored' }
@@ -143,6 +152,16 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       ? null
       : { type: 'percent', percent, of }
   }
+  if ('quotient' in node) {
+    const [term, by] = node.quotient as [unknown, number]
+    const of = parseFormula(term, reader)
+    return of === null ? null : { type: 'quotient', of, by }
+  }
+  if ('turn' in node) return { type: 'turn' }
+  if ('max_hp' in node) {
+    const who = side(node.max_hp)
+    return who && { type: 'max_hp', who, battle: node.at === 'start_of_battle' }
+  }
   if ('variable' in node) return variable(node.variable as string, reader)
   if ('difference' in node) {
     const stat =
@@ -186,11 +205,13 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     )
   }
   if ('statuses' in node) {
-    const of = (node.of as unknown[]).map(side)
-    return known(...of).then(() => ({
+    const of = ((node.of ?? []) as unknown[]).map(side)
+    const area = among()
+    return known(area, ...of).then(() => ({
       type: 'statuses',
       positive: node.statuses === 'bonus',
       of: of as Side[],
+      ...(area && { among: area }),
     }))
   }
   if ('total' in node) {
@@ -241,7 +262,13 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   ] as const) {
     if (!(type in node)) continue
     const who = side(node[type])
-    return who && { type, who }
+    return (
+      who && {
+        type,
+        who,
+        ...(node.at === 'start_of_combat' && { start: true }),
+      }
+    )
   }
   return null
 }
@@ -302,12 +329,16 @@ export interface ValueContext {
   greatTalent(who: Side, stat: CombatStat): number
   eachTalent(who?: Side, among?: Target): number
   statuses(who: Side, positive: boolean): number
+  /** Of all the units together. */
+  statusesAmong(among: Target, positive: boolean): number
+  turn(): number
+  maxHp(who: Side, battle: boolean): number
   total(who: Side, kind: Kind, stat?: CombatStat): number
   highestTotal(among: Target, kind: Kind, stats?: CombatStat[]): number
   each(kind: Kind, who?: Side, among?: Target): number
   spacesMoved(who: Side | 'initiator'): number
   maxCooldown(who: Side): number
-  cooldown(who: Side): number
+  cooldown(who: Side, start?: boolean): number
   damageTaken(who: Side): number
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
@@ -340,6 +371,12 @@ function run(node: Formula, ctx: ValueContext): number {
       return Math.trunc(
         (whole(node.of, ctx) * whole(node.percent, ctx)) / 10_000,
       )
+    case 'quotient':
+      return Math.trunc(run(node.of, ctx) / node.by)
+    case 'turn':
+      return ctx.turn() * 100
+    case 'max_hp':
+      return ctx.maxHp(node.who, node.battle) * 100
     case 'variable': {
       const found = node.cases.find((c) => !c.if || ctx.check(c.if) === true)
       return found ? evaluate(found.value, ctx) : 0
@@ -370,6 +407,7 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'each_talent':
       return ctx.eachTalent(node.of, node.among) * 100
     case 'statuses':
+      if (node.among) return ctx.statusesAmong(node.among, node.positive) * 100
       return (
         node.of.reduce(
           (sum, who) => sum + ctx.statuses(who, node.positive),
@@ -396,7 +434,7 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'max_cooldown':
       return ctx.maxCooldown(node.who) * 100
     case 'cooldown':
-      return ctx.cooldown(node.who) * 100
+      return ctx.cooldown(node.who, node.start) * 100
     case 'damage_taken':
       return ctx.damageTaken(node.who) * 100
     case 'strikes':
