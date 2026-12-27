@@ -369,7 +369,7 @@ describe('unknown effects', () => {
     expect(forecast.ignored[0]).toMatchObject({
       unit: 'a',
       skillId: 'partly',
-      text: 'does something new',
+      text: 'Does something new',
       kind: 'combat',
     })
   })

@@ -3,6 +3,7 @@
  *
  * Nothing is guessed: a part without an exact translation goes to `ignored`, with its text.
  */
+import { describe } from './describe.js'
 import type { RawSkill, RawSkillEffects } from './data.js'
 import {
   hasUnknown,
@@ -3652,22 +3653,4 @@ function isMapKeyword(node: Node): boolean {
       node.keyword,
     )
   )
-}
-
-/** A short text for an ignored node. */
-function describe(node: Node): string {
-  if (typeof node.text === 'string') return node.text
-  if (node.any) return node.any.map(describe).join(' or ')
-  if (node.all) return node.all.map(describe).join(' and ')
-  if (Array.isArray(node.if) && node.effect)
-    return `if ${node.if.map(describe).join(' and ')}: ${describe(node.effect)}`
-  if (typeof node.type !== 'string') return JSON.stringify(node)
-  const { type, notes: _notes, ...fields } = node
-  const details = Object.entries(fields).map(
-    ([key, value]) =>
-      `${key} ${typeof value === 'object' ? JSON.stringify(value) : value}`,
-  )
-  return [type.replaceAll('_', ' '), details.join(', ')]
-    .filter(Boolean)
-    .join(': ')
 }

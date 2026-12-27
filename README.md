@@ -132,6 +132,7 @@ every hero. The last two are skipped when the data is not there.
 | `src/growth.ts`                   | Rarity, level, merges, traits...   |
 | `src/boosts.ts`                   | Attire, items, supports, blessings |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules        |
+| `src/describe.ts`                 | Ignored effects → text             |
 | `src/supported.ts`                | What the engine knows how to read  |
 | `src/world.ts`                    | Areas, targets, conditions         |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game  |

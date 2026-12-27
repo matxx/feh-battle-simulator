@@ -36,6 +36,16 @@ describe.skipIf(!available)('real data', () => {
     expect([...unknown].filter((part) => part !== null)).toEqual([])
   })
 
+  it('describes what it ignores in words', () => {
+    const texts = [...db.skills.keys()].flatMap((id) =>
+      db.skill(id).ignored.map(({ text }) => text),
+    )
+    expect(texts.length).toBeGreaterThan(0)
+    expect(
+      texts.filter((t) => !t || /[{}]|undefined|NaN|[a-z]_[a-z]/.test(t)),
+    ).toEqual([])
+  })
+
   it('computes the neutral stats of every hero', () => {
     const rows = JSON.parse(
       readFileSync(join(paths.fehData, 'units-stats.json'), 'utf8'),
@@ -233,7 +243,7 @@ describe.skipIf(!available)('real data', () => {
           if (Object.keys(stats).some((k) => stats[k] !== record.stats[k])) {
             const reported = db
               .skill(record.id_tag)
-              .ignored.some((i) => i.text.includes('permanent_stats'))
+              .ignored.some((i) => /permanent/i.test(i.text))
             if (!reported) wrong.push(record.id_tag)
           }
         }
