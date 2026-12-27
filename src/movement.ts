@@ -118,6 +118,12 @@ export class Movement {
     ])
   }
 
+  /** The spaces Canto Control leaves; Salvage gives one more. */
+  private controlledCanto(unit: UnitState): number {
+    const [eased] = this.effects(unit, 'eased_canto_control')
+    return this.world.range(unit) === 1 ? (eased?.near ?? 1) : (eased?.far ?? 0)
+  }
+
   /** Canto Control ends the action of a unit which would have Canto. */
   losesCanto(unit: UnitState, made: MoveMade): boolean {
     return (
@@ -126,7 +132,7 @@ export class Movement {
           !turns ||
           (this.world.turn >= turns[0] && this.world.turn <= turns[1]),
       ) &&
-      this.world.range(unit) !== 1 &&
+      this.controlledCanto(unit) === 0 &&
       (made.controlled ||
         this.isControlled(unit) ||
         !!this.world.veinOn(unit, 'foes')?.cantoControl)
@@ -195,8 +201,8 @@ export class Movement {
       this.isControlled(unit) ||
       this.world.veinOn(unit, 'foes')?.cantoControl
     ) {
-      if (this.world.range(unit) !== 1) return null
-      spaces = 1
+      spaces = this.controlledCanto(unit)
+      if (spaces === 0) return null
       warps = []
     }
     const limit = Math.max(0, spaces)
@@ -468,6 +474,16 @@ export class Movement {
     )
   }
 
+  /** The spaces at this distance from a foe which are the nearest to the unit. */
+  private nearestAround(unit: UnitState, foe: Position, at: number) {
+    const around = this.spaces(
+      (p) => distance(p, foe) === at && this.terrainCost(unit, p) !== null,
+    )
+    const gap = (p: Position) => distance(p, unit.position)
+    const least = Math.min(...around.map(gap))
+    return around.filter((p) => gap(p) === least)
+  }
+
   private warps(unit: UnitState): Position[] {
     const usual: Position[] = []
     const sure: Position[] = []
@@ -531,16 +547,16 @@ export class Movement {
         if (e.fought && !fought) continue
         if (distance(position, unit.position) > (e.foeWithin ?? Infinity))
           continue
-        const around = this.spaces(
-          (p) =>
-            distance(p, position) === e.at &&
-            this.terrainCost(unit, p) !== null,
+        ;(this.unstoppable(unit, skillId) ? sure : usual).push(
+          ...this.nearestAround(unit, position, e.at),
         )
-        const gap = (p: Position) => distance(p, unit.position)
-        const least = Math.min(...around.map(gap))
-        const nearest = around.filter((p) => gap(p) === least)
-        ;(this.unstoppable(unit, skillId) ? sure : usual).push(...nearest)
       }
+    // Inevitable Death: "not affected by movement obstruction effects from skills"
+    const range = this.world.range(unit)
+    for (const foe of range ? this.world.foes(unit) : [])
+      for (const e of this.effects(foe, 'approached_by_foes'))
+        if (distance(foe.position, unit.position) <= e.within)
+          sure.push(...this.nearestAround(unit, foe.position, range))
     for (const ally of this.world.allies(unit)) {
       for (const { effect: e, skillId } of this.found(ally, 'guidance')) {
         if (

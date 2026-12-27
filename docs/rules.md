@@ -120,6 +120,23 @@ the real number, and `potent` is apart from `strikes`.
   statuses are copied as they were before the skills of this moment.
 - "Prevents 'action ends immediately'": the status is not given, and the skills of the foe do not end the action.
 - Deep Wounds: no healing, unless a skill reduces its effect; then that percentage is healed.
+- [Ploy](https://feheroes.fandom.com/wiki/Ploy) and [Schism](https://feheroes.fandom.com/wiki/Schism): the statuses they
+  name stay on the unit and do nothing. A unit with Schism does not count for the Triangle Attack and Dual Strike of its
+  allies. When a skill neutralizes Schism, these statuses go with it.
+- [Grand Strategy](https://feheroes.fandom.com/wiki/Grand_Strategy): the stat penalties of the unit stay after its
+  action, until the status ends; its other negative statuses end as usual (Japanese text).
+- [Time's Grip](https://feheroes.fandom.com/wiki/Time%27s_Grip): the Atk/Spd/Def/Res-4 is on the unit which has it. Its
+  skills do nothing in the combats of its allies.
+- [Goddess of Fate](https://feheroes.fandom.com/wiki/Goddess_of_Fate): the reduction to 1 damage works once per phase
+  for the whole team, the +5 in every combat.
+- [Foresight Snare](https://feheroes.fandom.com/wiki/Foresight_Snare): the first attack of the phase is cancelled before
+  Savior. No combat takes place, the action of the attacker is over, and the whole team loses the status.
+- [Essence Drain](https://feheroes.fandom.com/wiki/Essence_Drain): each unit of the team with this status gets the
+  stolen bonuses, stats included. Against a foe with [Drain Cancel](https://feheroes.fandom.com/wiki/Drain_Cancel),
+  nothing is stolen and the thief loses its own bonuses.
+- [En Garde](https://feheroes.fandom.com/wiki/En_Garde): no damage outside of combat, from skills, Divine Veins or
+  area-of-effect Specials.
+- Perform: another action after the first one, once for the whole team. It cannot be given to units with Sing or Dance.
 
 ## Start of turn
 
@@ -162,7 +179,7 @@ unit acts" wait for its end.
 - "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and where the unit acted from,
   "prior to taking action": what moves it afterwards, such as Pivot or Hit and Run, does not count.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
-- Canto Control: 1 space with Range 1, no Canto with Range 2.
+- Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space.
 - "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
   already limited.
 
@@ -492,4 +509,11 @@ The sources above do not settle these points:
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
 - "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonuses are turned
-  into penalties by Panic has none here.
+  into penalties by Panic has none here;
+- Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
+  a skill neutralizes Schism;
+- Foresight Snare: no Canto and no "after unit acts" effect after the cancelled attack here, its area-of-effect Special
+  does not trigger, and a skill which protects the action of the unit does not prevent it;
+- Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
+- Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
+- En Garde: it also stops the damage the unit would take from its own skills here.

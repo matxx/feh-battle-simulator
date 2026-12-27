@@ -6,6 +6,7 @@ import {
   type CompiledSkill,
   type CompiledVein,
   type Condition,
+  type Effect,
   type Op,
   type Rule,
   type Target,
@@ -254,10 +255,23 @@ export class World {
         : []),
       ...(unit.duoSkill ? [this.db.skill(unit.duoSkill)] : []),
       ...(this.activeStyle(unit) ? [this.activeStyle(unit)!.skill] : []),
-      ...[...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
-        (name) => this.db.status(name) ?? [],
-      ),
+      ...this.activeStatuses(unit),
     ]
+  }
+
+  /** Without those which Ploy or Schism disables. */
+  private activeStatuses(unit: UnitState): CompiledSkill[] {
+    const all = [...unit.positiveStatuses, ...unit.negativeStatuses].flatMap(
+      (name) => this.db.status(name) ?? [],
+    )
+    const disabled = new Set(
+      all.flatMap(({ rules }) =>
+        rules.flatMap(({ effect: e }) =>
+          e.type === 'disable_statuses' ? e.statuses : [],
+        ),
+      ),
+    )
+    return all.filter((status) => !disabled.has(status.name))
   }
 
   /** The one Style a unit has: those of two skills disable each other. */
@@ -395,6 +409,22 @@ export class World {
       unit.positiveStatuses.includes(name) ||
       unit.negativeStatuses.includes(name)
     )
+  }
+
+  /** Among "allies with the Dual Strike effect": Schism takes the unit out of them. */
+  private countsWith(unit: UnitState, name: string): boolean {
+    return (
+      this.hasStatus(unit, name) &&
+      !this.rules(unit).some(
+        ({ effect: e }) =>
+          e.type === 'not_counted' && e.statuses.includes(name),
+      )
+    )
+  }
+
+  /** Has an effect which does not depend on anything. */
+  hasEffect(unit: UnitState, type: Effect['type']): boolean {
+    return this.rules(unit).some(({ effect }) => effect.type === type)
   }
 
   enteredCombat(unit: UnitState): boolean {
@@ -794,7 +824,7 @@ export class World {
         (!target.classes ||
           target.classes.some((name) => isOfClass(this.hero(u), name))) &&
         (!target.status ||
-          [target.status].flat().some((name) => this.hasStatus(u, name))),
+          [target.status].flat().some((name) => this.countsWith(u, name))),
     )
     if (target.closest_to_foes) {
       const foes = this.foes(owner)
@@ -901,6 +931,13 @@ export class World {
   }
 
   isImmune(unit: UnitState, status: string): boolean {
+    if (
+      this.assistKinds(unit).includes('refresh') &&
+      this.db
+        .status(status)
+        ?.rules.some(({ effect }) => effect.type === 'not_on_refreshers')
+    )
+      return true
     if (/action ends immediately/i.test(status) && this.keepsAction(unit))
       return true
     return this.living.some((owner) =>
@@ -1033,7 +1070,7 @@ export class World {
           (u) =>
             this.inArea(subject.position, u.position, condition) &&
             (!condition.enteredCombat || this.enteredCombat(u)) &&
-            (!condition.status || this.hasStatus(u, condition.status)) &&
+            (!condition.status || this.countsWith(u, condition.status)) &&
             (!condition.move || isOfClass(this.hero(u), condition.move)) &&
             (!condition.classes ||
               condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
@@ -1157,6 +1194,17 @@ export class World {
         return combat && combat.canFollowUp(subject.id) !== condition.negated
       case 'attacks_twice':
         return combat && combat.attacksTwice(subject.id) !== condition.negated
+      case 'special_accelerated': {
+        const { special } = subject.skills
+        return (
+          !!special &&
+          this.maxCooldown(subject) < (this.db.skill(special).cooldown ?? 0)
+        )
+      }
+      case 'same_range':
+        return foe && this.range(owner) === this.range(foe)
+      case 'defeated':
+        return subject.hp <= 0
       case 'has_special':
         return !!subject.skills.special !== condition.negated
       case 'player_controlled':

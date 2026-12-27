@@ -371,6 +371,8 @@ export interface CombatForecast {
   /** The other foes which the Special before combat hits. */
   splash: { unit: string; damage: number; hpBefore: number; hpAfter: number }[]
   sequence: Strike[]
+  /** The status which cancels this attack: the combat does not take place. */
+  cancelledBy?: string
   /** Skill parts of both fighters which the engine does not execute. Empty: the result is complete. */
   ignored: IgnoredEffect[]
 }
@@ -447,6 +449,8 @@ export type BattleEvent =
       stats: boolean
     }
   | { type: 'action_ended'; unit: string; skillId: string }
+  /** Foresight Snare: no combat, and the action of the unit is over. */
+  | { type: 'attack_cancelled'; unit: string; target: string; skillId: string }
   | { type: 'transformed'; unit: string; transformed: boolean }
   | { type: 'canto'; unit: string; to: Position[] }
   /** It can attack one of these foes again. */

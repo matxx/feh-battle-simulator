@@ -288,6 +288,11 @@ export type Condition =
   | { type: 'max_cooldown'; who: Side; op: Op; value: number }
   | { type: 'can_follow_up'; who: Side; negated: boolean }
   | { type: 'attacks_twice'; who: Side; negated: boolean }
+  /** Its maximum Special cooldown is lower than the one of the skill. */
+  | { type: 'special_accelerated'; who: Side }
+  | { type: 'same_range' }
+  /** After a combat. */
+  | { type: 'defeated'; who: 'foe' }
   | { type: 'has_special'; who: Side; negated: boolean }
   /** With a skill or a status "effective against" these units. */
   | { type: 'player_controlled'; who: Side }
@@ -447,6 +452,10 @@ export type Displacement =
 /** What changes where units can go. */
 export type MapEffect =
   | CantoEffect
+  /** Salvage: the spaces of Canto under Canto Control, with Range 1 and with Range 2. */
+  | { type: 'eased_canto_control'; near: number; far: number }
+  /** Inevitable Death: the foes within these spaces can go where they reach the unit. */
+  | { type: 'approached_by_foes'; within: number }
   | { type: 'canto_control' }
   /** The foes which trigger Canto within these spaces have Canto Control. */
   | { type: 'curb_canto'; within: number }
@@ -707,6 +716,26 @@ export type Effect =
       statuses: number
     }
   | { type: 'remove_status'; target: Target; status: string }
+  // --- what the statuses do to other statuses
+  /** Ploy, Schism: these statuses of the unit stay, without their effects. */
+  | { type: 'disable_statuses'; statuses: string[] }
+  /** The unit does not count among those with these statuses. */
+  | { type: 'not_counted'; statuses: string[] }
+  /** Neutralized with the status itself. */
+  | { type: 'removed_together'; statuses: string[] }
+  /** Grand Strategy: the stat penalties last until the status is removed. */
+  | { type: 'keep_stat_penalties' }
+  /** Drain Cancel: who tries to steal its bonuses loses its own instead. */
+  | { type: 'prevent_bonus_theft' }
+  /** Perform: not for the units with Sing or Dance. */
+  | { type: 'not_on_refreshers' }
+  /** Foresight Snare, before the combat; Null Foresight Snare. */
+  | { type: 'cancel_attack' }
+  | { type: 'ignore_foresight_snare' }
+  /** En Garde. */
+  | { type: 'no_damage_outside_combat' }
+  /** Time's Grip: the skills of the unit do nothing in the combats of the others. */
+  | { type: 'silence_self' }
   /** These statuses cannot be inflicted. */
   | { type: 'immune'; target: Target; statuses: string[] }
   /** Add to each bonus which is not 0. */
@@ -729,7 +758,7 @@ export type Effect =
   | {
       type: 'copy_statuses'
       target: Target
-      from: 'unit' | 'map' | 'foe_with_most'
+      from: 'unit' | 'map' | 'foe_with_most' | Target
       /** With its stat bonuses. */
       withStats?: boolean
       /** Never these statuses. */
@@ -850,6 +879,8 @@ export type When =
   | 'ally_acts'
   /** At any moment outside combat: movement. */
   | 'map'
+  /** Before the first combat of a phase, when a foe attacks the unit. */
+  | 'first_foe_attack'
   /** Before a combat: who fights. */
   | 'savior'
   | 'combat'
@@ -870,7 +901,7 @@ export interface Rule {
   timesPerTurn?: number
   /** With `oncePerTurn`: once in the player phase and once in the enemy phase. */
   perPhase?: boolean
-  /** Once per turn for the whole team which benefits from it. */
+  /** One use for the whole team which benefits from it. */
   perTeam?: boolean
   /** Even when the unit is defeated in the combat. */
   evenDefeated?: boolean
@@ -1255,6 +1286,16 @@ const HARMLESS_NOTES = [
   /^Vantage, Desperation, etc$/i,
   // the statuses of a moment are read before any of them applies
   /^excludes Bonus effects being applied at the same time$/i,
+  /^excluding Bonus effects being granted at the same time$/i,
+  // Hexblade, Inevitable Death: what the engine does
+  /^including damage dealt by Specials before combat$/i,
+  /^not affected by movement-obstruction effects from skills$/i,
+  /^unless space is impassable terrain$/i,
+  // Foresight Snare
+  /^These effects? trigger after Aether Raids traps but before Savior$/,
+  /^does not trigger in Pawns of Loki$/i,
+  // Feud
+  /^excluding unit's$/i,
   /^excluding (bonuses granted|penalties inflicted) at the start of the same turn$/i,
   // the area around the target never contains it
   /^excluding target$/i,
@@ -1751,6 +1792,13 @@ class Compiler {
   /** A sentence known by a name: how a skill works, rather than an effect. */
   private rule(node: Node, ctx: Context) {
     if (node.rule === 'text') this.note(node)
+    if (node.rule === 'not_on_refreshers')
+      this.skill.rules.push({
+        skillId: this.skill.id,
+        when: 'map',
+        if: [],
+        effect: { type: node.rule },
+      })
     if (node.rule !== 'staff_full_damage') return
     if (ctx.conditions.length > 0 || ctx.group) this.ignore({ text: node.rule })
     else
@@ -1873,6 +1921,23 @@ class Compiler {
       ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
+    }
+    // Union: "if ally within 3 spaces of unit initiates combat, grants … to that ally after their combat"
+    const theirs = ctx.conditions.find((c) => c.type === 'ally_initiates')
+    if (theirs && who.who === 'that_ally' && moment === 'after_their_combat') {
+      this.compile(
+        { ...node, target: { who: 'unit' }, scope: 'after_combat' },
+        {
+          ...parent,
+          conditions: [
+            ...ctx.conditions.filter((c) => c !== theirs),
+            { type: 'initiates', who: 'unit' },
+          ],
+          group: { who: 'allies', within: theirs.within },
+        },
+        assist,
+      )
+      return
     }
     // "by 40%, but by 70% from the second of consecutive attacks"
     if (node.type === 'damage_reduction' && node.consecutive) {
@@ -2004,6 +2069,8 @@ class Compiler {
         trigger = 'defeated'
       else if (condition.type === 'special_triggers' && own)
         trigger = 'on_special'
+      else if (condition.type === 'foe_attacks_first_in_phase')
+        trigger = 'first_foe_attack'
       // "If a skill compares unit's Spd to a foe's...": what a phantom stat is for
       else if (condition.type === 'stat_check' && node.type === 'phantom_stat')
         continue
@@ -2148,9 +2215,10 @@ class Compiler {
       (node.type === 'damage_cap' || isMapMoment(timing.when[0]!)) &&
       ctx.uses?.per === 'turn' &&
       ctx.uses.count === 2
-    const perPhase = ctx.uses?.per === 'phase'
+    const perPhase = ['phase', 'map_phase'].includes(ctx.uses?.per ?? '')
     const perTeam =
-      ctx.uses?.per === 'map_turn' && timing.when[0] === 'defeated'
+      ctx.uses?.per === 'map_phase' ||
+      (ctx.uses?.per === 'map_turn' && timing.when[0] === 'defeated')
     const oncePerTurn =
       (ctx.uses?.per === 'turn' && ctx.uses.count === 1) ||
       perPhase ||
@@ -2171,7 +2239,7 @@ class Compiler {
     if (
       ctx.uses &&
       !rests &&
-      !perTeam &&
+      !(perTeam && !perPhase) &&
       !(oncePerTurn && isMapMoment(timing.when[0]!)) &&
       // it is after the combat: once
       !(
@@ -2446,6 +2514,8 @@ class Compiler {
         // Null Panic: the bonuses count again, in and out of combat
         if (node.what === 'panic' && ctx.when === 'combat')
           return one({ type: 'neutralize', what: 'panic' }, 'passive')
+        if (node.what === 'foe_foresight_snare')
+          return one({ type: 'ignore_foresight_snare' }, 'map')
         if (node.what === 'status')
           return node.status === 'Undefended'
             ? one({ type: 'ignore_undefended' }, 'savior')
@@ -2700,14 +2770,19 @@ class Compiler {
       }
       case 'copy_bonuses': {
         const to = target(node.target)
+        const from =
+          typeof node.from === 'string'
+            ? node.from
+            : target(this.asFoe(node.from))
         return one(
-          to && {
-            type: 'copy_statuses',
-            target: to,
-            from: node.from,
-            ...(node.with_stats && { withStats: true }),
-            ...(node.without && { without: node.without }),
-          },
+          to &&
+            from && {
+              type: 'copy_statuses',
+              target: to,
+              from,
+              ...(node.with_stats && { withStats: true }),
+              ...(node.without && { without: node.without }),
+            },
         )
       }
       case 'inflict_highest': {
@@ -2728,6 +2803,18 @@ class Compiler {
       }
       case 'reset_style':
         return one({ type: node.type, target: { who: 'unit' } })
+      case 'disable_statuses':
+      case 'not_counted':
+      case 'removed_together':
+        return one({ type: node.type, statuses: node.statuses }, 'map')
+      case 'keep_stat_penalties':
+      case 'prevent_bonus_theft':
+      case 'no_damage_outside_combat':
+        return one({ type: node.type }, 'map')
+      case 'cancel_attack':
+        return one({ type: node.type })
+      case 'disable_own_skills_in_ally_combat':
+        return one({ type: 'silence_self' }, 'map')
       case 'prevent_counter':
       case 'prevent_special':
       case 'prevent_heal':
@@ -3340,7 +3427,17 @@ function allowed(effect: Effect, when: When): boolean {
     case 'protect_action':
     case 'curb_canto':
     case 'immune':
+    case 'disable_statuses':
+    case 'not_counted':
+    case 'removed_together':
+    case 'keep_stat_penalties':
+    case 'prevent_bonus_theft':
+    case 'no_damage_outside_combat':
+    case 'ignore_foresight_snare':
+    case 'silence_self':
       return when === 'map'
+    case 'cancel_attack':
+      return when === 'first_foe_attack'
     case 'heal':
       return isMapMoment(when) || when === 'on_hit' || when === 'on_special'
     case 'hurt':
@@ -3400,6 +3497,7 @@ function isMapMoment(when: When): boolean {
     'foe_defeated',
     'defeated',
     'ally_acts',
+    'first_foe_attack',
   ].includes(when)
 }
 
@@ -3868,7 +3966,13 @@ function condition(
     case 'can_counter':
       return isSide(who) ? { type: 'can_attack', who } : unknown
     case 'in_follow_up':
+    case 'same_range':
       return { type: node.type }
+    case 'special_accelerated':
+      return isSide(who) ? { type: node.type, who } : unknown
+    // of the unit itself, it is a moment
+    case 'defeated':
+      return who === 'foe' ? { type: node.type, who } : unknown
     case 'special_triggered_this_turn':
       return isSide(who) ? { type: node.type, who } : unknown
     case 'area_special_triggered':
@@ -4495,6 +4599,10 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         ...(node.status && { status: node.status }),
         ...(node.weapons && { weapons: node.weapons }),
       }
+    case 'eased_canto_control':
+      return { type: node.type, near: node.range_1, far: node.range_2 }
+    case 'approached_by_foes':
+      return { type: node.type, within: node.within }
     case 'status_uses':
       return { type: node.type, status: node.status, times: node.times }
     case 'warp':

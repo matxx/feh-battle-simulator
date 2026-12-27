@@ -75,12 +75,15 @@ interface Fighter {
 
 /** The end of the keys which the next phase clears, not the next turn. */
 export const PER_PHASE = ' phase'
+/** In the keys which count for all the units of the team. */
+export const PER_TEAM = ' team'
 
 /** What an effect "once per turn" leaves in `usedThisTurn`. */
-export function onceKey({ skillId, when, perPhase }: Rule): string {
+export function onceKey({ skillId, when, perPhase, perTeam }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
   const key = when === 'would_die' ? when : `${skillId} ${when}`
-  return perPhase ? key + PER_PHASE : key
+  if (!perPhase) return key
+  return (perTeam ? key + PER_TEAM : key) + PER_PHASE
 }
 
 export function isUsedUp(rule: Rule, { usedThisTurn }: UnitState): boolean {
@@ -483,6 +486,13 @@ class Combat {
   /** "Disables skills of all foes excluding foe in combat", and Feud. */
   private silenceOtherFoes() {
     const fighters = [this.a, this.d]
+    // Time's Grip
+    for (const u of this.world.living)
+      if (
+        fighters.every((f) => f.unit !== u) &&
+        this.world.hasEffect(u, 'silence_self')
+      )
+        this.silenced.add(u)
     for (const f of fighters) {
       if (this.has(f, 'silence_allies')) {
         this.feud.add(f)

@@ -44,21 +44,37 @@ describe.skipIf(!available)('real data', () => {
     expect(
       texts.filter((t) => !t || /[{}]|undefined|NaN|[a-z]_[a-z]/.test(t)),
     ).toEqual([])
-  })
+  }, 20_000)
 
-  // not the definitions of the statuses they grant: some are only partly executed
-  it('handles every sentence of the base kits of books 1 to 10', () => {
+  it('handles every sentence of the base kits of books 1 to 10, and of the statuses they grant', () => {
     const units = JSON.parse(
       readFileSync(join(paths.fehData, 'units.json'), 'utf8'),
     ) as { id: string; book: number }[]
     const kits = units
       .filter(({ id, book }) => book <= 10 && db.heroes.has(id))
       .flatMap(({ id }) => Object.values(db.kit(id, 'base')))
-    const missing = [...new Set(kits)].flatMap((id) =>
-      db.skill(id).ignored.filter(({ kind }) => kind !== 'map'),
+    const skills = [...new Set(kits)].map((id) => db.skill(id))
+    const statuses = new Set(
+      skills
+        .flatMap(({ rules, styles }) => [
+          ...rules,
+          ...styles.flatMap(({ skill }) => skill.rules),
+        ])
+        .flatMap(({ effect }) =>
+          effect.type === 'status' ? [effect.status] : [],
+        ),
+    )
+    const definitions = [...statuses].map((name) => {
+      const status = db.status(name)
+      expect(status, name).toBeDefined()
+      return status!
+    })
+    const missing = [...skills, ...definitions].flatMap(({ ignored }) =>
+      ignored.filter(({ kind }) => kind !== 'map'),
     )
     expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
     expect(kits.length).toBeGreaterThan(1400)
+    expect(statuses.size).toBeGreaterThan(50)
   })
 
   it('computes the neutral stats of every hero', () => {

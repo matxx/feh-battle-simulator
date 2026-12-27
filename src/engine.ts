@@ -4,12 +4,19 @@ import {
   clamp,
   isUsedUp,
   PER_PHASE,
+  PER_TEAM,
   onceKey,
   resolveAreaOfEffect,
   resolveCombat,
   type AreaUse,
 } from './combat.js'
-import type { AssistUsage, CompiledStyle, Rule, When } from './compile.js'
+import type {
+  AssistUsage,
+  CompiledStyle,
+  Effect,
+  Rule,
+  When,
+} from './compile.js'
 import type { Database } from './data.js'
 import {
   add,
@@ -310,6 +317,35 @@ export function createEngine(db: Database): Engine {
     return { state, events }
   }
 
+  /** Whether one of these statuses has this effect. */
+  const statusHas = (statuses: string[], type: Effect['type']): boolean =>
+    statuses.some((name) =>
+      db.status(name)?.rules.some(({ effect }) => effect.type === type),
+    )
+
+  /** The statuses which go with those neutralized: Schism takes Pathfinder away. */
+  function withTheirs(unit: UnitState, statuses: string[]): string[] {
+    const others = statuses.flatMap((name) =>
+      (db.status(name)?.rules ?? []).flatMap(({ effect }) =>
+        effect.type === 'removed_together' ? effect.statuses : [],
+      ),
+    )
+    const own = [...unit.positiveStatuses, ...unit.negativeStatuses]
+    return [
+      ...statuses,
+      ...others.filter((s) => own.includes(s) && !statuses.includes(s)),
+    ]
+  }
+
+  function removeStatuses(unit: UnitState, statuses: string[]) {
+    // Grand Strategy: the penalties it kept go with it
+    if (statusHas(statuses, 'keep_stat_penalties')) unit.penalties = zero()
+    const without = (list: string[]) =>
+      list.filter((s) => !statuses.includes(s))
+    unit.positiveStatuses = without(unit.positiveStatuses)
+    unit.negativeStatuses = without(unit.negativeStatuses)
+  }
+
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     state.defeats = []
@@ -336,7 +372,7 @@ export function createEngine(db: Database): Engine {
       unit.acted = false
       unit.cantoUsed = false
       unit.bonuses = zero()
-      unit.positiveStatuses = []
+      removeStatuses(unit, unit.positiveStatuses)
     }
     for (const vein of state.veins) if (vein.team === state.phase) vein.turns--
     state.veins = state.veins.filter((v) => v.turns > 0)
@@ -400,7 +436,11 @@ export function createEngine(db: Database): Engine {
   function veinDamage(state: BattleState): Hurt[] {
     const w = world(state)
     return w.living
-      .filter((unit) => unit.team === state.phase)
+      .filter(
+        (unit) =>
+          unit.team === state.phase &&
+          !w.hasEffect(unit, 'no_damage_outside_combat'),
+      )
       .flatMap((unit) =>
         (w.veinOn(unit, 'foes')?.rules ?? []).flatMap(
           ({ effect, when, skillId }) =>
@@ -493,8 +533,30 @@ export function createEngine(db: Database): Engine {
       const spent = new Set<string>()
       const late =
         when === 'after_combat' && unit === rewarded ? actionRules(rules) : []
+      const foiled = foiledThefts(w, rules, { unit, when, foe, combat })
+      if (foiled.size > 0) {
+        const { bonuses, positiveStatuses: statuses } = structuredClone(unit)
+        apply.push(() => {
+          removeStatuses(unit, statuses)
+          for (const stat of COMBAT_STATS)
+            if (unit.bonuses[stat] === bonuses[stat]) unit.bonuses[stat] = 0
+          events.push({
+            type: 'stripped',
+            unit: unit.id,
+            by: unit.id,
+            skillId: [...foiled][0]!,
+            statuses,
+            stats: true,
+          })
+        })
+      }
       for (const rule of rules) {
         if (rule.when !== when || rule.charged || late.includes(rule)) continue
+        if (
+          foiled.has(rule.skillId) &&
+          ['copy_statuses', 'strip'].includes(rule.effect.type)
+        )
+          continue
         if (unit.hp <= 0 && !rule.evenDefeated) continue
         const { effect, skillId } = rule
         const once = onceKey(rule)
@@ -588,7 +650,10 @@ export function createEngine(db: Database): Engine {
               break
             }
             case 'cleanse': {
-              const removed = target.negativeStatuses.slice(0, effect.statuses)
+              const removed = withTheirs(
+                target,
+                target.negativeStatuses.slice(0, effect.statuses),
+              )
               const { penalties } = structuredClone(target)
               if (
                 removed.length === 0 &&
@@ -596,9 +661,7 @@ export function createEngine(db: Database): Engine {
               )
                 break
               apply.push(() => {
-                target.negativeStatuses = target.negativeStatuses.filter(
-                  (s) => !removed.includes(s),
-                )
+                removeStatuses(target, removed)
                 // a penalty of the same moment stays
                 if (effect.stats)
                   for (const stat of COMBAT_STATS)
@@ -627,9 +690,7 @@ export function createEngine(db: Database): Engine {
               )
                 break
               apply.push(() => {
-                target.positiveStatuses = target.positiveStatuses.filter(
-                  (s) => !removed.includes(s),
-                )
+                removeStatuses(target, removed)
                 if (stats)
                   for (const stat of COMBAT_STATS)
                     if (target.bonuses[stat] === bonuses[stat])
@@ -647,17 +708,15 @@ export function createEngine(db: Database): Engine {
             case 'remove_status': {
               const { status } = effect
               if (!w.hasStatus(target, status)) break
+              const statuses = withTheirs(target, [status])
               apply.push(() => {
                 const positive = target.positiveStatuses.includes(status)
-                const without = (list: string[]) =>
-                  list.filter((s) => s !== status)
-                target.positiveStatuses = without(target.positiveStatuses)
-                target.negativeStatuses = without(target.negativeStatuses)
+                removeStatuses(target, statuses)
                 events.push({
                   type: positive ? 'stripped' : 'cleansed',
                   unit: target.id,
                   ...source,
-                  statuses: [status],
+                  statuses,
                   stats: false,
                 })
               })
@@ -784,11 +843,21 @@ export function createEngine(db: Database): Engine {
                   ? [unit]
                   : effect.from === 'map'
                     ? w.living.filter((u) => u !== target)
-                    : w.targets({ who: 'foes', most_bonus_effects: true }, unit)
+                    : w.targets(
+                        effect.from === 'foe_with_most'
+                          ? { who: 'foes', most_bonus_effects: true }
+                          : effect.from,
+                        unit,
+                        foe,
+                      )
               const copied = new Set(from.flatMap((u) => u.positiveStatuses))
               for (const status of effect.without ?? []) copied.delete(status)
               const bonuses = effect.withStats
-                ? from.map((u) => ({ ...u.bonuses }))
+                ? from.map((u) =>
+                    effect.from === 'unit'
+                      ? { ...u.bonuses }
+                      : w.counted(u, 'bonuses'),
+                  )
                 : []
               apply.push(() => {
                 const raised: Partial<CombatStats> = {}
@@ -990,6 +1059,11 @@ export function createEngine(db: Database): Engine {
             case 'heal':
             case 'rehabilitate':
             case 'hurt': {
+              if (
+                effect.type === 'hurt' &&
+                w.hasEffect(target, 'no_damage_outside_combat')
+              )
+                break
               const value =
                 effect.type === 'rehabilitate'
                   ? effect.min + Math.max(0, target.stats.hp - 2 * target.hp)
@@ -1054,6 +1128,44 @@ export function createEngine(db: Database): Engine {
           to: unit.hp,
         })
     }
+  }
+
+  /**
+   * The skills which would steal the bonuses of a unit with Drain Cancel: they do nothing, to anybody, and the thief
+   * loses its own bonuses.
+   */
+  function foiledThefts(
+    w: World,
+    rules: Rule[],
+    at: { unit: UnitState; when: When; foe?: UnitState; combat?: CombatView },
+  ): Set<string> {
+    const { unit, when, foe, combat } = at
+    const active = rules.filter(
+      (r) =>
+        r.when === when &&
+        !isUsedUp(r, unit) &&
+        w.applies(r, unit, foe, combat) === true,
+    )
+    const strips = active.flatMap(({ skillId, effect }) =>
+      effect.type === 'strip' ? [{ skillId, target: effect.target }] : [],
+    )
+    return new Set(
+      strips
+        .filter(
+          ({ skillId, target }) =>
+            active.some(
+              (r) =>
+                r.skillId === skillId &&
+                r.effect.type === 'copy_statuses' &&
+                r.effect.from !== 'unit' &&
+                r.effect.from !== 'map',
+            ) &&
+            w
+              .targets(target, unit, foe)
+              .some((u) => w.hasEffect(u, 'prevent_bonus_theft')),
+        )
+        .map(({ skillId }) => skillId),
+    )
   }
 
   /** Each ally next to the unit goes to the opposite space, when it is free before any of them moves. */
@@ -1164,7 +1276,8 @@ export function createEngine(db: Database): Engine {
     return { unit, spaces, made }
   }
 
-  function startAttack(
+  /** Who attacks whom, once the unit has moved. */
+  function aim(
     state: BattleState,
     action: Extract<Action, { type: 'attack' }>,
     events: BattleEvent[],
@@ -1188,6 +1301,33 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError(
         `${target.id} is not in the range of ${unit.id}`,
       )
+    return { unit, target, made, spaces }
+  }
+
+  /** The status of the target which cancels this attack: Foresight Snare, before the first combat of a phase. */
+  function snare(
+    state: BattleState,
+    unit: UnitState,
+    target: UnitState,
+  ): string | null {
+    const w = world(state)
+    if (state.combats || w.hasEffect(unit, 'ignore_foresight_snare'))
+      return null
+    const found = w
+      .rules(target)
+      .find(
+        ({ when, effect }) =>
+          when === 'first_foe_attack' && effect.type === 'cancel_attack',
+      )
+    return found?.skillId ?? null
+  }
+
+  function fight(
+    state: BattleState,
+    { unit, target, made, spaces }: ReturnType<typeof aim>,
+    events: BattleEvent[],
+  ) {
+    const w = world(state)
     const area = unit.cadenzaActive
       ? null
       : areaSpecial(w, unit, target, spaces, events)
@@ -2088,7 +2228,8 @@ export function createEngine(db: Database): Engine {
     unit.acted = true
     unit.actedThisTurn = true
     unit.timesActed = (unit.timesActed ?? 0) + 1
-    unit.penalties = zero()
+    if (!statusHas(unit.positiveStatuses, 'keep_stat_penalties'))
+      unit.penalties = zero()
     unit.negativeStatuses = []
   }
 
@@ -2096,7 +2237,11 @@ export function createEngine(db: Database): Engine {
     state: BattleState,
     action: Extract<Action, { type: 'attack' }>,
   ): CombatForecast {
-    return startAttack(structuredClone(state), action, []).forecast
+    const copy = structuredClone(state)
+    const aimed = aim(copy, action, [])
+    const cancelledBy = snare(copy, aimed.unit, aimed.target)
+    const { forecast } = fight(copy, aimed, [])
+    return cancelledBy ? { ...forecast, cancelledBy } : forecast
   }
 
   function apply(previous: BattleState, action: Action): ActionResult {
@@ -2144,8 +2289,25 @@ export function createEngine(db: Database): Engine {
         break
       }
       case 'attack': {
+        const aimed = aim(state, action, events)
+        const skillId = snare(state, aimed.unit, aimed.target)
+        if (skillId) {
+          const { unit, target } = aimed
+          events.push({
+            type: 'attack_cancelled',
+            unit: unit.id,
+            target: target.id,
+            skillId,
+          })
+          finishAction(unit)
+          runMoment(state, events, [
+            { unit: target, when: 'first_foe_attack', foe: unit },
+          ])
+          endStyle(state, unit, events)
+          break
+        }
         const { unit, target, made, spaces, savior, forecast, view, used } =
-          startAttack(state, action, events)
+          fight(state, aimed, events)
         const at = { unit: unit.position, target: target.position }
         const again = state.cadenza
           ? useCadenza(state, unit, action.target)
@@ -2160,7 +2322,13 @@ export function createEngine(db: Database): Engine {
           if (u.hp === 0) events.push({ type: 'defeated', unit: u.id })
         }
         for (const u of [unit, target])
-          u.usedThisTurn.push(...(used.get(u.id) ?? []))
+          for (const key of used.get(u.id) ?? [])
+            for (const other of state.units)
+              if (
+                other === u ||
+                (other.team === u.team && key.includes(PER_TEAM + PER_PHASE))
+              )
+                other.usedThisTurn.push(key)
         // before the effects of this combat, which last through the next action; Cadenza is not another action
         if (!again) finishAction(unit)
         const w = world(state)

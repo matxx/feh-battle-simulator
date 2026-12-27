@@ -114,12 +114,15 @@ export const VOCABULARY: Vocabulary = {
       '=canto_remaining_plus_1',
       '=counts_as_rally',
       '=counts_as_refresh_skill',
+      '=double_sp',
       '=duo_cooldown',
+      '=marker_status',
       '=move_if_free',
       '=movement_type_limit',
       '=no_movement_effects',
       '=no_stack',
       '=not_in_pawns_of_loki',
+      '=not_on_refreshers',
       '=not_with_traps',
       '=range_2',
       '=re_act',
@@ -204,6 +207,7 @@ export const VOCABULARY: Vocabulary = {
     uses_per: [
       '=combat',
       '=map',
+      '=map_phase',
       '=map_turn',
       '=phase',
       '=three_turns',
@@ -319,6 +323,12 @@ export const VOCABULARY: Vocabulary = {
     total: ['=bonus', '=penalty'],
     turn: ['=number'],
     variable: ['=X', '=Y'],
+  },
+  '.from': {
+    include: ['=target'],
+    of: ['=target'],
+    who: ['=foes'],
+    within: ['number'],
   },
   '.gain': {
     columns: ['number'],
@@ -684,6 +694,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=apply_vein'],
     vein: ['*'],
   },
+  approached_by_foes: {
+    type: ['=approached_by_foes'],
+    within: ['number'],
+  },
   area_special_triggered: {
     type: ['=area_special_triggered'],
     who: ['=unit'],
@@ -796,6 +810,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=cancel_affinity'],
     who: ['=foe', '=unit'],
   },
+  cancel_attack: {
+    scope: ['=next_action'],
+    type: ['=cancel_attack'],
+  },
   canto_guidance: {
     ally_within: ['number'],
     status: ['*'],
@@ -860,7 +878,7 @@ export const VOCABULARY: Vocabulary = {
     who: ['=unit'],
   },
   copy_bonuses: {
-    from: ['=foe_with_most', '=map', '=unit'],
+    from: ['=foe_with_most', '=map', '=unit', 'object'],
     scope: ['=turn'],
     target: ['object'],
     type: ['=copy_bonuses'],
@@ -989,7 +1007,7 @@ export const VOCABULARY: Vocabulary = {
   },
   defeated: {
     type: ['=defeated'],
-    who: ['=unit'],
+    who: ['=foe', '=unit'],
   },
   desperation: {
     type: ['=desperation'],
@@ -1014,6 +1032,7 @@ export const VOCABULARY: Vocabulary = {
     within: ['number'],
   },
   disable_ally_skills: {
+    duration: ['=next_action'],
     notes: ['[]', 'object'],
     type: ['=disable_ally_skills'],
   },
@@ -1032,6 +1051,9 @@ export const VOCABULARY: Vocabulary = {
     scope: ['=combat'],
     type: ['=disable_lower_def_res'],
   },
+  disable_own_skills_in_ally_combat: {
+    type: ['=disable_own_skills_in_ally_combat'],
+  },
   disable_priority_change: {
     type: ['=disable_priority_change'],
   },
@@ -1041,6 +1063,12 @@ export const VOCABULARY: Vocabulary = {
   },
   disable_staff_full_damage: {
     type: ['=disable_staff_full_damage'],
+  },
+  disable_statuses: {
+    duration: ['=next_action'],
+    statuses: ['*', '[]'],
+    type: ['=disable_statuses'],
+    who: ['=unit'],
   },
   disable_support: {
     type: ['=disable_support'],
@@ -1069,6 +1097,11 @@ export const VOCABULARY: Vocabulary = {
   },
   duo_used: {
     type: ['=duo_used'],
+  },
+  eased_canto_control: {
+    range_1: ['number'],
+    range_2: ['number'],
+    type: ['=eased_canto_control'],
   },
   effect: {
     body: ['[]', 'object'],
@@ -1167,6 +1200,9 @@ export const VOCABULARY: Vocabulary = {
       '[]',
     ],
     within: ['number'],
+  },
+  foe_attacks_first_in_phase: {
+    type: ['=foe_attacks_first_in_phase'],
   },
   foe_desperation: {
     type: ['=foe_desperation'],
@@ -1327,6 +1363,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=initiates_after_moving'],
     who: ['=unit', '=unit or foe'],
   },
+  keep_stat_penalties: {
+    type: ['=keep_stat_penalties'],
+    who: ['=unit'],
+  },
   keyword: {
     keyword: ['*'],
     target: ['object'],
@@ -1443,6 +1483,7 @@ export const VOCABULARY: Vocabulary = {
       '=effective',
       '=foe_desperation',
       '=foe_follow_up_guarantee',
+      '=foe_foresight_snare',
       '=foe_non_special_damage_reduction',
       '=foe_non_special_miracle',
       '=foe_special_charge_bonus',
@@ -1480,6 +1521,10 @@ export const VOCABULARY: Vocabulary = {
   no_damage: {
     type: ['=no_damage'],
   },
+  no_damage_outside_combat: {
+    type: ['=no_damage_outside_combat'],
+    who: ['=unit'],
+  },
   no_defeat_this_phase: {
     type: ['=no_defeat_this_phase'],
   },
@@ -1492,6 +1537,11 @@ export const VOCABULARY: Vocabulary = {
   no_vein: {
     type: ['=no_vein'],
     veins: ['=Ice', '=Icicle', '[]'],
+  },
+  not_counted: {
+    statuses: ['*', '[]'],
+    type: ['=not_counted'],
+    who: ['=unit'],
   },
   not_in_pawns_of_loki: {
     type: ['=not_in_pawns_of_loki'],
@@ -1592,6 +1642,10 @@ export const VOCABULARY: Vocabulary = {
   prevent_area_special: {
     type: ['=prevent_area_special'],
     who: ['=foe'],
+  },
+  prevent_bonus_theft: {
+    type: ['=prevent_bonus_theft'],
+    who: ['=unit'],
   },
   prevent_counter: {
     scope: ['=combat'],
@@ -1694,6 +1748,10 @@ export const VOCABULARY: Vocabulary = {
     of: ['=unit'],
     type: ['=remove_vein'],
   },
+  removed_together: {
+    statuses: ['*', '[]'],
+    type: ['=removed_together'],
+  },
   reset_cooldown: {
     target: ['object'],
     type: ['=reset_cooldown'],
@@ -1707,6 +1765,9 @@ export const VOCABULARY: Vocabulary = {
   },
   same_hp_parity: {
     type: ['=same_hp_parity'],
+  },
+  same_range: {
+    type: ['=same_range'],
   },
   savior: {
     negated: ['boolean'],
@@ -1725,6 +1786,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=spaces_moved'],
     value: ['number'],
     who: ['=initiator', '=unit'],
+  },
+  special_accelerated: {
+    type: ['=special_accelerated'],
+    who: ['=unit'],
   },
   special_aoe: {
     percent: ['number'],
@@ -1805,6 +1870,7 @@ export const VOCABULARY: Vocabulary = {
   },
   special_reduction_uses: {
     notes: ['[]', 'object'],
+    scope: ['=combat'],
     times: ['=unlimited', 'number'],
     type: ['=special_reduction_uses'],
   },
