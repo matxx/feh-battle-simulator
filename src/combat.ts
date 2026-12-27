@@ -23,7 +23,7 @@ import { distance, type CombatView, type World } from './world.js'
 
 type StrikeKind = 'first' | 'follow_up'
 /** `area`: the Special before combat. */
-type Moment = StrikeKind | 'second' | 'area' | 'each'
+type Moment = StrikeKind | 'second' | 'area' | 'each' | 'each_follow_up'
 interface Attack {
   by: Fighter
   kind: StrikeKind
@@ -59,7 +59,8 @@ interface Fighter {
   survived: boolean
   /** The skill which did it. */
   survivedBy: string | null
-  damageTaken: number
+  /** Its Special triggered during an attack of the foe, since its last attack. */
+  defended: boolean
   uses: Map<Rule, number>
   /** Damage reduced from the foe's attacks since the last attack of the unit. */
   reducedDamage: { first: number; all: number }
@@ -151,6 +152,8 @@ class Combat {
   private d: Fighter
   private view: CombatView
   private sequence: Strike[] = []
+  /** The damage being computed is the one of a Special before combat. */
+  private beforeCombat = false
   /** Read the current HP rather than the HP at the start of combat. */
   private liveHp = false
   private extraIgnored: IgnoredEffect[] = []
@@ -205,7 +208,8 @@ class Combat {
       struck: (id) => get(id).strikes > 0,
       strikes: (id) => get(id).strikes,
       healRate: (id) => this.healRate(get(id)),
-      damageTaken: (id) => get(id).damageTaken,
+      canAttack: (id) => id === attacker.id || this.canCounter(),
+      inAreaSpecial: () => this.beforeCombat,
       savior: savior && defender.id,
       areaHits: (id) =>
         area && id === attacker.id ? 1 + area.splash.length : 0,
@@ -246,7 +250,7 @@ class Combat {
       usesSpecial: false,
       survived: false,
       survivedBy: null,
-      damageTaken: 0,
+      defended: false,
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
       fullDamage: { first: 0, all: 0 },
@@ -363,10 +367,20 @@ class Combat {
     }
     for (const f of [a, d]) {
       const foe = this.foeOf(f)
-      for (const { effect } of this.effects(f, 'hurt_before_combat')) {
-        if (effect.ifAttacks && f === d && !canCounter) continue
-        const hit = effect.who === 'unit' ? f : foe
-        hit.hp = Math.max(1, hit.hp - this.whole(effect.value, f))
+      const hurts = this.effects(f, 'hurt_before_combat').filter(
+        ({ effect }) => !(effect.ifAttacks && f === d && !canCounter),
+      )
+      for (const hit of [f, foe]) {
+        const amounts = (alone: boolean) =>
+          hurts
+            .filter(({ effect }) => this.side(f, effect.who) === hit)
+            .filter(({ effect }) => (effect.alone ?? false) === alone)
+            .map(({ effect }) => this.whole(effect.value, f))
+        const damage = Math.max(
+          amounts(false).reduce((sum, value) => sum + value, 0),
+          ...amounts(true),
+        )
+        hit.hp = Math.max(1, hit.hp - damage)
       }
     }
     for (const f of [a, d]) {
@@ -507,6 +521,13 @@ class Combat {
   }
 
   private areaDamage(): number {
+    this.beforeCombat = true
+    const damage = this.reducedArea()
+    this.beforeCombat = false
+    return damage
+  }
+
+  private reducedArea(): number {
     const { a, d } = this
     const rule = a.rules.find((r) => r.effect.type === 'special_aoe')!
     const { percent } = rule.effect as EffectOf<'special_aoe'>
@@ -542,7 +563,6 @@ class Combat {
     const { a, d } = this
     if (!this.savior) {
       d.hp = Math.max(1, d.hp - damage)
-      d.damageTaken += damage
     }
     a.triggered = true
     a.cooldown = a.maxCooldown
@@ -778,6 +798,7 @@ class Combat {
         }
         if (i === 1 && kind === 'first') this.moveCooldowns(by, 'second')
         this.moveCooldowns(by, 'each')
+        if (kind === 'follow_up') this.moveCooldowns(by, 'each_follow_up')
         this.strike(by, this.foeOf(by), kind, potent)
       }
     }
@@ -806,12 +827,18 @@ class Combat {
       by.special === 'offensive' &&
       by.cooldown === 0 &&
       !this.suffers(by, 'prevent_special')
+    by.usesSpecial = special
+    const alone =
+      special &&
+      this.effects(by, 'prevent_special_on_hit', 'on_special').some(
+        ({ effect }) => ['all', kind].includes(effect.strikes),
+      )
     const shield =
+      !alone &&
       to.special === 'defensive' &&
       to.cooldown === 0 &&
       !this.suffers(to, 'prevent_special') &&
       this.shieldPercent(to) > 0
-    by.usesSpecial = special
     to.usesSpecial = shield
     // Potent Follow is the first one when there is no other
     const firstFollowUp =
@@ -839,7 +866,7 @@ class Combat {
     const before = scales.reduce(percentOf, raw)
     let kept = before - damage
     if (left <= 0) {
-      left = this.survives(to) ? 1 : 0
+      left = this.survives(to, alone) ? 1 : 0
       if (left === 1) kept = Math.max(0, before - 1)
     }
     by.reducedDamage = { first: 0, all: 0 }
@@ -851,7 +878,6 @@ class Combat {
       to.fullDamage.first += before
     }
     to.hp = left
-    to.damageTaken += damage
 
     let healed = 0
     const rate = this.healRate(by)
@@ -886,6 +912,8 @@ class Combat {
     if (!reset) this.charge(to, shield, false)
     by.triggered ||= special
     to.triggered ||= shield
+    by.defended = false
+    to.defended ||= shield
     by.strikes++
     this.striking = null
     this.lastStriker = by
@@ -900,7 +928,8 @@ class Combat {
     })
   }
 
-  private survives(f: Fighter): boolean {
+  /** `withoutSpecial`: the foe prevents it. */
+  private survives(f: Fighter, withoutSpecial: boolean): boolean {
     if (f.hp <= 1 || f.survived) return false
     // the Special is only used when no other skill saves the unit
     const rules = this.effects(f, 'survive', 'would_die').sort(
@@ -914,9 +943,15 @@ class Combat {
     for (const { rule } of rules) {
       if (onlySpecial && rule.skillId !== f.unit.skills.special) continue
       if (rule.skillId === f.unit.skills.special) {
-        if (f.cooldown !== 0 || this.suffers(f, 'prevent_special')) continue
+        if (
+          withoutSpecial ||
+          f.cooldown !== 0 ||
+          this.suffers(f, 'prevent_special')
+        )
+          continue
         f.cooldown = f.maxCooldown
         f.triggered = true
+        f.defended = true
       }
       f.survived = true
       f.survivedBy = rule.skillId
@@ -988,11 +1023,8 @@ class Combat {
     return this.effects(f, 'dodge').map(({ effect }) => {
       const read = (x: Fighter) =>
         (x.stats ?? x.visible)[effect.stat] + x.phantom[effect.stat]
-      return clamp(
-        (read(f) - read(foe)) * effect.multiplier,
-        0,
-        effect.multiplier * 10,
-      )
+      const multiplier = Math.max(0, this.whole(effect.multiplier, f))
+      return clamp((read(f) - read(foe)) * multiplier, 0, multiplier * 10)
     })
   }
 
@@ -1135,6 +1167,9 @@ class Combat {
       if (effect.areaOnly || (effect.potentFollow && !potent)) continue
       if (special || !effect.specialOnly) fixed += this.whole(effect.value, by)
     }
+    if (by.defended)
+      for (const { effect } of this.effects(by, 'next_attack_damage'))
+        fixed += this.whole(effect.value, by)
     fixed += this.vulnerability(to)
     // two of these skills do not deal the same damage twice
     const reflected = this.effects(by, 'reflect').map(({ effect }) =>
@@ -1168,10 +1203,17 @@ class Combat {
     const ignores =
       this.neutralizes(to, 'unit_non_special_damage_reduction') ||
       this.has(by, 'ignore_reduction') ||
+      (by.defended &&
+        this.effects(by, 'next_attack_damage').some(
+          ({ effect }) => effect.ignoresReduction,
+        )) ||
       (special && this.has(by, 'ignore_reduction', 'on_special'))
-    const pierces = this.effects(by, 'pierce_reduction').map(
-      ({ effect }) => 100 - clamp(this.whole(effect.percent, by), 0, 100),
-    )
+    const pierces = [
+      ...this.effects(by, 'pierce_reduction').map(({ effect }) =>
+        clamp(this.whole(effect.percent, by), 0, 100),
+      ),
+      ...this.effects(to, 'weaken_own_reduction').map((e) => e.effect.percent),
+    ].map((percent) => 100 - percent)
     const extra = this.effects(to, 'special_reduction_twice')
     const twice = extra.length > 0
     const unlimited = extra.some(({ effect }) => effect.unlimited)
@@ -1186,6 +1228,11 @@ class Combat {
       if (effect.strikes === 'first' && kind !== 'first') continue
       if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
       if (effect.strikes === 'second_onward' && by.strikes === 0) continue
+      if (
+        effect.strikes === 'second_of_first' &&
+        !(kind === 'first' && by.strikes === 1)
+      )
+        continue
       if (effect.uses !== undefined) {
         const used = to.uses.get(rule) ?? 0
         const ofSpecial =
@@ -1205,7 +1252,15 @@ class Combat {
       if (effect.flat) flat += this.whole(effect.flat, to)
     }
     for (const percent of this.dodges(to)) add(percent, false)
-    if (shield) percents.push([this.shieldPercent(to)])
+    if (shield) {
+      percents.push([this.shieldPercent(to)])
+      for (const { effect } of this.effects(to, 'special_twice')) {
+        percents.push([this.shieldPercent(to)])
+        flat += effect.value
+      }
+      for (const { effect } of this.effects(to, 'special_block'))
+        flat += effect.value
+    }
     if (this.noDamage()) return 0
     const caps = [
       ...this.effects(to, 'damage_cap').filter((e) => !e.effect.by),

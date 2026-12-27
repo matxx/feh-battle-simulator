@@ -47,10 +47,11 @@ export function findSavior(
     )
       return false
     return used.some(({ effect }) => {
-      const { within, range, weapons } = effect
+      const { within, range, weapons, ally: only } = effect
       const foe = world.range(attacker)
       return (
         distance(unit.position, ally.position) <= within &&
+        (!only || world.targets(only, unit).includes(ally)) &&
         (range === undefined ||
           foe === (range === 'unit' ? world.range(unit) : range)) &&
         (!weapons || weapons.some((w) => isOfClass(world.hero(attacker), w)))

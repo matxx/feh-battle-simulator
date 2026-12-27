@@ -178,6 +178,8 @@ export interface UnitState {
   acted: boolean
   /** Even when another action was granted since. */
   actedThisTurn: boolean
+  /** How many times. */
+  timesActed?: number
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
   /** The same combats, with their foes. */

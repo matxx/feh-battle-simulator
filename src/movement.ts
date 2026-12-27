@@ -1,5 +1,10 @@
 /** Where a unit can go: its movement, the skills which change it, warps and Canto. */
-import type { AssistUsage, Displacement, Effect } from './compile.js'
+import {
+  isOfClass,
+  type AssistUsage,
+  type Displacement,
+  type Effect,
+} from './compile.js'
 import { isOnMap, spacesOf, terrainAt } from './terrain.js'
 import type { BattleMap, MoveType, Position, UnitState } from './types.js'
 import { distance, inDifficultArea, type World } from './world.js'
@@ -176,7 +181,11 @@ export class Movement {
     for (const ally of this.world.allies(unit)) {
       const away = distance(ally.position, unit.position)
       for (const e of this.effects(ally, 'canto_guidance'))
-        if (away <= e.allyWithin && this.world.hasStatus(unit, e.status))
+        if (
+          away <= e.allyWithin &&
+          (!e.status || this.world.hasStatus(unit, e.status)) &&
+          this.isArmedWith(unit, e.weapons)
+        )
           warps = warps.concat(
             this.spaces((p) => distance(p, ally.position) <= e.within),
           )
@@ -199,6 +208,11 @@ export class Movement {
         .concat(warps.filter((to) => this.canWarpTo(unit, to, false)))
         .map((to) => ({ to, cost: 0, warp: true })),
     ])
+  }
+
+  private isArmedWith(unit: UnitState, weapons: string[] | undefined) {
+    const hero = this.world.hero(unit)
+    return !weapons || weapons.some((name) => isOfClass(hero, name))
   }
 
   private spaces(test: (p: Position) => boolean): Position[] {
@@ -477,6 +491,13 @@ export class Movement {
             centers.some((center) => distance(center, p) <= e.within),
           ),
         )
+      } else if (e.ally) {
+        const allies = this.world.targets(e.ally, unit)
+        found.push(
+          ...this.spaces((p) =>
+            allies.some((ally) => distance(ally.position, p) <= e.within),
+          ),
+        )
       } else if (e.ofUnit)
         found.push(
           ...this.spaces(
@@ -523,7 +544,8 @@ export class Movement {
       for (const { effect: e, skillId } of this.found(ally, 'guidance')) {
         if (
           distance(ally.position, unit.position) > (e.allyWithin ?? Infinity) ||
-          !this.world.isOfMove(unit, e.move)
+          !this.world.isOfMove(unit, e.move) ||
+          !this.isArmedWith(unit, e.weapons)
         )
           continue
         const area = this.spaces((p) => distance(p, ally.position) <= e.within)

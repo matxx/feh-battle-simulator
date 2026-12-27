@@ -17,6 +17,7 @@ import { inSpecialArea } from './area.js'
 import { chosenPower, partnerBoost } from './boosts.js'
 import type { Database, Hero } from './data.js'
 import { spacesOf, terrainAt } from './terrain.js'
+import { COMBAT_STATS } from './types.js'
 import type {
   BattleMap,
   BattleState,
@@ -60,7 +61,10 @@ export interface CombatView {
   strikes(id: string): number
   /** The percentage of a healing the unit receives. */
   healRate(id: string): number
-  damageTaken(id: string): number
+  /** It attacks first, or counterattacks. */
+  canAttack(id: string): boolean
+  /** The damage being computed is the one of a Special before combat. */
+  inAreaSpecial(): boolean
   /** The unit in the place of its ally. */
   savior: string | null
   /** How many foes its Special hit before combat. */
@@ -93,6 +97,7 @@ function compare(a: number, op: Op, b: number): boolean {
 /** An Assist under way. */
 export interface AssistUse {
   user: string
+  target: string
   kinds: AssistKind[]
   restored: number
 }
@@ -183,8 +188,15 @@ export class World {
       const least = Math.min(...centers.map(read))
       centers = centers.filter((u) => read(u) === least)
     }
-    return spacesOf(this.map, (p) =>
-      centers.some(({ position }) => inVein(area, position, owner.position, p)),
+    const { at, andOf } = area
+    const others = andOf && this.targets(andOf, owner, foe)
+    return spacesOf(
+      this.map,
+      (p) =>
+        (!others || others.some((u) => distance(u.position, p) === at)) &&
+        centers.some(({ position }) =>
+          inVein(area, position, owner.position, p),
+        ),
     )
   }
 
@@ -533,9 +545,14 @@ export class World {
     filter: Target['filter'],
   ): boolean {
     if (!filter) return true
-    const { stat, op, plus = 0, per_space: perSpace = 0 } = filter
+    const { stat, op, value, plus = 0, per_space: perSpace = 0 } = filter
     const shown = (unit: UnitState) =>
-      stat === 'hp' ? unit.hp : this.visibleStats(unit)[stat]
+      stat === 'hp'
+        ? filter.max_hp
+          ? unit.stats.hp
+          : unit.hp
+        : this.visibleStats(unit)[stat]
+    if (value !== undefined) return compare(shown(u), op, value)
     const spaces = distance(u.position, owner.position)
     return compare(shown(u), op, shown(owner) + plus + perSpace * spaces)
   }
@@ -582,7 +599,9 @@ export class World {
       const center = target.of === 'foe' ? foe : owner
       if (!center) return []
       const gap = (u: UnitState) => distance(u.position, center.position)
-      const foes = this.foes(owner)
+      const foes = this.foes(owner).filter(
+        (u) => !target.yet_to_act || (!u.acted && u !== foe),
+      )
       const pool = target.cardinal
         ? foes.filter((u) =>
             this.inArea(center.position, u.position, { cardinal: true }),
@@ -618,6 +637,10 @@ export class World {
     ).filter(
       (u) =>
         (!target.acted || u.acted) &&
+        (!target.yet_to_act || !u.acted) &&
+        (!target.engaged || u.emblemSkill !== null) &&
+        (!target.range || this.range(u) === target.range) &&
+        this.isUnderMax(u, target.cooldown_from_max) &&
         (!target.partnerOrStatus ||
           u === this.partner(owner) ||
           this.hasStatus(u, target.partnerOrStatus)) &&
@@ -671,8 +694,9 @@ export class World {
       )
     }
     const anywhere = (u: UnitState) => {
-      const { status, hp } = target.or ?? {}
+      const { status, hp, support_partner: partner } = target.or ?? {}
       return (
+        (!!partner && u === this.partner(owner)) ||
         (!!status && this.hasStatus(u, status)) ||
         (!!hp && this.hpPercentIs(u, hp.op, hp.value))
       )
@@ -683,8 +707,20 @@ export class World {
         (this.inArea(center.position, u.position, target) || anywhere(u)),
     )
     const included = target.include === 'unit' ? owner : target.include && foe
-    if (included && !found.includes(included)) found.push(included)
+    if (
+      included &&
+      !found.includes(included) &&
+      this.isUnderMax(included, target.cooldown_from_max)
+    )
+      found.push(included)
     return found
+  }
+
+  /** Whether its Special cooldown is exactly this much under its maximum. */
+  private isUnderMax(unit: UnitState, minus: number | undefined): boolean {
+    return (
+      minus === undefined || unit.cooldown === this.maxCooldown(unit) - minus
+    )
   }
 
   /** At the start of a phase, or against a Duo Skill. */
@@ -818,6 +854,7 @@ export class World {
             (!condition.move || isOfClass(this.hero(u), condition.move)) &&
             (!condition.classes ||
               condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
+            (!condition.range || this.range(u) === condition.range) &&
             !(condition.differentTitle && this.shareTitle(u, subject)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
@@ -838,11 +875,33 @@ export class World {
         )
       case 'status_active':
         return this.hasStatus(subject, condition.status)
-      case 'has':
-        return some(
-          combat?.counted(subject.id, condition.what) ??
-            this.counted(subject, condition.what),
+      case 'has': {
+        const { stats = COMBAT_STATS, what } = condition
+        const counted =
+          combat?.counted(subject.id, what) ?? this.counted(subject, what)
+        return stats.some((stat) => counted[stat] > 0)
+      }
+      case 'support_hp': {
+        const partner = this.partner(owner)
+        return (
+          partner !== undefined &&
+          compare(
+            hp(partner) * 100,
+            condition.op,
+            condition.value * partner.stats.hp,
+          )
         )
+      }
+      case 'near_target':
+        return this.targets(condition.target, owner).some((u) =>
+          this.inArea(owner.position, u.position, condition),
+        )
+      case 'times_acted':
+        return compare(subject.timesActed ?? 0, condition.op, condition.value)
+      case 'can_attack':
+        return combat && combat.canAttack(subject.id)
+      case 'in_area_special':
+        return combat?.inAreaSpecial() ?? false
       case 'transformed':
         return subject.transformed
       case 'weapon': {
@@ -987,10 +1046,30 @@ export class World {
         return combat?.struck(subject.id)
       case 'assist': {
         if (!this.assist) return undefined
-        const { user, kinds } = this.assist
-        if (user !== owner.id && !condition.received) return false
+        const { user, target, kinds } = this.assist
+        const concerned = condition.received && target === owner.id
+        if (user !== owner.id && !concerned) return false
         return condition.kinds.some((k) => k === 'any' || kinds.includes(k))
       }
+      case 'ally_assist': {
+        if (!this.assist || !foe) return undefined
+        const { user, kinds } = this.assist
+        return (
+          user !== owner.id &&
+          user === foe.id &&
+          this.hasStatus(foe, condition.status) &&
+          condition.kinds.some((k) => kinds.includes(k))
+        )
+      }
+      case 'other_savior_equipped':
+        return (
+          Object.values(owner.skills)
+            .flatMap((id) => this.db.skill(id).rules)
+            .some(
+              ({ effect }) =>
+                effect.type === 'savior' && !effect.weapons?.includes('sword'),
+            ) !== condition.negated
+        )
       case 'assist_used_this_turn':
         return subject.assists.used > 0
       case 'no_assist_this_turn':
@@ -1055,15 +1134,16 @@ export class World {
       case 'can_trigger_special': {
         if (!subject.skills.special) return false
         const special = this.db.skill(subject.skills.special)
+        const saves = special.rules.some((r) => r.effect.type === 'survive')
+        if (condition.on === 'defense')
+          return special.special === 'defensive' || saves
         if (special.special !== 'none')
           return (
             special.special === 'offensive' ||
             (condition.who === 'unit_or_foe' && special.special === 'defensive')
           )
         // Miracle; otherwise a Special which is not understood
-        return special.rules.some((r) => r.effect.type === 'survive')
-          ? false
-          : undefined
+        return saves ? false : undefined
       }
     }
   }
@@ -1198,12 +1278,21 @@ export class World {
         const read = start ? combat?.startCooldown : combat?.cooldown
         return (u && (read?.(u.id) ?? u.cooldown)) ?? 0
       },
-      damageTaken: (who) => {
+      damageTaken: (who, start) => {
         const u = pick(who)
         if (!u) return 0
-        // outside combat, what is missing
-        return combat?.damageTaken(u.id) ?? u.stats.hp - u.hp
+        const left = start ? combat?.hp(u.id) : combat?.currentHp(u.id)
+        return u.stats.hp - (left ?? u.hp)
       },
+      allyAdvantage: (among) => {
+        const units = this.targets(among, owner, foe)
+        if (!changed || units.length === 0) return 0
+        const shown = (u: UnitState) => this.visibleStats(u)[changed]
+        return Math.max(...units.map(shown)) - shown(owner)
+      },
+      foesDefeated: () =>
+        (this.history.defeats ?? []).filter((team) => team !== owner.team)
+          .length,
       strikes: (who) => {
         const u = pick(who)
         return (u && combat?.strikes(u.id)) ?? 0

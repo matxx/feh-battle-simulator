@@ -317,6 +317,7 @@ export function createEngine(db: Database): Engine {
         unit.assists = { used: 0, received: 0 }
         unit.usedThisTurn = []
         unit.actedThisTurn = false
+        unit.timesActed = 0
         unit.hitByArea = false
       }
       unit.usedThisTurn = unit.usedThisTurn.filter(
@@ -638,6 +639,7 @@ export function createEngine(db: Database): Engine {
               apply.push(() => {
                 if (target.acted) return
                 finishAction(target)
+                target.timesActed!--
                 events.push({ type: 'action_ended', unit: target.id, skillId })
               })
               break
@@ -660,6 +662,55 @@ export function createEngine(db: Database): Engine {
                     kind: 'bonus',
                     stats: changed,
                   })
+              })
+              break
+            }
+            case 'bonuses_to_penalties': {
+              if (PROTECTED_MOMENTS.includes(when) && w.keepsBonuses(target))
+                break
+              // reversed by Panic, they are penalties already
+              if (w.panicked(target)) break
+              const { bonuses } = structuredClone(target)
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  // a bonus of the same moment stays
+                  if (!bonuses[stat] || target.bonuses[stat] !== bonuses[stat])
+                    continue
+                  target.bonuses[stat] = 0
+                  if (bonuses[stat] <= target.penalties[stat]) continue
+                  target.penalties[stat] = bonuses[stat]
+                  changed[stat] = bonuses[stat]
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'penalty',
+                    stats: changed,
+                  })
+              })
+              break
+            }
+            case 'copy_statuses': {
+              const from =
+                effect.from === 'unit'
+                  ? [unit]
+                  : w.living.filter((u) => u !== target)
+              const copied = new Set(from.flatMap((u) => u.positiveStatuses))
+              apply.push(() => {
+                for (const status of copied) {
+                  if (target.positiveStatuses.includes(status)) continue
+                  target.positiveStatuses.push(status)
+                  events.push({
+                    type: 'status',
+                    unit: target.id,
+                    ...source,
+                    status,
+                    positive: true,
+                  })
+                }
               })
               break
             }
@@ -1287,7 +1338,12 @@ export function createEngine(db: Database): Engine {
     const kinds = use.usage.kinds.filter(
       (k) => staff || (k !== 'heal' && k !== 'charge'),
     )
-    const assist: AssistUse = { user: unit.id, kinds, restored: 0 }
+    const assist: AssistUse = {
+      user: unit.id,
+      target: target.id,
+      kinds,
+      restored: 0,
+    }
     const hp = target.hp
     runMoment(state, events, [{ unit, when: 'assist', foe: target }], {
       assist,
@@ -1302,7 +1358,10 @@ export function createEngine(db: Database): Engine {
       events,
       [
         { unit, when: 'after_assist', foe: target },
-        { unit: target, when: 'after_assist', foe: unit },
+        // the target, and those whose skills are about the Assists of the others
+        ...[target, ...w.allies(unit).filter((u) => u !== target)].map(
+          (ally) => ({ unit: ally, when: 'after_assist' as const, foe: unit }),
+        ),
       ],
       { assist },
     )
@@ -1796,6 +1855,7 @@ export function createEngine(db: Database): Engine {
   function finishAction(unit: UnitState) {
     unit.acted = true
     unit.actedThisTurn = true
+    unit.timesActed = (unit.timesActed ?? 0) + 1
     unit.penalties = zero()
     unit.negativeStatuses = []
   }

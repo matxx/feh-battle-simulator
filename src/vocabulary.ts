@@ -31,8 +31,12 @@ export const VOCABULARY: Vocabulary = {
     all: ['[]', 'object'],
     any: ['[]', 'object'],
   },
+  '.ally_advantage': {
+    who: ['=allies'],
+    within: ['number'],
+  },
   '.ally_hp': {
-    op: ['=≥'],
+    op: ['=≤', '=≥'],
     value: ['number'],
   },
   '.also': {
@@ -68,11 +72,17 @@ export const VOCABULARY: Vocabulary = {
     who: ['=allies', '=foes', '=support_partner'],
     within: ['number'],
   },
+  '.and_of': {
+    otherwise: ['object'],
+    who: ['=partner_or_ally'],
+    within: ['number'],
+  },
   '.any': {
     all: ['[]', 'object'],
     any: ['[]', 'object'],
   },
   '.area': {
+    and_of: ['object'],
     at: ['number'],
     cardinal: ['boolean'],
     cross: ['number'],
@@ -206,9 +216,12 @@ export const VOCABULARY: Vocabulary = {
     value: ['object'],
   },
   '.count': {
+    acted: ['boolean'],
     acted_this_turn: ['boolean'],
-    classes: ['=staff', '@move', '[]'],
+    classes: ['=beast', '=dragon', '=staff', '@move', '[]'],
     columns: ['number'],
+    engaged: ['boolean'],
+    filter: ['object'],
     hp: ['object'],
     include: ['=target', '=unit'],
     map: ['boolean'],
@@ -223,10 +236,12 @@ export const VOCABULARY: Vocabulary = {
     within: ['number'],
   },
   '.filter': {
-    op: ['=<', '=≤'],
+    max_hp: ['boolean'],
+    op: ['=<', '=≤', '=≥'],
     per_space: ['number'],
     plus: ['number'],
     stat: ['=hp', '@stat'],
+    value: ['number'],
   },
   '.for': {
     cardinal: ['boolean'],
@@ -234,6 +249,7 @@ export const VOCABULARY: Vocabulary = {
     filter: ['object'],
     include: ['=unit'],
     map: ['boolean'],
+    move: ['@move', '[]'],
     or: ['object'],
     otherwise: ['object'],
     partner_or_status: ['*'],
@@ -246,10 +262,11 @@ export const VOCABULARY: Vocabulary = {
     without: ['*'],
   },
   '.formula': {
+    ally_advantage: ['object'],
     among: ['object'],
     at: ['=start_of_combat'],
     count: ['object'],
-    damage_taken: ['=unit'],
+    damage_taken: ['=foe', '=unit'],
     difference: ['=compared', '@stat'],
     distance: ['=foe'],
     dragonflowers: ['=unit'],
@@ -271,7 +288,8 @@ export const VOCABULARY: Vocabulary = {
     term: ['object'],
     top: ['number'],
     total: ['=bonus', '=penalty'],
-    variable: ['=Y'],
+    turn: ['=number'],
+    variable: ['=X', '=Y'],
   },
   '.gain': {
     columns: ['number'],
@@ -284,10 +302,13 @@ export const VOCABULARY: Vocabulary = {
   '.greatest': {
     among: ['object'],
     at: ['=start_of_combat'],
+    damage_taken: ['=combat_target', '=foe'],
     of: ['=foe', '=unit', '[]'],
+    percent: ['number'],
     spaces_moved: ['=unit'],
     stat: ['@stat'],
     sum: ['[]', 'object'],
+    term: ['object'],
     total: ['=bonus'],
     turn: ['=number'],
   },
@@ -303,6 +324,10 @@ export const VOCABULARY: Vocabulary = {
     op: ['==', '=≤', '=≥'],
     value: ['number'],
   },
+  '.multiplier': {
+    expr: ['*'],
+    formula: ['object'],
+  },
   '.only_if': {
     all: ['[]', 'object'],
     any: ['[]', 'object'],
@@ -310,11 +335,13 @@ export const VOCABULARY: Vocabulary = {
   '.or': {
     hp: ['object'],
     status: ['*'],
+    support_partner: ['boolean'],
   },
   '.otherwise': {
     at: ['=start_of_battle'],
-    highest: ['@stat', '[]'],
+    highest: ['=hp', '@stat', '[]'],
     max_hp: ['boolean'],
+    only_one: ['boolean'],
     within: ['number'],
   },
   '.percent': {
@@ -334,8 +361,9 @@ export const VOCABULARY: Vocabulary = {
     distance: ['=foe'],
     dragonflowers: ['=unit'],
     each: ['=bonus', '=penalty'],
+    foes_defeated: ['=phase'],
     great_talent: ['@stat', '[]'],
-    max_cooldown: ['=foe', '=unit'],
+    max_cooldown: ['=foe', '=unit', '=unit_or_ally'],
     of: ['=changed', '=combat_target', '=foe', '=unit', '[]'],
     percent: ['number'],
     spaces_moved: ['=initiator'],
@@ -345,11 +373,13 @@ export const VOCABULARY: Vocabulary = {
     term: ['object'],
     titles: ['object'],
     total: ['=bonus', '=penalty'],
+    turn: ['=number'],
     variable: ['=X', '=Y'],
   },
   '.quotient': {
     among: ['object'],
     total: ['=bonus'],
+    variable: ['=X'],
   },
   '.skill': {
     effects: ['[]', 'object'],
@@ -380,6 +410,7 @@ export const VOCABULARY: Vocabulary = {
     strikes: ['=unit'],
     term: ['object'],
     total: ['=bonus'],
+    turn: ['=number'],
     variable: ['=A', '=B', '=X', '=Y'],
   },
   '.target': {
@@ -389,6 +420,8 @@ export const VOCABULARY: Vocabulary = {
     cardinal: ['boolean'],
     closest_to_foes: ['boolean'],
     columns: ['number'],
+    cooldown_from_max: ['number'],
+    engaged: ['boolean'],
     exclude: ['=refreshers', '=target', '[]'],
     filter: ['object'],
     highest: ['=hp', '@stat', '[]'],
@@ -398,9 +431,11 @@ export const VOCABULARY: Vocabulary = {
     move: ['@move', '[]'],
     of: ['=another_foe', '=foe', '=target', '=unit_and_target'],
     only_one: ['boolean'],
+    or: ['object'],
     or_status: ['*'],
     or_unit: ['boolean'],
     otherwise: ['object'],
+    range: ['number'],
     rows: ['number'],
     same_title: ['boolean'],
     scope: ['=after_their_combat', '=next_action', '=turn'],
@@ -448,6 +483,7 @@ export const VOCABULARY: Vocabulary = {
     within: ['number'],
     without: ['*'],
     without_ranged_cavalry: ['boolean'],
+    yet_to_act: ['boolean'],
   },
   '.term': {
     among: ['object'],
@@ -459,14 +495,17 @@ export const VOCABULARY: Vocabulary = {
     hp_restored: ['=target'],
     max_cooldown: ['=unit'],
     max_hp: ['=ally', '=foe', '=unit'],
+    min: ['number'],
     of: ['=foe', '=unit', '[]'],
+    spaces_moved: ['=initiator'],
     stat: ['=hp', '@stat'],
-    sum: ['[]', 'object'],
+    sum: ['[]', 'number', 'object'],
     total: ['=bonus', '=penalty'],
     total_damage_taken: ['object'],
     variable: ['=X', '=Y'],
   },
   '.titles': {
+    map: ['boolean'],
     who: ['=allies'],
     within: ['number'],
   },
@@ -533,6 +572,12 @@ export const VOCABULARY: Vocabulary = {
   },
   allies_can_enter: {
     type: ['=allies_can_enter'],
+  },
+  ally_assist_used: {
+    kinds: ['=Rally', '=movement', '[]'],
+    notes: ['*', '[]'],
+    status: ['*'],
+    type: ['=ally_assist_used'],
   },
   ally_hit_first: {
     type: ['=ally_hit_first'],
@@ -635,6 +680,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=bonus'],
     value: ['=X', 'number', 'object'],
   },
+  bonuses_to_penalties: {
+    target: ['object'],
+    type: ['=bonuses_to_penalties'],
+  },
   cadenza: {
     area: ['object'],
     negated: ['boolean'],
@@ -645,17 +694,22 @@ export const VOCABULARY: Vocabulary = {
     type: ['=cadenza'],
     who: ['=unit'],
   },
+  can_attack: {
+    type: ['=can_attack'],
+    who: ['=unit'],
+  },
   can_follow_up: {
     at: ['=combat'],
     negated: ['boolean'],
     type: ['=can_follow_up'],
-    who: ['=foe', '=unit', '=unit_or_ally'],
+    who: ['=ally', '=foe', '=unit', '=unit_or_ally'],
   },
   can_transform: {
     type: ['=can_transform'],
   },
   can_trigger_special: {
     notes: ['*', '[]'],
+    on: ['=defense'],
     type: ['=can_trigger_special'],
     who: ['=ally', '=foe', '=unit', '=unit_or_ally', '=unit_or_foe'],
   },
@@ -663,6 +717,7 @@ export const VOCABULARY: Vocabulary = {
     ally_within: ['number'],
     status: ['*'],
     type: ['=canto_guidance'],
+    weapons: ['=beast', '=dragon', '[]'],
     within: ['number'],
   },
   canto_triggered: {
@@ -686,9 +741,11 @@ export const VOCABULARY: Vocabulary = {
       '=Special triggers before combat',
       "=ally's first attack",
       "=each of unit's attacks",
+      "=each of unit's follow-up attacks",
       "=each of unit's or ally's attacks",
       "=foe's first attack",
       "=foe's first attack and before foe's first follow-up attack",
+      "=foe's first follow-up attack",
       "=foe's second strike",
       "=foe's second strike as well; grants Special cooldown count-1 to unit before foe's first follow-up attack",
       "=unit's first attack",
@@ -709,6 +766,11 @@ export const VOCABULARY: Vocabulary = {
   cooldown_frozen: {
     type: ['=cooldown_frozen'],
     who: ['=unit'],
+  },
+  copy_bonuses: {
+    from: ['=map', '=unit'],
+    target: ['object'],
+    type: ['=copy_bonuses'],
   },
   count_compare: {
     expr: ['*'],
@@ -790,6 +852,7 @@ export const VOCABULARY: Vocabulary = {
       '=follow_up',
       '=next',
       '=none',
+      '=second_of_first',
       '=second_onward',
     ],
     type: ['=damage_reduction'],
@@ -827,6 +890,10 @@ export const VOCABULARY: Vocabulary = {
   destroy_ice: {
     rows: ['number'],
     type: ['=destroy_ice'],
+  },
+  destroy_structure: {
+    structure: ['=Safety Fence (O)'],
+    type: ['=destroy_structure'],
   },
   difficult_terrain: {
     diagonal: ['boolean'],
@@ -868,7 +935,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=divine_vein_rules'],
   },
   dodge: {
-    multiplier: ['number'],
+    multiplier: ['number', 'object'],
     type: ['=dodge'],
   },
   dragonflowers: {
@@ -917,7 +984,7 @@ export const VOCABULARY: Vocabulary = {
   entered_combat_this_turn: {
     negated: ['boolean'],
     type: ['=entered_combat_this_turn'],
-    who: ['=unit'],
+    who: ['=foe', '=unit'],
   },
   even_turn: {
     type: ['=even_turn'],
@@ -955,6 +1022,7 @@ export const VOCABULARY: Vocabulary = {
   },
   foe_attacks_ally: {
     range: ['=unit', 'number'],
+    target: ['object'],
     type: ['=foe_attacks_ally'],
     weapons: [
       '=beast',
@@ -1011,6 +1079,7 @@ export const VOCABULARY: Vocabulary = {
   },
   full_potent_follow: {
     type: ['=full_potent_follow'],
+    variables: ['object'],
   },
   grant: {
     additional: ['boolean'],
@@ -1039,25 +1108,32 @@ export const VOCABULARY: Vocabulary = {
     move: ['@move', '[]'],
     type: ['=guidance'],
     unobstructed: ['boolean'],
+    weapons: ['=beast', '=dragon', '[]'],
     within: ['number'],
   },
   has_bonuses: {
     type: ['=has_bonuses'],
     who: ['=foe'],
   },
+  has_penalties: {
+    stats: ['@stat', '[]'],
+    type: ['=has_penalties'],
+    who: ['=foe'],
+  },
   has_special: {
     negated: ['boolean'],
     type: ['=has_special'],
-    who: ['=foe'],
+    who: ['=ally', '=foe', '=unit'],
   },
   heal: {
     notes: ['[]', 'object'],
     scope: ['=after_combat', '=combat'],
     target: ['object'],
+    timing: ['=special_triggers'],
     type: ['=heal'],
     uses: ['number'],
     uses_per: ['=combat'],
-    value: ['=X', '=Y', 'number', 'object'],
+    value: ['=X', '=Y', '=Z', 'number', 'object'],
   },
   hit_by_area_special: {
     type: ['=hit_by_area_special'],
@@ -1082,6 +1158,9 @@ export const VOCABULARY: Vocabulary = {
     destructible: ['boolean'],
     type: ['=impassable'],
     who: ['=foes'],
+  },
+  in_area_special: {
+    type: ['=in_area_special'],
   },
   inflict: {
     additional: ['boolean'],
@@ -1149,9 +1228,10 @@ export const VOCABULARY: Vocabulary = {
     columns: ['number'],
     different_title: ['boolean'],
     entered_combat: ['boolean'],
-    kinds: ['=beast', '=dragon', '[]'],
+    kinds: ['=beast', '=dragon', '=magic', '=staff', '@move', '@weapon', '[]'],
     move: ['@move'],
     negated: ['boolean'],
+    range: ['number'],
     rows: ['number'],
     status: ['*'],
     type: ['=near_ally'],
@@ -1174,6 +1254,12 @@ export const VOCABULARY: Vocabulary = {
     notes: ['*', '[]'],
     type: ['=near_support_pair'],
     within: ['number'],
+  },
+  near_target: {
+    columns: ['number'],
+    rows: ['number'],
+    target: ['object'],
+    type: ['=near_target'],
   },
   near_terrain: {
     terrain: ['=defensive', '=difficult', '=impassable', '=vein', '[]'],
@@ -1222,10 +1308,15 @@ export const VOCABULARY: Vocabulary = {
       '=unit_non_special_miracle',
       '=unit_special_charge_penalty',
     ],
-    who: ['=foe', '=target_ally', '=unit', '=unit_or_ally'],
+    who: ['=ally', '=foe', '=target_ally', '=unit', '=unit_or_ally'],
   },
   neutralize_extra_movement: {
     type: ['=neutralize_extra_movement'],
+  },
+  next_attack_damage: {
+    ignores_reduction: ['boolean'],
+    type: ['=next_attack_damage'],
+    value: ['object'],
   },
   no_assist_this_turn: {
     type: ['=no_assist_this_turn'],
@@ -1269,6 +1360,9 @@ export const VOCABULARY: Vocabulary = {
     type: ['=only_beast_dragon_adjacent'],
     who: ['=unit'],
   },
+  other_savior_equipped: {
+    type: ['=other_savior_equipped'],
+  },
   own_weapon: {
     type: ['=own_weapon'],
     who: ['=unit'],
@@ -1307,7 +1401,7 @@ export const VOCABULARY: Vocabulary = {
     notes: ['*', '[]'],
     spd: ['number'],
     type: ['=potent_check'],
-    who: ['=unit', '=unit_or_ally'],
+    who: ['=ally', '=unit', '=unit_or_ally'],
   },
   potent_follow: {
     keyword: ['*'],
@@ -1319,7 +1413,7 @@ export const VOCABULARY: Vocabulary = {
     scope: ['=combat'],
     target: ['object'],
     type: ['=precombat_damage'],
-    value: ['number', 'object'],
+    value: ['=X', 'number', 'object'],
     variables: ['object'],
   },
   precombat_heal: {
@@ -1346,13 +1440,22 @@ export const VOCABULARY: Vocabulary = {
     type: ['=prevent_heal'],
     who: ['=foe', '=unit'],
   },
+  prevent_own_area_special: {
+    type: ['=prevent_own_area_special'],
+  },
   prevent_savior: {
     type: ['=prevent_savior'],
     who: ['=unit'],
   },
   prevent_special: {
+    scope: ['=combat'],
     type: ['=prevent_special'],
-    who: ['=foe'],
+    who: ['=foe', '=unit'],
+  },
+  prevent_special_on_hit: {
+    scope: ['=combat'],
+    strikes: ['=follow_up'],
+    type: ['=prevent_special_on_hit'],
   },
   prevent_warp: {
     from: ['boolean'],
@@ -1453,6 +1556,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=special_before_combat'],
     who: ['=unit'],
   },
+  special_block: {
+    type: ['=special_block'],
+    value: ['number'],
+  },
   special_charge: {
     duration: ['=next_action'],
     notes: ['[]', 'object'],
@@ -1526,6 +1633,13 @@ export const VOCABULARY: Vocabulary = {
     notes: ['*', '[]'],
     type: ['=special_triggers'],
     who: ['=ally', '=foe', '=unit', '=unit_or_ally'],
+  },
+  special_twice: {
+    type: ['=special_twice'],
+    value: ['number'],
+  },
+  staff_full_damage: {
+    type: ['=staff_full_damage'],
   },
   staff_heal: {
     type: ['=staff_heal'],
@@ -1624,6 +1738,11 @@ export const VOCABULARY: Vocabulary = {
   style_unique: {
     type: ['=style_unique'],
   },
+  support_hp: {
+    op: ['=≤'],
+    type: ['=support_hp'],
+    value: ['number'],
+  },
   support_on_map: {
     negated: ['boolean'],
     rank: ['=S+'],
@@ -1659,6 +1778,11 @@ export const VOCABULARY: Vocabulary = {
   },
   that_turn: {
     type: ['=that_turn'],
+  },
+  times_acted: {
+    op: ['=≤'],
+    type: ['=times_acted'],
+    value: ['number'],
   },
   transform: {
     type: ['=transform'],
@@ -1713,6 +1837,7 @@ export const VOCABULARY: Vocabulary = {
     or_status: ['*'],
     space_with: ['=ally', '=defensive', '=difficult', '=vein', '[]'],
     space_within: ['number'],
+    target: ['object'],
     type: ['=warp'],
     vein: ['boolean'],
     within: ['number'],
@@ -1725,6 +1850,11 @@ export const VOCABULARY: Vocabulary = {
   },
   warp_unobstructed: {
     type: ['=warp_unobstructed'],
+  },
+  weaken_own_reduction: {
+    notes: ['[]', 'object'],
+    percent: ['number'],
+    type: ['=weaken_own_reduction'],
   },
   weapon: {
     negated: ['boolean'],

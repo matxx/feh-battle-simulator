@@ -218,7 +218,11 @@ definition in the descriptions.
 4. Every other effect reads the in-combat stats. "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
    Effects on the necessary Spd difference add up with this 5.
-6. "As combat begins" damage.
+6. "As combat begins" damage. The effects which do "not stack with other" ones are not added: the highest of them, or
+   the sum of the others when it is higher.
+
+"Total damage dealt to foe" is what is missing from its HP at that moment, even before this combat: the Japanese texts
+say ＨＰ減少量, the amount of HP lost.
 
 ## Strikes
 
@@ -239,6 +243,10 @@ definition in the descriptions.
 - "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
+- [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
+  Pavise: "if foe's attack can trigger unit's Special" is true for both.
+- "Unit's next attack" after such a Special: the first strike of the unit after the one it reduced.
+- "Special triggers twice, then reduces damage by X": its percentage applies twice, then X is a fixed reduction.
 - "Sets damage before damage reduction as foe's HP - 1" is a minimum, read before the reductions of the foe.
 
 ## After combat
@@ -247,6 +255,9 @@ Penalties and negative statuses of the attacker end, then "after combat" effects
 before any effect. Healing and damage add up and never defeat.
 
 Bonuses last until the next phase of their team, penalties until the unit has acted.
+
+"Converts bonuses into penalties": each bonus ends, and becomes a penalty of the same value if it is greater than the
+current one. Bonuses already reversed by Panic stay as they are.
 
 ### Movement after combat
 
@@ -334,6 +345,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 
 The sources above do not settle these points:
 
+- whether the other effects of a defensive Special also happen twice when it "triggers twice" (only its reduction here);
+- whether an effect "as combat begins" which does not stack replaces the others or is added to those without this note
+  (the highest of the two here);
+- whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
+- whether copied statuses include those given at the same moment (they do not here);
 - when a skill which does "not trigger again for 2 turns after triggering" is back: used on the turn 2, it is ready on the
   turn 5 here;
 - "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is

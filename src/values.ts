@@ -75,6 +75,10 @@ type Formula =
       /** The cooldown at the start of the combat. */
       start?: boolean
     }
+  /** The highest value of the stat being changed in an area, minus the one of the unit. */
+  | { type: 'ally_advantage'; among: Target }
+  /** By the team of the unit, during this phase. */
+  | { type: 'foes_defeated' }
   /** By the Assist just used. */
   | { type: 'hp_restored' }
   /** Read by the owner of a skill which concerns another unit: see `bind` in world.ts. */
@@ -134,7 +138,12 @@ function wrap(
 }
 
 const side = (who: unknown): Side | null =>
-  who === 'unit' || who === 'foe' ? who : null
+  who === 'unit' || who === 'foe'
+    ? who
+    : // for an ally, the group already put it in the place of the unit
+      who === 'unit_or_ally'
+      ? 'unit'
+      : null
 const kindOf = (name: unknown): Kind =>
   name === 'bonus' ? 'bonuses' : 'penalties'
 
@@ -192,6 +201,13 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
   }
+  if ('ally_advantage' in node) {
+    const target = reader.target(node.ally_advantage as Raw)
+    return target && reader.changed
+      ? { type: 'ally_advantage', among: target }
+      : null
+  }
+  if ('foes_defeated' in node) return { type: 'foes_defeated' }
   if ('distance' in node) return { type: 'distance' }
   if ('hp_restored' in node) return { type: 'hp_restored' }
   if ('status_types' in node) return { type: 'status_types' }
@@ -367,7 +383,10 @@ export interface ValueContext {
   spacesMoved(who: Side | 'initiator'): number
   maxCooldown(who: Side): number
   cooldown(who: Side, start?: boolean): number
-  damageTaken(who: Side): number
+  /** What is missing from its HP. */
+  damageTaken(who: Side, start?: boolean): number
+  allyAdvantage(among: Target): number
+  foesDefeated(): number
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
   dragonflowers(who: Side): number
@@ -472,7 +491,11 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'cooldown':
       return ctx.cooldown(node.who, node.start) * 100
     case 'damage_taken':
-      return ctx.damageTaken(node.who) * 100
+      return ctx.damageTaken(node.who, node.start) * 100
+    case 'ally_advantage':
+      return ctx.allyAdvantage(node.among) * 100
+    case 'foes_defeated':
+      return ctx.foesDefeated() * 100
     case 'strikes':
       return ctx.strikes(node.who) * 100
     case 'dragonflowers':
