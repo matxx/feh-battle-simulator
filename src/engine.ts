@@ -65,6 +65,8 @@ interface Hurt {
 }
 
 interface MomentOptions {
+  /** These effects only. */
+  only?: Rule['effect']['type'][]
   combat?: CombatView
   hurt?: Hurt[]
   assist?: AssistUse
@@ -100,6 +102,9 @@ export interface Engine {
     arena?: boolean,
   ): Stats
 }
+
+/** What False Start stops: not the start of a player or enemy phase. */
+const TURN_STARTS = new Set<When>(['turn_start', 'turn_start_late'])
 
 /** "After start-of-turn skills trigger", or a Duo Skill. */
 const PROTECTED_MOMENTS: When[] = [
@@ -347,6 +352,11 @@ export function createEngine(db: Database): Engine {
         ),
         { hurt },
       )
+    const stopped = state.units.filter(
+      (unit) =>
+        unit.team === state.phase &&
+        world(state).hasStatus(unit, 'False Start'),
+    )
     run(
       ['turn_start', 'phase_start'],
       ['phase_start', 'foe_phase_start'],
@@ -356,6 +366,17 @@ export function createEngine(db: Database): Engine {
       ['turn_start_late', 'phase_start_late'],
       ['phase_start_late', 'foe_phase_start_late'],
     )
+    // once False Start is neutralized, the healing and damage it stopped
+    const freed = stopped.filter(
+      (unit) => !world(state).hasStatus(unit, 'False Start'),
+    )
+    if (freed.length > 0)
+      runMoment(
+        state,
+        events,
+        freed.map((unit) => ({ unit, when: 'turn_start' })),
+        { only: ['heal', 'hurt'] },
+      )
   }
 
   /** The enemies which come on this turn, or could not come before. */
@@ -395,12 +416,30 @@ export function createEngine(db: Database): Engine {
       )
   }
 
+  /** False Start: only the transformation, the Duo Skills and the statuses still work at the start of a turn. */
+  function isFalseStart(w: World, unit: UnitState, rule: Rule): boolean {
+    return (
+      TURN_STARTS.has(rule.when) &&
+      !['transform', 'duo_reset'].includes(rule.effect.type) &&
+      !db.status(rule.skillId) &&
+      w.hasStatus(unit, 'False Start')
+    )
+  }
+
   /** Run the effects of a moment outside combat. All are decided on the state before any of them applies. */
   function runMoment(
     state: BattleState,
     events: BattleEvent[],
     moments: { unit: UnitState; when: When; foe?: UnitState }[],
-    { combat, hurt = [], assist, spared, before, rewarded }: MomentOptions = {},
+    {
+      combat,
+      hurt = [],
+      assist,
+      spared,
+      before,
+      rewarded,
+      only,
+    }: MomentOptions = {},
   ) {
     const w = world(state)
     w.assist = assist ?? null
@@ -423,7 +462,14 @@ export function createEngine(db: Database): Engine {
     const turns = moments.flatMap(({ unit, when, foe }): Turn[] => {
       if (foe && when === 'after_combat')
         return [{ unit, foe, when, rules: w.combatRules(unit, foe) }]
-      const rules = w.rules(unit).filter((r) => r.when === when)
+      const rules = w
+        .rules(unit)
+        .filter(
+          (r) =>
+            r.when === when &&
+            !isFalseStart(w, unit, r) &&
+            (!only || only.includes(r.effect.type)),
+        )
       return [
         { unit, foe, when, rules: rules.filter((r) => !r.group) },
         // "at start of turn, for allies within 2 spaces": each of them has the effect

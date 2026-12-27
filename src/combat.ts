@@ -555,7 +555,7 @@ class Combat {
     const base = Math.max(0, a.visible.atk - this.mitigation(a, d, d.visible))
     let fixed = 0
     for (const { effect } of this.effects(a, 'damage')) {
-      if (effect.firstFollowUp || effect.potentFollow) continue
+      if (effect.first || effect.firstFollowUp || effect.potentFollow) continue
       if (effect.specialOnly || effect.areaOnly || effect.value.aoe)
         fixed += this.whole(effect.value, a)
     }
@@ -1181,6 +1181,7 @@ class Combat {
     for (const { rule, effect } of this.effects(by, 'damage')) {
       if (
         !effect.specialOnly &&
+        !effect.first &&
         !effect.firstFollowUp &&
         !effect.potentFollow &&
         !effect.areaOnly &&
@@ -1228,6 +1229,7 @@ class Combat {
       damage += Math.trunc(boost / 100)
     }
     for (const { effect } of this.effects(by, 'damage')) {
+      if (effect.first && kind !== 'first') continue
       if (effect.firstFollowUp && !firstFollowUp) continue
       if (effect.areaOnly || (effect.potentFollow && !potent)) continue
       if (!effect.specialOnly) fixed += this.whole(effect.value, by)

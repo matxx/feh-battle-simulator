@@ -24,7 +24,15 @@ import {
 
 export interface Target {
   /** `both`: the user of an Assist and its target. */
-  who: 'unit' | 'foe' | 'both' | 'allies' | 'foes' | 'nearest_foes' | 'giver'
+  who:
+    | 'unit'
+    | 'foe'
+    | 'both'
+    | 'allies'
+    | 'foes'
+    | 'nearest_foes'
+    | 'nearest_allies'
+    | 'giver'
   /** With `giver`, the owner of a skill which concerns another unit: set by `bind` in world.ts. */
   id?: string
   include?: Side | 'both'
@@ -110,9 +118,14 @@ export interface Target {
   partnerOrStatus?: string
   /** Never cavalry with Range = 2. */
   notRangedCavalry?: boolean
-  /** Among those of the area with the same Range, the ones with the lowest stat. */
-  lowest?: CombatStat[]
+  /** The ones of the area with the lowest total of these stats; `by_range`: among those with the same Range. */
+  lowest?: Stat[]
   by_range?: boolean
+  /** Not of these classes. */
+  other_than?: string[]
+  /** With at least this much in bonuses. */
+  total_bonuses?: number
+  special_ready?: boolean
   /** Equipped with a Savior skill. */
   savior_skill?: boolean
   /** With this many positive statuses, or the most of them. */
@@ -163,6 +176,10 @@ export type Condition =
     }
   | { type: 'range'; who: Side; range: number }
   | { type: 'distance'; op: Op; spaces: number }
+  /** The two units are in the same row or column. */
+  | { type: 'cardinal'; negated: boolean }
+  /** How many units of its team were defeated. */
+  | { type: 'allies_defeated'; op: Op; value: number }
   | { type: 'near_support'; within: number }
   | { type: 'support_on_map'; negated: boolean; rank?: string }
   /** Two allies of the unit which are partners. */
@@ -185,6 +202,8 @@ export type Condition =
       range?: number
       /** Without a title in common. */
       differentTitle?: boolean
+      /** Not of these classes. */
+      otherThan?: string[]
     }
   | {
       type: 'adjacent_allies'
@@ -324,6 +343,7 @@ export type Condition =
       terrain: TerrainKind[]
     }
   | { type: 'entered_combat'; who: Side; negated: boolean }
+  | { type: 'entered_combat_this_phase'; who: Side; negated: boolean }
   /** The unit is in this combat in the place of an ally. */
   | { type: 'savior'; who: Side | 'any'; negated: boolean }
   /** This combat is a Cadenza of the unit. */
@@ -553,11 +573,12 @@ export type Effect =
         | 'follow_up_preventions'
         | 'counter_preventions'
     }
-  /** `firstFollowUp`: only the first follow-up attack. */
+  /** `first`: only the first attack; `firstFollowUp`: only the first follow-up attack. */
   | {
       type: 'damage'
       value: Value
       specialOnly: boolean
+      first?: boolean
       firstFollowUp?: boolean
       potentFollow?: boolean
       /** Only the damage of the Special before combat. */
@@ -1034,7 +1055,8 @@ const HARMLESS_NOTES = [
   /^resets at end of combat$/i,
   /^excluding guaranteed or prevented follow-ups$/,
   /^calculates each stat independently$/,
-  /^does not stack with (other )?non-Special effects that allow unit to survive with 1 HP if foe's attack would reduce (unit's )?HP to 0$/,
+  /^does not stack with (other )?non-Special effects that allow unit to survive with 1 HP if foe's attack would reduce (unit's )?HP to 0$/i,
+  /^Special cooldown charge granted even if foe's attack deals 0 damage$/i,
   /^unless space is impassable terrain$/,
   /^cannot exceed the foe's maximum Special cooldown$/,
   // Feud disables the skill itself
@@ -1087,12 +1109,18 @@ const HARMLESS_NOTES = [
   /^Only the Undefended status is neutralized, does not neutralize effects such as/,
   /^excluding when (unit's Savior effect triggers|foe triggers "Savior")$/i,
   /^if unit triggers Savior, value is treated as \d+$/,
-  /^only highest value applied$/,
+  /^only highest value applied$/i,
   /^does not stack$/i,
   /^moving over (this|these) spaces? costs \+1 movement$/,
   /^does not apply to "cannot be slowed by terrain" effects$/,
   /^movement cost cannot exceed unit's allowed movement$/,
-  /^excluding area-of-effect Specials$/,
+  /^(excluding|excludes) area-of-effect Specials$/i,
+  // the actions given after a combat are decided once the units have moved
+  /^If a skill that moves unit after combat is used, references unit's position after that movement occurs$/i,
+  // the arena scores
+  /^If unit is 5★(, | and )level 40\b.* treats unit's stats as \d+ in modes like Arena$/,
+  // the effects of a moment are all decided on the same state
+  /^If False Start is inflicted at the same time that start-of-turn effects trigger for the opponent\b/,
   /^"?first attack"? normally means/,
   /^from skills like Fortify, Rally, etc\.?$/,
   /^otherwise, unit reverts$/,
@@ -1109,7 +1137,7 @@ const HARMLESS_NOTES = [
   // the effects of a moment are all decided before any of them applies
   /^(does not apply to|excludes) ?【?Penalty】? effects (that are|being) applied at the same time$/,
   /^neutralizes the first applicable Penalty effects on unit's or ally's list of active effects$/,
-  /^even if foe initiates combat, unit attacks twice$/,
+  /^even if foe initiates combat, unit attacks twice$/i,
   /^triggers even if 0 damage is dealt\.?$/i,
   /^cannot exceed (the )?foe's maximum Special cooldown\.?$/i,
   /^max \d+%$/,
@@ -1268,8 +1296,8 @@ export function compileSkill(
   return skill
 }
 
-/** Known by the engine: Panic changes the bonuses themselves, Isolation stops the Assists. */
-const EXECUTED_STATUSES = ['Panic', 'Isolation']
+/** Known by the engine: Panic changes the bonuses, Isolation stops the Assists, False Start the start of the turn. */
+const EXECUTED_STATUSES = ['Panic', 'Isolation', 'False Start']
 
 /** Run a status from its definition. */
 export function compileStatus(name: string, body: unknown[]): CompiledSkill {
@@ -1557,7 +1585,9 @@ class Compiler {
       return
     }
     // the limit of a sentence is on its last effect: the others are not concerned
-    const limited = hasLimit(node.effects?.at(-1) ?? {})
+    const limited = [node, node.also?.at(-1)].some((n) =>
+      hasLimit(n?.effects?.at(-1) ?? {}),
+    )
     const own = ((node.notes ?? []) as Node[]).filter(
       (n) =>
         !limited || CHANGING_NOTES.test(unreadNote(n.text ?? '', true) ?? ''),
@@ -2353,6 +2383,7 @@ class Compiler {
           type: 'damage',
           value: node.aoe ? { ...value, aoe: true } : value,
           specialOnly: node.type === 'special_damage',
+          ...(node.on === 'first' && { first: true }),
           ...(node.on === 'first_follow_up' && { firstFollowUp: true }),
           ...(node.on === 'potent_follow' && { potentFollow: true }),
           ...(node.on === 'area_special' && { areaOnly: true }),
@@ -2964,6 +2995,9 @@ const TARGET_KEYS = new Set([
   'cooldown_from_max',
   'lowest',
   'by_range',
+  'other_than',
+  'total_bonuses',
+  'special_ready',
   'savior_skill',
   'bonus_effects',
   'most_bonus_effects',
@@ -3017,7 +3051,12 @@ function target(node: Node): Target | null {
     return target({ ...node, who: 'allies', include: 'unit' })
   const ally = chosenAlly(node)
   if (ally) return ally
-  const both = (who: unknown) => (who === 'unit_and_target' ? 'both' : who)
+  const both = (who: unknown) =>
+    who === 'unit_and_target'
+      ? 'both'
+      : who === 'nearest_ally'
+        ? 'nearest_allies'
+        : who
   // the whole map: an area without limits
   const {
     columns: _columns,
@@ -3032,9 +3071,15 @@ function target(node: Node): Target | null {
     ...(node.include && { include: both(node.include) }),
   } as Node
   if (
-    !['unit', 'foe', 'both', 'allies', 'foes', 'nearest_foes'].includes(
-      rest.who,
-    )
+    ![
+      'unit',
+      'foe',
+      'both',
+      'allies',
+      'foes',
+      'nearest_foes',
+      'nearest_allies',
+    ].includes(rest.who)
   )
     return null
   if (Object.keys(node).some((key) => !TARGET_KEYS.has(key))) return null
@@ -3814,6 +3859,10 @@ function condition(
       return isSide(who) ? { type: 'range', who, range: node.range } : unknown
     case 'distance':
       return { type: 'distance', op: node.op ?? '=', spaces: node.spaces }
+    case 'cardinal':
+      return { type: node.type, negated: node.negated ?? false }
+    case 'allies_defeated':
+      return { type: node.type, op: node.op, value: node.value }
     case 'near_support':
       return { type: node.type, within: node.within }
     case 'near_support_pair':
@@ -3849,6 +3898,7 @@ function condition(
         ...(node.kinds && { classes: node.kinds }),
         ...(node.range && { range: node.range }),
         ...(node.different_title && { differentTitle: true }),
+        ...(node.other_than && { otherThan: node.other_than }),
       }
     case 'adjacent_allies':
       return {
@@ -4029,6 +4079,10 @@ function condition(
     case 'entered_combat_this_turn':
       return isSide(who)
         ? { type: 'entered_combat', who, negated: node.negated ?? false }
+        : unknown
+    case 'entered_combat_this_phase':
+      return isSide(who)
+        ? { type: node.type, who, negated: node.negated ?? false }
         : unknown
     case 'initiates_after_moving':
       return isSide(who) || who === 'unit or foe'

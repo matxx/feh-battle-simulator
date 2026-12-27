@@ -36,6 +36,12 @@ type Formula =
     }
   /** Rounded down. */
   | { type: 'quotient'; of: Formula; by: number }
+  /** How many of them are met. */
+  | { type: 'conditions'; items: Condition[] }
+  /** The HP of the unit of the area with the `nth` lowest ones; 0 without so many units. */
+  | { type: 'nth_lowest_hp'; nth: number; among: Target }
+  /** Different movement types in the area. */
+  | { type: 'move_types'; among: Target }
   /** The number of the turn. */
   | { type: 'turn' }
   /** `battle`: as the battle starts, without what allies give. */
@@ -182,6 +188,19 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const [term, by] = node.quotient as [unknown, number]
     const of = parseFormula(term, reader)
     return of === null ? null : { type: 'quotient', of, by }
+  }
+  if ('conditions' in node) {
+    const items = (node.conditions as Raw[]).map((c) => reader.condition(c))
+    return items.some(hasUnknown) ? null : { type: 'conditions', items }
+  }
+  if ('nth_lowest_hp' in node) {
+    const area = among()
+    const nth = node.nth_lowest_hp as number
+    return area ? { type: 'nth_lowest_hp', nth, among: area } : null
+  }
+  if ('move_types' in node) {
+    const area = among()
+    return area ? { type: 'move_types', among: area } : null
   }
   if ('turn' in node) return { type: 'turn' }
   if ('max_hp' in node) {
@@ -380,6 +399,8 @@ export interface ValueContext {
   titles(target: Target): number
   totalDamageTaken(target: Target): number
   statusTypes(): number
+  nthLowestHp(among: Target, nth: number): number
+  moveTypes(among: Target): number
   greatTalent(who: Side, stat: CombatStat): number
   eachTalent(who?: Side, among?: Target): number
   statuses(who: Side, positive: boolean): number
@@ -441,6 +462,12 @@ function run(node: Formula, ctx: ValueContext): number {
       )
     case 'quotient':
       return Math.trunc(run(node.of, ctx) / node.by)
+    case 'conditions':
+      return node.items.filter((c) => ctx.check(c) === true).length * 100
+    case 'nth_lowest_hp':
+      return ctx.nthLowestHp(node.among, node.nth) * 100
+    case 'move_types':
+      return ctx.moveTypes(node.among) * 100
     case 'turn':
       return ctx.turn() * 100
     case 'max_hp':

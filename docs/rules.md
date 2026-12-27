@@ -94,8 +94,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
    X%" changes each percentage, except those of a Special skill.
 7. − fixed reductions, each rounded down as in step 4 (seen in game; the wiki says otherwise too). At least 0.
 
-The forecast number (`damage`) stops at step 5, without Special and without the effects which depend on the Special
-being ready. The game shows at most 99 and counts the strike of Potent Follow in "×3" (seen in game): here `damage` is
+The forecast number (`damage`) stops at step 5, without Special, without the damage of the first attack only,
+and without the effects which depend on the Special being ready. The game shows at most 99 and counts the strike of Potent Follow in "×3" (seen in game): here `damage` is
 the real number, and `potent` is apart from `strikes`.
 
 ## Skills of other units
@@ -125,6 +125,10 @@ the real number, and `potent` is apart from `strikes`.
 "After start-of-turn skills trigger" is a second moment: it sees what the first one gave, and removes it when it
 neutralizes penalties. "First combat this turn" counts the combats of the unit since the start of the player phase, by who
 initiated them.
+
+[False Start](https://feheroes.fandom.com/wiki/False_Start) stops the "at start of turn" skills of the unit, except its
+transformation and its Duo or Harmonized Skill, and not those "at start of player phase or enemy phase". When another
+skill neutralizes it at that moment, only the healing and damage it stopped come after.
 
 ## Great Talent
 
@@ -234,7 +238,7 @@ say ＨＰ減少量, the amount of HP lost.
 
 - Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first; Desperation puts
   the follow-up right after the first attack; "disables skills that change attack priority" cancels both.
-- "Attacks twice" doubles each attack. "First attack" then covers both strikes.
+- "Attacks twice" doubles each attack. "First attack" then covers both strikes, also in "unit's first attack deals damage".
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
 - [Potent Follow](https://feheroes.fandom.com/wiki/Potent_Follow): one more strike right after the follow-up, or in its
@@ -458,4 +462,11 @@ The sources above do not settle these points:
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
-  before the combat (it does not here).
+  before the combat (it does not here);
+- whether the forecast shows the damage which only the first attack deals (it does not here);
+- "the foe with the lowest Spd", "the foe with the lowest HP" and "the closest ally": when several are equal, all of them
+  count here;
+- "≤ 2 foes on the enemy team" (Regal Sunshade): the defeated ones do not count here;
+- Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
+  here);
+- "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here.

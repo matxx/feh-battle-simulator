@@ -23,6 +23,7 @@ import type {
   BattleState,
   CombatStat,
   CombatStats,
+  Team,
   Position,
   Stat,
   UnitState,
@@ -123,10 +124,9 @@ export class World {
     readonly turn: number,
     private map?: BattleMap,
     readonly veins: VeinSpace[] = [],
-    private history: Pick<
-      BattleState,
-      'usedOnMap' | 'defeats' | 'combats'
-    > = {},
+    private history: Pick<BattleState, 'usedOnMap' | 'defeats' | 'combats'> & {
+      phase?: Team
+    } = {},
   ) {}
 
   /** Whether a skill with a limit on the map, or a rest of some turns, cannot trigger for the unit. */
@@ -584,12 +584,32 @@ export class World {
       const { lowest, by_range: _byRange, ...area } = target
       const pool = this.targets(area, owner, foe)
       const read = (u: UnitState) =>
-        lowest.reduce((sum, stat) => sum + this.visibleStats(u)[stat], 0)
+        lowest.reduce(
+          (sum, stat) =>
+            sum + (stat === 'hp' ? u.hp : this.visibleStats(u)[stat]),
+          0,
+        )
       return pool.filter((u) =>
         pool.every(
           (other) =>
             this.range(other) !== this.range(u) || read(u) <= read(other),
         ),
+      )
+    }
+    if (target.lowest) {
+      const { lowest, splash, ...area } = target
+      const pool = this.targets(area, owner, foe)
+      const total = (u: UnitState) =>
+        lowest.reduce(
+          (sum, stat) =>
+            sum + (stat === 'hp' ? u.hp : this.visibleStats(u)[stat]),
+          0,
+        )
+      const least = Math.min(...pool.map(total))
+      const found = pool.filter((u) => total(u) === least)
+      if (splash === undefined) return found
+      return this.foes(owner).filter((u) =>
+        found.some((f) => distance(f.position, u.position) <= splash),
       )
     }
     if (target.savior_skill) {
@@ -618,7 +638,7 @@ export class World {
       const centers: UnitState[] = of === 'both' ? [owner, foe] : [owner]
       const found = new Set(
         centers.flatMap((center) =>
-          area.who === 'nearest_foes'
+          area.who === 'nearest_foes' || area.who === 'nearest_allies'
             ? this.targets(area, center)
             : this.targets(
                 { ...area, of: center === foe ? 'foe' : 'unit' },
@@ -645,11 +665,13 @@ export class World {
         best.some((b) => distance(b.position, u.position) <= splash),
       )
     }
-    if (target.who === 'nearest_foes') {
+    if (target.who === 'nearest_foes' || target.who === 'nearest_allies') {
       const center = target.of === 'foe' ? foe : owner
       if (!center) return []
       const gap = (u: UnitState) => distance(u.position, center.position)
-      const foes = this.foes(owner).filter(
+      const others =
+        target.who === 'nearest_foes' ? this.foes(owner) : this.allies(owner)
+      const foes = others.filter(
         (u) => !target.yet_to_act || (!u.acted && u !== foe),
       )
       const pool = target.cardinal
@@ -723,6 +745,13 @@ export class World {
         (!target.attack_special || this.hasAttackSpecial(u)) &&
         (target.cooldown_up_to === undefined ||
           (u.cooldown !== null && u.cooldown <= target.cooldown_up_to)) &&
+        (!target.special_ready || u.cooldown === 0) &&
+        (target.total_bonuses === undefined ||
+          COMBAT_STATS.reduce(
+            (sum, stat) => sum + this.counted(u, 'bonuses')[stat],
+            0,
+          ) >= target.total_bonuses) &&
+        !target.other_than?.some((name) => isOfClass(this.hero(u), name)) &&
         this.passes(u, owner, target.filter) &&
         this.isOfMove(u, target.move) &&
         (!target.hp ||
@@ -907,6 +936,18 @@ export class World {
             condition.spaces,
           )
         )
+      case 'cardinal': {
+        if (!foe) return undefined
+        const { x, y } = owner.position
+        const aligned = x === foe.position.x || y === foe.position.y
+        return aligned !== condition.negated
+      }
+      case 'allies_defeated':
+        return compare(
+          this.units.filter((u) => u.team === owner.team && u.hp <= 0).length,
+          condition.op,
+          condition.value,
+        )
       case 'near_support': {
         const partner = this.partner(owner)
         return (
@@ -947,6 +988,7 @@ export class World {
               condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
             (!condition.range || this.range(u) === condition.range) &&
             !(condition.differentTitle && this.shareTitle(u, subject)) &&
+            !condition.otherThan?.some((c) => isOfClass(this.hero(u), c)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
         return found !== condition.negated
@@ -1206,6 +1248,13 @@ export class World {
         return subject.cantoUsed
       case 'entered_combat':
         return this.enteredCombat(subject) !== condition.negated
+      // a unit starts all the combats of its own phase
+      case 'entered_combat_this_phase': {
+        const { phase } = this.history
+        if (!phase) return undefined
+        const fought = subject.combats[subject.team === phase ? 'own' : 'foe']
+        return fought > 0 !== condition.negated
+      }
       case 'no_vein':
         return !this.veins.some(
           (v) => v.team === owner.team && condition.veins.includes(v.vein),
@@ -1340,6 +1389,14 @@ export class World {
             ...u.positiveStatuses,
             ...u.negativeStatuses,
           ]),
+        ).size,
+      nthLowestHp: (among, nth) =>
+        this.targets(among, owner, foe)
+          .map((u) => u.hp)
+          .sort((a, b) => a - b)[nth - 1] ?? 0,
+      moveTypes: (among) =>
+        new Set(
+          this.targets(among, owner, foe).map((u) => this.hero(u).moveType),
         ).size,
       greatTalent: (who, stat) => pick(who)?.greatTalent[stat] ?? 0,
       eachTalent: (who, among) => {
