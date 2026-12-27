@@ -290,6 +290,7 @@ Sources: [Duo Heroes](https://feheroes.fandom.com/wiki/Duo_Heroes),
 [Harmonized Heroes](https://feheroes.fandom.com/wiki/Harmonized_Heroes), the skills and the game files.
 
 - Once per map, unless the skill says when it can be used again. It does not end the action of the unit.
+- It can be used after the action of the unit, but not during its Canto: the button disappears (both seen in game).
 - "At start of every third turn" is the turns 1, 4, 7...: the game files have (3, 0) for it, as they have (2, 0) for the
   odd turns and (2, 1) for the even ones. "Every fourth turn": 1, 5, 9...
 - "From the same titles": the game gives one title to a game and its remakes, and to Three Houses and Three Hopes
@@ -367,8 +368,6 @@ The sources above do not settle these points:
   attack of the unit);
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
-- whether a Duo Skill can be used after the action of its unit when nothing says so (it can here, as "may be used only
-  if unit has already entered combat" implies), and while a unit has to end its Canto (it cannot here);
 - whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);

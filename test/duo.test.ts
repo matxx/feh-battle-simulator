@@ -47,6 +47,9 @@ skill('SID_双界・刃', { category: 'duo' }, [
   }),
 ])
 skill('blade', { category: 'weapon', might: 5, range: 1 })
+const canto = skill('d-canto', { category: 'passivec' }, [
+  { effects: [{ type: 'keyword', keyword: 'Canto (1)' }] },
+])
 
 const { engine } = engineWith()
 const at = (
@@ -124,6 +127,30 @@ describe('Duo Skills', () => {
     const after = use(act(state, 'duo', 'far'), 'duo').state
     expect(unit(after, 'duo').acted).toBe(false)
     expect(unit(after, 'far').acted).toBe(true)
+  })
+
+  // seen in game: the button is there after the action, and disappears during Canto
+  it('wait for the end of the Canto of the unit', () => {
+    const { state: start } = engine.createBattle({
+      player: [
+        at('duo', 0, 0, {
+          heroId: HECTOR,
+          skills: { weapon: 'blade', passivec: canto },
+        }),
+      ],
+      enemy: [at('foe', 0, 1), at('far', 5, 7)],
+    })
+    const during = engine.apply(start, {
+      type: 'attack',
+      unit: 'duo',
+      target: 'foe',
+    }).state
+    expect(during.canto?.unit).toBe('duo')
+    expect(engine.reach(during, 'duo').duo).toBe(false)
+    expect(() => use(during, 'duo')).toThrow('end its Canto')
+    const after = act(during, 'duo')
+    expect(unit(after, 'duo').acted).toBe(true)
+    expect(engine.reach(after, 'duo').duo).toBe(true)
   })
 
   it('to nobody when two allies have the highest HP', () => {
