@@ -184,6 +184,26 @@ describe('Styles which change the Range', () => {
     expect(from(attacks)).not.toContainEqual({ x: 2, y: 0 })
   })
 
+  // seen in game
+  it('break structures at the Range of the Style only', () => {
+    const { state: s } = engine.createBattle({
+      map: {
+        width: 3,
+        height: 3,
+        terrain: [
+          ['plain', 'breakable', 'breakable'],
+          ['wall', 'wall', 'wall'],
+          ['plain', 'plain', 'plain'],
+        ],
+      },
+      player: [at('a', 0, 0, 'reach')],
+      enemy: [at('d', 2, 2)],
+    })
+    const { breaks, style } = engine.reach(s, 'a')
+    expect(breaks.map((b) => b.at)).toEqual([{ x: 1, y: 0 }])
+    expect(style!.breaks.map((b) => b.at)).toEqual([{ x: 2, y: 0 }])
+  })
+
   it.each([
     ['a foe with Range = 1', { weapon: 'blade' }, 'red', false],
     ['a foe with the Range of the distance', { weapon: 'bow' }, 'red', true],

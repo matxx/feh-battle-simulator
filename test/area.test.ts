@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { inSpecialArea } from '../src/area.js'
-import type { Position, UnitSetup } from '../src/index.js'
+import type { BattleMap, Position, UnitSetup } from '../src/index.js'
 import { engineWith, skill } from './fixtures.js'
 
 const sword = skill('a-sword', { category: 'weapon', might: 10, range: 1 })
@@ -104,9 +104,10 @@ const skillOf = {
   lance: skill('a-lance', { category: 'weapon', might: 10, range: 1 }),
 }
 
-function fight(special: string, enemy: UnitSetup[]) {
+function fight(special: string, enemy: UnitSetup[], map?: BattleMap) {
   const { engine } = engineWith()
   const { state } = engine.createBattle({
+    map,
     player: [
       {
         id: 'a',
@@ -151,6 +152,21 @@ describe('Special before combat', () => {
       true,
       false,
     ])
+  })
+
+  // seen in game
+  it('leaves the structures of its area', () => {
+    const terrain: BattleMap['terrain'] = Array.from({ length: 8 }, () =>
+      Array(6).fill('plain'),
+    )
+    terrain[3]![3] = 'breakable'
+    terrain[4]![2] = 'breakable'
+    const { state } = fight(wind, [foe('d', 2, 3)], {
+      width: 6,
+      height: 8,
+      terrain,
+    })
+    expect(state.map.terrain).toEqual(terrain)
   })
 
   it('never defeats them', () => {

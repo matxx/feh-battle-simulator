@@ -210,7 +210,7 @@ definition in the descriptions.
 1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats. Defensive terrain counts, and the
    lower of Def and Res only when the skill does not say "excluding area-of-effect Specials" (both seen in game). It triggers or not with the
    target of the attack; the other foes in its area then take the damage computed with their own stats and skills, all at
-   the same time. The areas come from the
+   the same time. The structures in the area take none (seen in game). The areas come from the
    [wiki](https://feheroes.fandom.com/wiki/Area-of-effect_Special), and the game files tell which one each Special has.
 2. Neutralizations of bonuses and penalties. A neutralized bonus does not count for skills which read bonuses.
    Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
@@ -306,6 +306,7 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   last until the end of this action, before Canto.
 - A unit with two skills which have a Style can use neither. The Style of an arcane weapon gives way to the one of
   another skill; the status Range: 2 Style gives way to any other, needs Range = 1 and goes away once used.
+- A Style with another Range breaks structures from this Range only: at 2 spaces, not the adjacent ones (seen in game).
 - Another Range only changes where the unit attacks from. The skills which read its Range (Distant Counter, Pavise,
   Savior...) still read the one of its weapon.
 - The foe counterattacks when its Range is the distance, when it does so regardless of the range, or when it is armored,
@@ -358,11 +359,10 @@ The sources above do not settle these points:
   Canto does not give another action);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
-- whether an area-of-effect Special damages the structures and the ice in its area (it does not here);
+- whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
 - the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
   prevents Specials;
 - when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
-- whether a Style with another Range can break a structure (it can here, as only the Styles in an area say they cannot);
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" adds up several attacks (it does here, those since the last
   attack of the unit);
