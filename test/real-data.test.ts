@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AREA_SPECIALS } from '../src/area-specials.js'
 import { ENTWINED_BOOSTS } from '../src/entwined-boosts.js'
-import { createEngine, STATS } from '../src/index.js'
+import { createEngine, STATS, type CompactSkillEffects } from '../src/index.js'
 import { defaultPaths, loadDatabase } from '../src/node.js'
+import { unsupportedPart } from '../src/supported.js'
 
 /**
  * In-combat stats typed as permanent by feh-skill-effects. When this list fails because a skill is fixed there,
@@ -22,6 +23,18 @@ describe.skipIf(!available)('real data', () => {
   const db = available ? loadDatabase(paths) : (null as never)
   const engine = available ? createEngine(db) : (null as never)
   const ike = 'PID_アイク'
+
+  it('knows everything in the export: if not, see "Versions" in the README', () => {
+    const { effects, definitions } = JSON.parse(
+      readFileSync(paths.skillEffects, 'utf8'),
+    ) as CompactSkillEffects
+    const sentences = [
+      ...effects.map(({ body }) => body),
+      ...definitions.map(([, body]) => body),
+    ].flat(2)
+    const unknown = new Set(sentences.map((s) => unsupportedPart(s)))
+    expect([...unknown].filter((part) => part !== null)).toEqual([])
+  })
 
   it('computes the neutral stats of every hero', () => {
     const rows = JSON.parse(

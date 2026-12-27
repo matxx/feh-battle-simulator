@@ -103,8 +103,21 @@ node dist/cli.js apply request.json
 
 `apply` reads `{ "setup" }` or `{ "state", "action" }` and prints the new state and its events.
 
-The data is read from `FEH_DATA` (the `data` folder of feh-data) and `FEH_SKILL_EFFECTS` (`skill-effects.json`) if
+The data is read from `FEH_DATA` (the `data` folder of feh-data) and `FEH_SKILL_EFFECTS` (`skill-effects.min.json`) if
 set, else from `feh-data` and `feh-skill-effects` checked out next to this repo.
+
+## Versions
+
+The effects of the skills, feh-data and this engine are published separately, in any order:
+
+- **Effects newer than the engine:** `src/vocabulary.ts` lists every type, field and value the engine knows. A sentence
+  with anything else is not executed and goes to `ignored`, with the part which is not known.
+- **Skill without published effects:** it goes to `ignored` too. A skill which has no effect is in the file, with an empty
+  `body`.
+- **Engine newer than the effects:** it still reads what it knew before.
+
+After a change of feh-skill-effects, handle what is new, run `npm run vocabulary` and read the diff: each new line is
+something the engine executes from then on. Never add a line the engine does not handle.
 
 ## Development
 
@@ -119,6 +132,7 @@ every hero. The last two are skipped when the data is not there.
 | `src/growth.ts`                   | Rarity, level, merges, traits...   |
 | `src/boosts.ts`                   | Attire, items, supports, blessings |
 | `src/compile.ts`, `src/values.ts` | Parsed descriptions → rules        |
+| `src/supported.ts`                | What the engine knows how to read  |
 | `src/world.ts`                    | Areas, targets, conditions         |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game  |
 | `src/movement.ts`                 | Movement range, warps, Canto       |

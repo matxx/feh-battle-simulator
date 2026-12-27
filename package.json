@@ -24,6 +24,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
+    "vocabulary": "npm run build && node scripts/vocabulary.mjs && prettier src/vocabulary.ts --write",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prettier": "prettier . --write"

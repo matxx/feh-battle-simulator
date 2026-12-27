@@ -8,6 +8,7 @@ import {
 } from './compile.js'
 import { DUO_SKILLS } from './duo-skills.js'
 import { grow } from './growth.js'
+import { supportedBody, unsupported } from './supported.js'
 import {
   SLOTS,
   STATS,
@@ -59,7 +60,7 @@ export interface RawSkillUnit {
   unit_id: string
   skill_id: string
 }
-/** `skill-effects.json` of feh-skill-effects. */
+/** `skill-effects.json` of feh-skill-effects. A skill without any effect has an empty `body`. */
 export interface RawSkillEffects {
   id: string
   effects: { body: unknown[]; glossary?: Record<string, unknown[]> }
@@ -145,13 +146,51 @@ export interface Database {
   search(query: string): Hero[]
 }
 
+/** The files are not published together: feh-data may have a skill before its effects. */
+const UNPUBLISHED = {
+  body: [[unsupported('the effects of this skill are not published yet')]],
+}
+
+const supportedBodies = new WeakMap<unknown[], unknown[]>()
+function supportedOnce(body: unknown[]): unknown[] {
+  const result = supportedBodies.get(body) ?? supportedBody(body)
+  supportedBodies.set(body, result)
+  return result
+}
+
+function supportedEffects({
+  body,
+  glossary = {},
+}: RawSkillEffects['effects']): RawSkillEffects['effects'] {
+  return {
+    body: supportedOnce(body),
+    glossary: Object.fromEntries(
+      Object.entries(glossary).map(([name, definition]) => [
+        name,
+        supportedOnce(definition),
+      ]),
+    ),
+  }
+}
+
 export class UnknownIdError extends Error {}
 
 export function createDatabase(raw: RawData): Database {
   const statsById = new Map(raw.unitsStats.map((s) => [s.id, s]))
   const heroes = new Map<string, Hero>()
   const skills = new Map(raw.skills.map((s) => [s.id, s]))
-  const effects = new Map(raw.skillEffects.map((e) => [e.id, e]))
+  // skills with the same description may share the same object
+  const distinct = new Map(
+    [...new Set(raw.skillEffects.map((entry) => entry.effects))].map(
+      (entry) => [entry, supportedEffects(entry)],
+    ),
+  )
+  const effects = new Map(
+    raw.skillEffects.map(({ id, effects }) => [
+      id,
+      { id, effects: distinct.get(effects)! },
+    ]),
+  )
   // they are not in feh-data: no hero can equip them
   const duoSkills = new Map<string, RawSkill>()
   const emblemSkills = new Map<string, RawSkill>()
@@ -243,16 +282,14 @@ export function createDatabase(raw: RawData): Database {
       if (!rawSkill) throw new UnknownIdError(`unknown skill: ${id}`)
       // a Sacred Seal has the effects of the passive with the same name
       const entry = effects.get(id) ?? effects.get(id.replace(/^SSID_/, 'SID_'))
-      result = compileSkill(rawSkill, entry)
+      result = compileSkill(rawSkill, entry ?? { id, effects: UNPUBLISHED })
       compiled.set(id, result)
     }
     return result
   }
 
   const definitions = new Map<string, Map<string, unknown[]>>()
-  // skills with the same description may share the same object
-  const distinct = new Set(raw.skillEffects.map((entry) => entry.effects))
-  for (const effects of distinct) {
+  for (const effects of distinct.values()) {
     for (const [name, body] of Object.entries(effects.glossary ?? {})) {
       const known = definitions.get(name) ?? new Map<string, unknown[]>()
       known.set(JSON.stringify(body), body)

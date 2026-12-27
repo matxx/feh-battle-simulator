@@ -7,6 +7,8 @@
 - Fix the problem in feh-skill-effects directly: the two repositories are worked on together. Its `grammar` skill
   describes the work loop, and its passive stats check must stay at 100%.
 - Until it is fixed, the part concerned goes to `ignored`: never execute an effect that is not fully understood.
+- The projects are published in any order. `src/vocabulary.ts` is what the engine knows: anything else goes to `ignored`.
+  Run `npm run vocabulary` only once the engine handles what is new, and read its diff.
 - Amounts are read from their `formula`, never from `expr`, which is only there for display.
 
 ## Rules of the game
