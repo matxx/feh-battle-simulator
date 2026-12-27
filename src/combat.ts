@@ -287,6 +287,7 @@ class Combat {
     return this.world.hundredths(value, f.unit, this.foeOf(f).unit, this.view)
   }
 
+  /** What an effect deals is rounded before it is added to the others. */
   private whole(value: Value, f: Fighter): number {
     return Math.trunc(this.hundredths(value, f) / 100)
   }
@@ -514,7 +515,7 @@ class Combat {
     for (const { effect } of this.effects(a, 'damage')) {
       if (effect.firstFollowUp || effect.potentFollow) continue
       if (effect.specialOnly || effect.areaOnly || effect.value.aoe)
-        fixed += this.hundredths(effect.value, a)
+        fixed += this.whole(effect.value, a)
     }
     const reductions = this.effects(d, 'reduce')
       .map(({ effect }) => effect)
@@ -530,7 +531,7 @@ class Combat {
     return Math.max(
       0,
       reduceByPercents(
-        percentOf(base, percent) + Math.trunc(fixed / 100),
+        percentOf(base, percent) + fixed,
         percents.map((p) => [p]),
       ) - Math.trunc(flat / 100),
     )
@@ -1059,10 +1060,10 @@ class Combat {
       : damage
   }
 
-  /** Exposure, in hundredths. */
+  /** Exposure. */
   private vulnerability(f: Fighter): number {
     return this.effects(f, 'vulnerable').reduce(
-      (sum, { effect }) => sum + this.hundredths(effect.value, f),
+      (sum, { effect }) => sum + this.whole(effect.value, f),
       0,
     )
   }
@@ -1088,11 +1089,11 @@ class Combat {
         !effect.areaOnly &&
         !isSituational(rule)
       )
-        fixed += this.hundredths(effect.value, by)
+        fixed += this.whole(effect.value, by)
     }
     fixed += this.vulnerability(to)
     const base = Math.max(0, this.rawBase(by, to))
-    return Math.max(0, this.staff(by, base + Math.trunc(fixed / 100)))
+    return Math.max(0, this.staff(by, base + fixed))
   }
 
   private damage(
@@ -1125,15 +1126,14 @@ class Combat {
       for (const { rule, effect } of this.effects(by, 'damage', 'on_special')) {
         const value = this.hundredths(effect.value, by)
         if (rule.skillId === by.unit.skills.special) boost += value
-        else fixed += value
+        else fixed += Math.trunc(value / 100)
       }
       damage += Math.trunc(boost / 100)
     }
     for (const { effect } of this.effects(by, 'damage')) {
       if (effect.firstFollowUp && !firstFollowUp) continue
       if (effect.areaOnly || (effect.potentFollow && !potent)) continue
-      if (special || !effect.specialOnly)
-        fixed += this.hundredths(effect.value, by)
+      if (special || !effect.specialOnly) fixed += this.whole(effect.value, by)
     }
     fixed += this.vulnerability(to)
     // two of these skills do not deal the same damage twice
@@ -1142,8 +1142,8 @@ class Combat {
         ? by.reducedDamage[effect.strikes]
         : percentOf(by.fullDamage[effect.strikes], effect.percent),
     )
-    fixed += Math.max(0, ...reflected) * 100
-    const total = Math.max(0, damage) + Math.trunc(fixed / 100)
+    fixed += Math.max(0, ...reflected)
+    const total = Math.max(0, damage) + fixed
     // "sets damage before damage reduction as foe's HP - 1"
     const least = [
       ...this.effects(by, 'minimum_damage'),

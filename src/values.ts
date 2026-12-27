@@ -368,7 +368,7 @@ export interface ValueContext {
   check(condition: Condition): boolean | undefined
 }
 
-/** The amount in hundredths: the fractions of several effects add up before the game rounds. */
+/** The amount in hundredths, for the caller to round. */
 export function evaluate(value: Value, ctx: ValueContext): number {
   let result = run(value.formula, ctx)
   if (value.max !== undefined) result = Math.min(result, value.max * 100)

@@ -307,8 +307,8 @@ describe.skipIf(!available)('TESTED IN GAME: Skill Studies 338', () => {
     counterattack = damage[1]!
   })
 
-  // KNOWN DIFFERENCE: 90 here. `fails` tells when it is fixed: then make it an `it`.
-  it.fails('turn 2: the damage of the foe, 89 in the game', () => {
+  // 25% of 83 Def and 10% of 94 Atk, each rounded down
+  it('turn 2: the damage of the foe, 89 in the game', () => {
     expect(counterattack).toBe('89')
   })
 

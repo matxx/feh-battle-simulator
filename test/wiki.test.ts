@@ -113,7 +113,8 @@ describe('worked examples of the wiki', () => {
     expect(forecast.sequence[0]!.damage).toBe(9)
   })
 
-  it('adds the fractions of fixed damage before rounding', () => {
+  // the wiki adds them up before rounding: the game does not, see `in-game-rounding.test.ts`
+  it('rounds each fixed damage before adding them', () => {
     const quarter = (id: string, slot: string) =>
       effect(id, slot, [
         {
@@ -134,8 +135,8 @@ describe('worked examples of the wiki', () => {
       },
       { skills: { weapon }, stats: { ...flat, def: 20 } },
     )
-    // 7.5 + 7.5 = 15, not 7 + 7
-    expect(forecast.attacker.damage).toBe(35)
+    // 7 + 7, not 7.5 + 7.5 = 15
+    expect(forecast.attacker.damage).toBe(34)
   })
 })
 
