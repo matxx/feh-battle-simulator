@@ -70,7 +70,7 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 - `{ type: 'assist', unit, target, to }` uses the Assist of a unit on an ally, from `to`. `reach` lists the allies it can
   help and from where. A unit which gets another action has `acted: false` again.
 - When a unit has Canto, `state.canto` holds the spaces it can go to: the next action is its `move` (to its own space
-  to stay), or `end_phase`.
+  to stay), or `end_phase`. With `state.canto.assist`, it can also be an `assist` on one of the allies of `reach`.
 - When a unit has Cadenza, `state.cadenza` holds the `targets` it can attack again: the next action is an `attack` on one
   of them, its `move` to its own space to give it up, or `end_phase`. `preview` and `reach` work as for other attacks.
 - `forecast.splash` lists the other foes an area-of-effect Special hits. Run `node scripts/area-specials.mjs` when a new

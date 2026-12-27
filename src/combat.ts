@@ -86,7 +86,10 @@ export function onceKey({ skillId, when, perPhase, perTeam }: Rule): string {
   return (perTeam ? key + PER_TEAM : key) + PER_PHASE
 }
 
-export function isUsedUp(rule: Rule, { usedThisTurn }: UnitState): boolean {
+export function isUsedUp(
+  rule: Rule,
+  { usedThisTurn }: Pick<UnitState, 'usedThisTurn'>,
+): boolean {
   if (!rule.oncePerTurn) return false
   const key = onceKey(rule)
   return (

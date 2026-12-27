@@ -216,6 +216,20 @@ export class Movement {
     ])
   }
 
+  /** An ally lets the unit use Canto, whatever its own skills. */
+  hasGuidedCanto(unit: UnitState): boolean {
+    return this.world
+      .allies(unit)
+      .some((ally) =>
+        this.effects(ally, 'canto_guidance').some(
+          (e) =>
+            distance(ally.position, unit.position) <= e.allyWithin &&
+            (!e.status || this.world.hasStatus(unit, e.status)) &&
+            this.isArmedWith(unit, e.weapons),
+        ),
+      )
+  }
+
   private isArmedWith(unit: UnitState, weapons: string[] | undefined) {
     const hero = this.world.hero(unit)
     return !weapons || weapons.some((name) => isOfClass(hero, name))

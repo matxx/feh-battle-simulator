@@ -182,6 +182,11 @@ unit acts" wait for its end.
 - Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space.
 - "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
   already limited.
+- "When Canto triggers, enables unit to use Reposition" (Smite, Shove, Distant Swap, Foul Play, Sing/Dance): on an ally
+  from the space where Canto ends, instead of only moving. It is no Assist skill: nothing which an Assist triggers comes
+  with it. When several skills enable one, none does. Canto also triggers for a unit which cannot move but can use it.
+- "Unit can move 1 extra space ... if Stall is active on unit, neutralizes" it: after the start-of-turn skills, the
+  extra movement ends, so Stall has nothing to convert.
 
 ## Assists
 
@@ -201,7 +206,7 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
 - Rehabilitate: max HP − 2 × HP is added, when positive. Deep Wounds stops the healing, not the HP the user gives.
 - Harsh Command: a penalty becomes a bonus of the same value if it is greater than the current one. Bonuses reversed by
   Panic are not penalties.
-- A staff skill charges the Special of its user by 1, unless its description says otherwise. A Special "when healing an
+- A staff skill charges the Special of its user by 1, unless its description, or a skill of the user, says otherwise. A Special "when healing an
   ally with a staff" triggers when it is ready.
 - "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
   action.
@@ -213,6 +218,10 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
   foe: those which would grant another action after this combat do not trigger, and are kept.
 - "After Canto" effects also trigger when Canto Control ends the action.
 - "Once per turn on player phase and enemy phase": once in each of them.
+- "If ally initiates combat, grants another action to that ally after combat": after the movements which follow the
+  combat, for the allies of the attacker. When the ally already has another action from its own skills, this effect does
+  not trigger and is kept; when several allies give one at this moment, all count as used.
+- Highest bonus of the target for its four stats (Prayer Wheel): the bonuses received at the same moment count.
 
 ## Divine Veins
 
@@ -305,6 +314,8 @@ unit and all allies after combat, such as Fire Emblem, do it only when they trig
 [Hit and Run, Drag Back, Knock Back, Lunge](https://feheroes.fandom.com/wiki/Movement_Passives) come after the other
 effects and before Canto. Nobody moves unless every unit can enter its new space: free, or left by the other one, and on
 terrain it can stand on. Only the first skill which moves somebody counts.
+
+Effects "based on unit's final placement after that movement" (Pure Storm, Raging Tempest) come after them.
 
 ## Cadenza
 
@@ -516,4 +527,12 @@ The sources above do not settle these points:
   does not trigger, and a skill which protects the action of the unit does not prevent it;
 - Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
-- En Garde: it also stops the damage the unit would take from its own skills here.
+- En Garde: it also stops the damage the unit would take from its own skills here;
+- "nearest foes within 4 spaces of both unit and target ally" (Spd/Def Snag 4): the nearest ones to each of the two units
+  here, as in the Japanese text, not the nearest ones to the pair;
+- an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
+- two skills which each enable an Assist with Canto: none of them works here;
+- "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;
+- another action given after the combat of an ally: it comes after Galeforce and before Canto here;
+- "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
+  phases of the turn count here.

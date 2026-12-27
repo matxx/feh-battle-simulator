@@ -261,7 +261,7 @@ export interface BattleState {
   /** Defeated units stay in the list with 0 HP. */
   units: UnitState[]
   /** A unit has acted and may move again: only this move, or the end of the phase, comes next. */
-  canto: { unit: string; to: Position[] } | null
+  canto: CantoState | null
   /** Same with an attack: `attack` one of these targets, or `move` to its own position to give it up. */
   cadenza: CadenzaState | null
   /** The skills "once per map" each team has used. */
@@ -308,6 +308,9 @@ export type Action =
   | { type: 'end_phase' }
 
 /** What a unit can do from where it is. */
+export type AssistMoveKind =
+  'reposition' | 'push' | 'pivot' | 'draw_back' | 'swap'
+
 export interface Reach extends Options {
   /** Spaces of normal movement. */
   movement: number
@@ -315,6 +318,18 @@ export interface Reach extends Options {
   duo: boolean
   /** Its Style, and what it can do with it: nothing while it is not `ready`. */
   style: (Options & { name: string; ready: boolean }) | null
+}
+
+export interface CantoState {
+  unit: string
+  to: Position[]
+  /** What the unit can use on an ally after this move, which ends its Canto: `assist` instead of `move`. */
+  assist?: {
+    skillId: string
+    range: number
+    /** Without it, another action for the ally. */
+    move?: { kind: AssistMoveKind; spaces: number }
+  }
 }
 
 export interface Options {

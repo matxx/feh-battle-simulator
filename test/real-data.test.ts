@@ -14,6 +14,10 @@ import { unsupportedPart } from '../src/supported.js'
  */
 const KNOWN_PARSER_ERRORS: string[] = []
 
+/** This mode is not simulated: its structures and traps, and the effects on offense and on defense. */
+const ONLY_IN_AETHER_RAIDS =
+  /in Aether Raids|\bstructures?\b|^If the Turn Limit is|^Triggers even if unit or ally is defeated in combat$/i
+
 const paths = defaultPaths()
 const available =
   existsSync(join(paths.fehData, 'units.json')) &&
@@ -70,7 +74,9 @@ describe.skipIf(!available)('real data', () => {
       return status!
     })
     const missing = [...skills, ...definitions].flatMap(({ ignored }) =>
-      ignored.filter(({ kind }) => kind !== 'map'),
+      ignored.filter(
+        ({ kind, text }) => kind !== 'map' || !ONLY_IN_AETHER_RAIDS.test(text),
+      ),
     )
     expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
     expect(kits.length).toBeGreaterThan(1400)

@@ -422,6 +422,23 @@ export class World {
     )
   }
 
+  /** To Conquer Fate!: Dual Strike within 2 spaces for the whole team. */
+  private extended<T extends { status?: string; within?: number }>(
+    unit: UnitState,
+    area: T,
+  ): T {
+    const { status, within } = area
+    if (!status || within === undefined) return area
+    const others = [unit, ...this.allies(unit)]
+      .flatMap((u) => this.rules(u))
+      .flatMap(({ effect }) =>
+        effect.type === 'extended_status' && effect.status === status
+          ? [effect.within]
+          : [],
+      )
+    return { ...area, within: Math.max(within, ...others) }
+  }
+
   /** Has an effect which does not depend on anything. */
   hasEffect(unit: UnitState, type: Effect['type']): boolean {
     return this.rules(unit).some(({ effect }) => effect.type === type)
@@ -743,7 +760,10 @@ export class World {
       )
       return foes.filter((u) =>
         nearest.some(
-          (n) => distance(n.position, u.position) <= (target.splash ?? 0),
+          (n) =>
+            n === u ||
+            (distance(n.position, u.position) <= (target.splash ?? 0) &&
+              (!target.splashSavior || this.canSave(u))),
         ),
       )
     }
@@ -1036,6 +1056,17 @@ export class World {
           condition.op,
           condition.value,
         )
+      case 'has_status':
+        return this.countsWith(subject, condition.status) !== condition.negated
+      case 'standing':
+        return subject.hp > 0
+      case 'is_support':
+        return foe !== undefined && this.partner(owner) === foe
+      case 'style_free': {
+        const { styleReady } = owner
+        const { cooldown = 0 } = this.style(owner) ?? {}
+        return this.turn >= styleReady || styleReady === this.turn + cooldown
+      }
       case 'near_support': {
         const partner = this.partner(owner)
         return (
@@ -1066,9 +1097,10 @@ export class World {
         const pool =
           condition.side === 'ally' ? this.allies(subject) : this.foes(subject)
         const limit = condition.hp
+        const area = this.extended(subject, condition)
         const found = pool.some(
           (u) =>
-            this.inArea(subject.position, u.position, condition) &&
+            this.inArea(subject.position, u.position, area) &&
             (!condition.enteredCombat || this.enteredCombat(u)) &&
             (!condition.status || this.countsWith(u, condition.status)) &&
             (!condition.move || isOfClass(this.hero(u), condition.move)) &&

@@ -14,6 +14,7 @@ import {
 } from './values.js'
 import {
   STATS,
+  type AssistMoveKind,
   type CadenzaEffect,
   type CombatStat,
   type IgnoredEffect,
@@ -41,6 +42,8 @@ export interface Target {
   cardinal?: boolean
   /** With `nearest_foes`: also the foes at this distance of them. */
   splash?: number
+  /** With `splash`: only those with a Savior skill. */
+  splashSavior?: boolean
   /** Center of the area, default `unit`; `another_foe`: those with another foe around. */
   of?: Side | 'both' | 'another_foe'
   /** Only the units with this status, or of this movement type. */
@@ -160,7 +163,7 @@ export type AssistKind = 'rally' | 'movement' | 'refresh' | 'heal' | 'charge'
 export interface AssistUsage {
   kinds: AssistKind[]
   move?: {
-    kind: 'reposition' | 'push' | 'pivot' | 'draw_back' | 'swap'
+    kind: AssistMoveKind
     spaces: number
   }
   /** "Cannot target an ally with Sing or Dance". */
@@ -195,6 +198,13 @@ export type Condition =
   /** How many units of its team were defeated. */
   | { type: 'allies_defeated'; op: Op; value: number }
   | { type: 'near_support'; within: number }
+  | { type: 'has_status'; who: Side; status: string; negated: boolean }
+  /** Not defeated, whatever its HP at the start of the combat. */
+  | { type: 'standing'; who: Side }
+  /** The other unit is the support partner. */
+  | { type: 'is_support' }
+  /** The Style of the unit can be used, or was used for this action. */
+  | { type: 'style_free' }
   | { type: 'support_on_map'; negated: boolean; rank?: string }
   /** Two allies of the unit which are partners. */
   | { type: 'near_support_pair'; within?: number }
@@ -459,6 +469,14 @@ export type MapEffect =
   | { type: 'canto_control' }
   /** The foes which trigger Canto within these spaces have Canto Control. */
   | { type: 'curb_canto'; within: number }
+  /** An Assist which the unit can use on an ally once its Canto is over; without `move`, Sing or Dance. */
+  | {
+      type: 'canto_assist'
+      range: number
+      move?: AssistUsage['move']
+      /** Not with the Canto of the same skill. */
+      otherCanto?: boolean
+    }
   | { type: 'extra_movement'; value: number }
   | { type: 'gravity' | 'stall' | 'pass' | 'leap' | 'pathfinder' }
   | { type: 'ignore_terrain' }
@@ -740,6 +758,12 @@ export type Effect =
   | { type: 'immune'; target: Target; statuses: string[] }
   /** Add to each bonus which is not 0. */
   | { type: 'raise_bonuses'; target: Target; value: number; max: number }
+  /** Each stat gets the highest bonus of the four. */
+  | { type: 'level_bonuses'; target: Target }
+  /** Using an Assist does not charge the Special. */
+  | { type: 'cooldown_frozen' }
+  /** For the team of the unit, "adjacent to an ally" with this status means within these spaces. */
+  | { type: 'extended_status'; status: string; within: number }
   /** The Divine Veins of the foes which are ice. */
   | { type: 'destroy_ice'; rows: number }
   | { type: 'end_action'; target: Target }
@@ -877,6 +901,9 @@ export type When =
   | 'defeated'
   /** The action of an ally is over. */
   | 'ally_acts'
+  /** After the combat which an ally started, or where it was attacked, once the units have moved. */
+  | 'after_ally_attack'
+  | 'after_ally_defense'
   /** At any moment outside combat: movement. */
   | 'map'
   /** Before the first combat of a phase, when a foe attacks the unit. */
@@ -905,6 +932,8 @@ export interface Rule {
   perTeam?: boolean
   /** Even when the unit is defeated in the combat. */
   evenDefeated?: boolean
+  /** After a combat, once the units have moved. */
+  afterMoves?: boolean
   /** A Special which triggers after combat when it is ready then. */
   charged?: boolean
   /** Once for the whole team. */
@@ -1009,6 +1038,7 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   ally_defeated: { when: ['ally_defeated'] },
   foe_defeated: { when: ['foe_defeated'] },
   ally_acts: { when: ['ally_acts'] },
+  after_ally_combat: { when: ['after_ally_attack'] },
 }
 
 const LATE: Partial<Record<When, When>> = {
@@ -1025,19 +1055,58 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 
 /** Effects on the map: no direct part in a combat. */
 const MAP_EFFECTS = new Set([
-  'cooldown_frozen',
   'range_from_weapon',
-  'neutralize_extra_movement',
   'destroy_structure',
   'turn_limit',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
-  'canto_triggers',
   'aether_raids_defense',
   'aether_raids_attack',
   'aether_raids_defense_transform',
 ])
+
+const CANTO_TRIGGERS = new Set(['canto_triggers'])
+/** The Assists of Canto, as they are when they are skills. */
+const CANTO_ASSISTS: Record<
+  string,
+  { range: number; move: NonNullable<AssistUsage['move']> }
+> = {
+  Reposition: { range: 1, move: { kind: 'reposition', spaces: 1 } },
+  Shove: { range: 1, move: { kind: 'push', spaces: 1 } },
+  Smite: { range: 1, move: { kind: 'push', spaces: 2 } },
+  'Distant Swap': { range: 2, move: { kind: 'swap', spaces: 1 } },
+  'Foul Play': { range: 3, move: { kind: 'swap', spaces: 1 } },
+}
+
+const AFTER_ALLY = 'after_ally_combat'
+/** "Support partner or an ally within 3 spaces of unit initiates combat": the moment tells who fights. */
+function whichAlly(node: Node): Node {
+  if (node.type !== 'ally_initiates' && node.type !== 'ally_fights') return node
+  const where: Node[] = [
+    ...(node.within
+      ? [{ type: 'distance', op: '≤', spaces: node.within }]
+      : []),
+    ...(node.or_partner ? [{ type: 'is_support' }] : []),
+    ...(node.status
+      ? [{ type: 'status_active', who: 'foe', status: node.status }]
+      : []),
+  ]
+  return {
+    ...(where.length === 1 ? where[0] : { any: where }),
+    ...(node.type === 'ally_fights' && { fights: true }),
+  }
+}
+
+function aboutAlly(conditions: Node[], effect: Node): Node[] {
+  return [
+    ...conditions.map(asPartner).flatMap(flattenAll).map(whichAlly),
+    // the action which its own skills just gave comes before
+    ...(effect.type === 'another_action' && effect.target?.who === 'that_ally'
+      ? [{ type: 'acted', who: 'foe' }]
+      : []),
+  ]
+}
 
 const SAVIOR = new Map<string, 'foes' | 'by_unit' | 'for_unit'>([
   ['disable_foe_savior', 'foes'],
@@ -1070,6 +1139,17 @@ const NOT_ON_CAVALRY =
 
 const EVEN_DEFEATED =
   /^((HP restored|Bonus granted) to allies|Granted) even if unit's HP reaches 0$/i
+
+/** Effects judged where the units are once the movements after the combat are over. */
+const AFTER_MOVES =
+  /references unit's position after that movement|based on unit's final placement after that movement|is calculated based on the position (after|of unit after)/i
+const FALLEN_WITHOUT_SPECIAL =
+  /^this effect does not trigger if unit has not triggered Special and unit is defeated during combat$/i
+const STYLE_RESTRICTED =
+  /^does not trigger while restrictions on use of Style remain due to the effects of .+ Style, excluding immediately after using .+ Style$/i
+const OTHER_CANTO =
+  /^can be triggered by any Canto effect other than the Canto effect from this Special$/i
+const partsOf = (note: Node) => ((note.text ?? '') as string).split('; ')
 
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
@@ -1175,8 +1255,25 @@ const HARMLESS_NOTES = [
   /^does not apply to "cannot be slowed by terrain" effects$/,
   /^movement cost cannot exceed unit's allowed movement$/,
   /^(excluding|excludes) area-of-effect Specials$/i,
-  // the actions given after a combat are decided once the units have moved
+  // see `afterMoves`
   /^If a skill that moves unit after combat is used, references unit's position after that movement occurs$/i,
+  /^if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement$/i,
+  /^"within \d+ spaces" is calculated based on the position (after|of unit after)\b/i,
+  // the condition of this effect
+  FALLEN_WITHOUT_SPECIAL,
+  STYLE_RESTRICTED,
+  // Canto: see `canto_assist`
+  /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
+  OTHER_CANTO,
+  /^if similar effects are active, this effect does not trigger$/,
+  // what an ally already has is not given again, and the other skills of the moment all count as used
+  /^if a skill (not )?belonging to that ally triggers an effect that grants (them|that ally) another action\b/i,
+  // reversed by Panic, a bonus is not one
+  /^granted bonuses exclude stat bonuses inverted by Panic$/i,
+  // no experience nor points here
+  /^using this skill has no effect on Special cooldown charge and unit does not gain EXP or SP$/i,
+  /^While unit lives, all .+ allies on team get 2x (EXP|SP)( after combat or after using healing Assist skills)?$/,
+  /^While unit survives, gets 1\.5x \S+ from a Training Tower map$/,
   // the arena scores
   /^If unit is 5★(, | and )level 40\b.* treats unit's stats as \d+ in modes like Arena$/,
   // the effects of a moment are all decided on the same state
@@ -1313,25 +1410,13 @@ const HARMLESS_NOTES = [
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
 ]
 
-/** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
+/** What the engine does not do, without effect on the numbers of a combat: the structures of Aether Raids. */
 const MAP_NOTES = [
   /^Does not affect structures that cannot be destroyed$/,
   /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
-  /^While unit lives, all .+ allies on team get 2x (EXP|SP)( after combat or after using healing Assist skills)?$/,
-  /^While unit survives, gets 1\.5x \S+ from a Training Tower map$/,
   /^Destroyed defensive structures are not counted$/i,
-  /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
-  /^can be triggered by any Canto effect other than the Canto effect from this Special$/i,
-  /^if similar effects are active, this effect does not trigger$/,
   /\b(Bolt|Heavy|Hex) Trap\b/,
   /\bdestroys foe's Safety Fence \(O\) structure\b/,
-  /^using this skill has no effect on Special cooldown charge and unit does not gain EXP or SP$/i,
-  /^granted bonuses exclude stat bonuses inverted by Panic$/i,
-  /^does not trigger while restrictions on use of Style remain due to the effects of Song of Angels Style\b/i,
-  /^this effect does not trigger if unit has not triggered Special and unit is defeated during combat$/i,
-  /^if a skill (not )?belonging to that ally triggers an effect that grants (them|that ally) another action\b/i,
-  /^"within \d+ spaces" is calculated based on the position (after|of unit after)\b/i,
-  /^if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement$/i,
   /^"trap in Aether Raids" includes any trap\b/i,
   /^triggers even if unit or ally is defeated in combat$/i,
 ]
@@ -1569,6 +1654,8 @@ interface Context {
   conditions: Node[]
   notes: Node[]
   group?: Target
+  /** See `Rule`. */
+  afterMoves?: boolean
   /** The definitions of X, Y and Z. */
   variables: Record<string, Node>
   uses?: { count: number; per: string }
@@ -1699,6 +1786,11 @@ class Compiler {
         ...exceptions(node),
       ],
       notes: [...parent.notes, ...own],
+      afterMoves:
+        parent.afterMoves ||
+        ((node.notes ?? []) as Node[]).some((n) =>
+          AFTER_MOVES.test(n.text ?? ''),
+        ),
       group: parent.group,
       variables: { ...parent.variables, ...node.variables },
       uses: usesOf(node) ?? parent.uses,
@@ -1873,6 +1965,8 @@ class Compiler {
     if (ctx.conditions.some((c) => mentions(c, ASSIST_CONDITION_TYPES)))
       return raw.type === 'lose_restored_hp' ? null : 'after_assist'
     if (this.skill.slot !== 'assist') return null
+    // Gold Serpent+: "if total bonuses on unit = 0 during combat, unit deals +Y damage"
+    if (ctx.conditions.some((c) => c.at === 'combat')) return null
     if ((raw.scope ?? ctx.scope) === 'combat') return null
     if (['keyword', 'special_cooldown', 'stats'].includes(raw.type)) return null
     if (raw.items?.some((i: Node) => i.type === 'permanent_stats')) return null
@@ -1883,14 +1977,18 @@ class Compiler {
     const moment = this.assistMoment(raw, parent)
     if (moment === 'duo') return this.compile(raw, parent, moment)
     // the other unit of these moments has the place of the foe
+    const timing = raw.timing ?? parent.timing
     const partner =
-      moment !== null || (raw.timing ?? parent.timing) === 'ally_acts'
+      moment !== null || timing === 'ally_acts' || timing === AFTER_ALLY
     this.compile(
       partner ? asPartner(raw) : raw,
       partner
         ? {
             ...parent,
-            conditions: parent.conditions.map(asPartner),
+            conditions:
+              timing === AFTER_ALLY
+                ? aboutAlly(parent.conditions, raw)
+                : parent.conditions.map(asPartner),
             variables: asPartner(parent.variables),
           }
         : parent,
@@ -1921,6 +2019,13 @@ class Compiler {
       ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
+    }
+    if (
+      ctx.timing === 'canto_triggers' ||
+      ctx.conditions.some((c) => mentions(c, CANTO_TRIGGERS))
+    ) {
+      this.cantoAssist(node, ctx)
+      return
     }
     // Union: "if ally within 3 spaces of unit initiates combat, grants … to that ally after their combat"
     const theirs = ctx.conditions.find((c) => c.type === 'ally_initiates')
@@ -2118,6 +2223,20 @@ class Compiler {
           : condition(c, visible, reader()),
     })
     const conditions = atoms.map((atom) => condition(atom, visible, reader()))
+    const told = [...ctx.notes, ...((node.notes ?? []) as Node[])].flatMap(
+      partsOf,
+    )
+    if (told.some((part) => STYLE_RESTRICTED.test(part)))
+      conditions.push({ type: 'style_free' })
+    const fallen = told.some((part) => FALLEN_WITHOUT_SPECIAL.test(part))
+    if (fallen)
+      conditions.push({
+        type: 'any',
+        items: [
+          { type: 'special_triggered', who: 'unit' },
+          { type: 'standing', who: 'unit' },
+        ],
+      })
     // Heavenly Light: the Special triggers when it is ready
     if (
       this.skill.slot === 'special' &&
@@ -2167,6 +2286,8 @@ class Compiler {
       timing = { when: [trigger] }
     }
     if (timing.if) conditions.push(timing.if)
+    if (ctx.conditions.some((c) => c.fights))
+      timing = { when: ['after_ally_attack', 'after_ally_defense'] }
     // "if unit's HP ≥ 25% after start-of-turn healing and damage effects are applied"
     if (atoms.some((a) => a.at === 'after_start_of_turn')) {
       const late = timing.when.map((when) => LATE[when])
@@ -2263,10 +2384,11 @@ class Compiler {
     for (const note of (node.notes ?? []) as Node[]) this.note(note, limited)
 
     const evenDefeated =
-      this.evenDefeated &&
-      timing.when[0] === 'after_combat' &&
-      (node.target?.who === 'unit_and_allies' ||
-        (node.target?.who === 'allies' && node.target.include === 'unit'))
+      fallen ||
+      (this.evenDefeated &&
+        timing.when[0] === 'after_combat' &&
+        (node.target?.who === 'unit_and_allies' ||
+          (node.target?.who === 'allies' && node.target.include === 'unit')))
     // Galeforce, Njörun's Zeal: it triggers after the combat, when it is ready
     const galeforce =
       this.skill.slot === 'special' &&
@@ -2294,12 +2416,50 @@ class Compiler {
           ...(perPhase && { perPhase }),
           ...(perTeam && { perTeam }),
           ...(evenDefeated && { evenDefeated }),
+          ...(ctx.afterMoves &&
+            moment === 'after_combat' && { afterMoves: true }),
           ...(galeforce && { charged: true }),
           ...(rests === 'map' && { oncePerMap: true }),
           ...(rests === 'three_turns' && { restTurns: 3 }),
         })
       }
     }
+  }
+
+  /** "When Canto triggers, enables unit to use Reposition on ally". */
+  private cantoAssist(node: Node, ctx: Context) {
+    const use =
+      node.type === 'canto_refresh'
+        ? { range: 1 }
+        : node.type === 'keyword'
+          ? CANTO_ASSISTS[node.keyword]
+          : undefined
+    const reader: ValueReader = {
+      variables: ctx.variables,
+      target,
+      condition: (c) => condition(c, true, reader),
+    }
+    const conditions = ctx.conditions
+      .flatMap(flattenAll)
+      .filter((c) => !CANTO_TRIGGERS.has(c.type))
+      .map((c) => condition(c, true, reader))
+    if (!use || ctx.group || conditions.some(hasUnknown)) {
+      this.ignore({ if: ctx.conditions, effect: node }, 'map')
+      return
+    }
+    this.skill.rules.push({
+      skillId: this.skill.id,
+      when: 'map',
+      if: conditions,
+      effect: {
+        type: 'canto_assist',
+        ...use,
+        ...(ctx.notes
+          .flatMap(partsOf)
+          .some((part) => OTHER_CANTO.test(part)) && { otherCanto: true }),
+      },
+      ...(ctx.uses?.per === 'turn' && { oncePerTurn: true }),
+    })
   }
 
   /** Who protects whom, read before the combat. */
@@ -2801,6 +2961,20 @@ class Compiler {
         const to = target(node.target)
         return one(to && { type: node.type, target: to })
       }
+      case 'extended_status': {
+        const { type, status, within } = node
+        return one({ type, status, within }, 'map')
+      }
+      // Special cooldown charge +0 when unit uses an Assist
+      case 'cooldown_frozen':
+        return node.who === 'unit' ? one({ type: node.type }) : null
+      // Stall takes back the movement which start-of-turn skills just gave
+      case 'neutralize_extra_movement':
+        return one({
+          type: 'remove_status',
+          status: 'Mobility increased',
+          target: { who: 'unit' },
+        })
       case 'reset_style':
         return one({ type: node.type, target: { who: 'unit' } })
       case 'disable_statuses':
@@ -2974,6 +3148,12 @@ class Compiler {
             positive: node.type === 'grant',
           },
         })
+        continue
+      }
+      if (item.value?.formula?.highest) {
+        const every = item.type === 'bonus' && item.stats.length === 4
+        if (!every || item.value.formula.of !== node.target.who) return null
+        effects.push({ effect: { type: 'level_bonuses', target: to } })
         continue
       }
       const value = read(
@@ -3208,6 +3388,7 @@ const TARGET_KEYS = new Set([
   'stat_penalties',
   'attack_special',
   'cooldown_up_to',
+  'splash_savior_skill',
 ])
 
 /** A Special which does not trigger during the combat. */
@@ -3272,6 +3453,7 @@ function target(node: Node): Target | null {
     map: _map,
     only_one: onlyOne,
     partner_or_status: partnerOrStatus,
+    splash_savior_skill: splashSavior,
     ...rest
   } = {
     ...node,
@@ -3299,6 +3481,7 @@ function target(node: Node): Target | null {
   if (rest.include && !['unit', 'foe', 'both'].includes(rest.include))
     return null
   if (onlyOne) rest.onlyOne = true
+  if (splashSavior) rest.splashSavior = true
   if (partnerOrStatus) rest.partnerOrStatus = partnerOrStatus
   const weapons = rest.weapons as string[] | undefined
   if (weapons?.some((name) => !(name in WEAPONS))) return null
@@ -3419,6 +3602,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'lower_highest_stats':
     case 'remove_status':
     case 'raise_bonuses':
+    case 'level_bonuses':
     case 'destroy_ice':
     case 'remove_vein':
     case 'copy_penalties':
@@ -3435,7 +3619,10 @@ function allowed(effect: Effect, when: When): boolean {
     case 'no_damage_outside_combat':
     case 'ignore_foresight_snare':
     case 'silence_self':
+    case 'extended_status':
       return when === 'map'
+    case 'cooldown_frozen':
+      return when === 'after_assist'
     case 'cancel_attack':
       return when === 'first_foe_attack'
     case 'heal':
@@ -3497,6 +3684,8 @@ function isMapMoment(when: When): boolean {
     'foe_defeated',
     'defeated',
     'ally_acts',
+    'after_ally_attack',
+    'after_ally_defense',
     'first_foe_attack',
   ].includes(when)
 }
@@ -4111,6 +4300,28 @@ function condition(
       return { type: node.type, op: node.op, value: node.value }
     case 'near_support':
       return { type: node.type, within: node.within }
+    case 'is_support':
+      return { type: node.type }
+    // "there is no ally on the map with Physical Twin Save", or the unit
+    case 'ally_on_map': {
+      const negated = node.negated ?? false
+      const ally = {
+        type: 'near' as const,
+        who: 'unit' as const,
+        side: 'ally' as const,
+        ...(node.status && { status: node.status }),
+        ...(node.entered_combat && { enteredCombat: true }),
+      }
+      if (!node.include) return { ...ally, negated }
+      if (!negated || !node.status) return unknown
+      return {
+        type: 'all',
+        items: [
+          { ...ally, negated },
+          { type: 'has_status', who: 'unit', status: node.status, negated },
+        ],
+      }
+    }
     case 'near_support_pair':
       return {
         type: node.type,

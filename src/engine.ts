@@ -42,6 +42,7 @@ import {
   type Build,
   type CadenzaArea,
   type CadenzaState,
+  type CantoState,
   type CombatStat,
   type Element,
   type CombatForecast,
@@ -81,6 +82,8 @@ interface MomentOptions {
   spared?: UnitState
   /** Runs once everything is decided, before it applies. */
   before?: () => void
+  /** The second part of the effects after a combat: those judged once the units have moved. */
+  afterMoves?: { used: Map<UnitState, string[]> }
   /** This unit already got another action, which comes before those of its own skills. */
   rewarded?: UnitState | null
 }
@@ -478,6 +481,7 @@ export function createEngine(db: Database): Engine {
       spared,
       before,
       rewarded,
+      afterMoves,
       only,
     }: MomentOptions = {},
   ) {
@@ -533,7 +537,11 @@ export function createEngine(db: Database): Engine {
       const spent = new Set<string>()
       const late =
         when === 'after_combat' && unit === rewarded ? actionRules(rules) : []
-      const foiled = foiledThefts(w, rules, { unit, when, foe, combat })
+      const foiled = foiledThefts(
+        w,
+        rules.filter((r) => !!r.afterMoves === !!afterMoves),
+        { unit, when, foe, combat },
+      )
       if (foiled.size > 0) {
         const { bonuses, positiveStatuses: statuses } = structuredClone(unit)
         apply.push(() => {
@@ -552,6 +560,7 @@ export function createEngine(db: Database): Engine {
       }
       for (const rule of rules) {
         if (rule.when !== when || rule.charged || late.includes(rule)) continue
+        if (!!rule.afterMoves !== !!afterMoves) continue
         if (
           foiled.has(rule.skillId) &&
           ['copy_statuses', 'strip'].includes(rule.effect.type)
@@ -560,12 +569,17 @@ export function createEngine(db: Database): Engine {
         if (unit.hp <= 0 && !rule.evenDefeated) continue
         const { effect, skillId } = rule
         const once = onceKey(rule)
+        // the first part counts as the same use
+        const before = afterMoves?.used.get(unit)
         const applies =
-          !isUsedUp(rule, unit) && w.applies(rule, unit, foe, combat) === true
+          !isUsedUp(rule, before ? { usedThisTurn: before } : unit) &&
+          w.applies(rule, unit, foe, combat) === true
         // one use for all the effects of the skill at this moment
         if (applies && rule.oncePerTurn && !spent.has(once)) {
           spent.add(once)
-          apply.push(() => unit.usedThisTurn.push(once))
+          const { length = 0 } = before ?? []
+          if (!before || !unit.usedThisTurn.slice(length).includes(once))
+            apply.push(() => unit.usedThisTurn.push(once))
         }
         if (applies && rule.restTurns)
           apply.push(() => spend(state, unit, rule))
@@ -774,6 +788,28 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            // the bonuses of the same moment count
+            case 'level_bonuses':
+              resets.push(() => {
+                const { bonuses } = target
+                const best = Math.max(
+                  ...COMBAT_STATS.map(
+                    (stat) => w.counted(target, 'bonuses')[stat],
+                  ),
+                )
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS)
+                  if (bonuses[stat] < best) changed[stat] = bonuses[stat] = best
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'bonus',
+                    stats: changed,
+                  })
+              })
+              break
             case 'end_action':
               if (
                 w.keepsAction(target) &&
@@ -854,7 +890,7 @@ export function createEngine(db: Database): Engine {
               for (const status of effect.without ?? []) copied.delete(status)
               const bonuses = effect.withStats
                 ? from.map((u) =>
-                    effect.from === 'unit'
+                    effect.from === 'unit' && !assist
                       ? { ...u.bonuses }
                       : w.counted(u, 'bonuses'),
                   )
@@ -1618,6 +1654,10 @@ export function createEngine(db: Database): Engine {
     action: Extract<Action, { type: 'assist' }>,
     events: BattleEvent[],
   ) {
+    if (state.canto) {
+      useCantoAssist(state, action, events)
+      return
+    }
     const { unit, made } = moveUnit(
       state,
       action.unit,
@@ -1675,7 +1715,15 @@ export function createEngine(db: Database): Engine {
       ],
       { assist },
     )
-    if (kinds.includes('charge') && unit.cooldown !== null) {
+    w.assist = assist
+    const frozen = w
+      .rules(unit)
+      .some(
+        (rule) =>
+          rule.effect.type === 'cooldown_frozen' &&
+          w.applies(rule, unit, target) === true,
+      )
+    if (kinds.includes('charge') && !frozen && unit.cooldown !== null) {
       const special = db.skill(unit.skills.special!)
       const from = unit.cooldown
       if (!ready) unit.cooldown = Math.max(0, from - 1)
@@ -1692,6 +1740,107 @@ export function createEngine(db: Database): Engine {
         })
     }
     endAction(state, unit, made, events)
+  }
+
+  /** What the unit can use after its Canto; with several such skills, nothing. */
+  function cantoAssist(
+    state: BattleState,
+    unit: UnitState,
+  ): NonNullable<CantoState['assist']> | undefined {
+    const w = world(state)
+    const rules = w
+      .rules(unit)
+      .filter((r) => r.when === 'map' && w.applies(r, unit) === true)
+    const found = rules.flatMap(({ skillId, effect, ...rule }) => {
+      if (effect.type !== 'canto_assist') return []
+      const { range, move, otherCanto } = effect
+      if (rule.oncePerTurn && unit.usedThisTurn.includes(cantoKey(skillId)))
+        return []
+      if (
+        otherCanto &&
+        !movement(state).hasGuidedCanto(unit) &&
+        !rules.some((r) => r.effect.type === 'canto' && r.skillId !== skillId)
+      )
+        return []
+      return { skillId, range, ...(move && { move }) }
+    })
+    return found.length === 1 ? found[0] : undefined
+  }
+
+  const cantoKey = (skillId: string) => `${skillId} canto`
+
+  /** Null when it cannot be used from there; the target may be moved, or act again. */
+  function cantoAssistFrom(
+    state: BattleState,
+    user: UnitState,
+    at: Position,
+    target: UnitState,
+    assist: CantoState['assist'],
+  ): { unit: UnitState; to: Position }[] | null {
+    if (
+      !assist ||
+      target.id === user.id ||
+      target.team !== user.team ||
+      target.hp <= 0 ||
+      distance(at, target.position) !== assist.range
+    )
+      return null
+    if (!assist.move) return target.acted ? [] : null
+    return movement(state).assistMoves(assist.move, user, at, target)
+  }
+
+  /** The end of a Canto; it is not an Assist skill for the others. */
+  function useCantoAssist(
+    state: BattleState,
+    action: Extract<Action, { type: 'assist' }>,
+    events: BattleEvent[],
+  ) {
+    const unit = cantoUnit(state, action.unit)
+    const { assist } = state.canto!
+    if (action.style)
+      throw new IllegalActionError(`${unit.id} cannot use its Style now`)
+    moveInCanto(state, unit, action.to ?? unit.position, events)
+    const target = find(state, action.target)
+    const moves = cantoAssistFrom(state, unit, unit.position, target, assist)
+    if (!assist || !moves)
+      throw new IllegalActionError(
+        `${unit.id} cannot help ${target.id} from there`,
+      )
+    const { skillId } = assist
+    events.push({ type: 'assist', unit: unit.id, target: target.id, skillId })
+    for (const { unit: moved, to } of moves) {
+      const from = moved.position
+      events.push({ type: 'moved', unit: moved.id, from, to, skillId })
+      moved.position = { ...to }
+    }
+    if (!assist.move) {
+      target.acted = false
+      const by = unit.id
+      events.push({ type: 'another_action', unit: target.id, by, skillId })
+    }
+    unit.usedThisTurn.push(cantoKey(skillId))
+    endCanto(state, unit, events)
+  }
+
+  function cantoUnit(state: BattleState, id: string): UnitState {
+    const { unit } = state.canto!
+    if (id !== unit)
+      throw new IllegalActionError(`${unit} has to end its Canto`)
+    return find(state, unit)
+  }
+
+  function moveInCanto(
+    state: BattleState,
+    unit: UnitState,
+    to: Position,
+    events: BattleEvent[],
+  ) {
+    if (!state.canto!.to.some((p) => distance(p, to) === 0))
+      throw new IllegalActionError(`${unit.id} cannot reach (${to.x}, ${to.y})`)
+    const from = unit.position
+    if (distance(from, to) > 0)
+      events.push({ type: 'moved', unit: unit.id, from, to: { ...to } })
+    unit.position = { ...to }
   }
 
   /** Hit and Run, Lunge...: the first skill which moves somebody. */
@@ -1792,6 +1941,21 @@ export function createEngine(db: Database): Engine {
     ])
     for (const { hp, team } of [attacker, defender])
       if (hp === 0) state.defeats = [...(state.defeats ?? []), team]
+  }
+
+  /** What the allies of both units do then, wherever these units are now. */
+  function afterAllyCombat(
+    state: BattleState,
+    [attacker, defender]: [UnitState, UnitState],
+    events: BattleEvent[],
+  ) {
+    const w = world(state)
+    const about = (foe: UnitState, when: When) =>
+      w.allies(foe).map((unit) => ({ unit, when, foe }))
+    runMoment(state, events, [
+      ...about(attacker, 'after_ally_attack'),
+      ...about(defender, 'after_ally_defense'),
+    ])
   }
 
   /** Share Spoils: the foe which the unit defeated gives it another action, before its own skills. */
@@ -2005,9 +2169,13 @@ export function createEngine(db: Database): Engine {
             .canto(unit, made)
             ?.map((d) => d.to)
         : null
-    if (to && to.length > 1) {
+    const assist = to ? cantoAssist(state, unit) : undefined
+    // without a space to go to, an ally to help is enough
+    const helps = (at: Position) =>
+      state.units.some((u) => cantoAssistFrom(state, unit, at, u, assist))
+    if (to && (to.length > 1 || to.some(helps))) {
       unit.cantoUsed = true
-      state.canto = { unit: unit.id, to }
+      state.canto = { unit: unit.id, to, ...(assist && { assist }) }
       events.push({ type: 'canto', unit: unit.id, to })
       runMoment(state, events, [{ unit, when: 'before_canto' }])
       return
@@ -2088,16 +2256,23 @@ export function createEngine(db: Database): Engine {
   function reach(state: BattleState, id: string): Reach {
     const unit = find(state, id)
     const m = movement(state)
-    if (state.canto?.unit === id)
+    if (state.canto?.unit === id) {
+      const { to, assist } = state.canto
       return {
         movement: m.movement(unit),
-        moves: state.canto.to.map((to) => ({ to, cost: 0, warp: false })),
+        moves: to.map((p) => ({ to: p, cost: 0, warp: false })),
         attacks: [],
-        assists: [],
+        assists: state.units
+          .map((u) => ({
+            target: u.id,
+            from: to.filter((p) => cantoAssistFrom(state, unit, p, u, assist)),
+          }))
+          .filter((a) => a.from.length > 0),
         breaks: [],
         duo: false,
         style: null,
       }
+    }
     if (state.cadenza?.unit === id) {
       const from = [{ ...unit.position }]
       return {
@@ -2251,22 +2426,8 @@ export function createEngine(db: Database): Engine {
     switch (action.type) {
       case 'move': {
         if (state.canto) {
-          const { unit: id, to } = state.canto
-          const unit = find(state, id)
-          if (action.unit !== id)
-            throw new IllegalActionError(`${id} has to end its Canto`)
-          if (!to.some((p) => distance(p, action.to) === 0))
-            throw new IllegalActionError(
-              `${id} cannot reach (${action.to.x}, ${action.to.y})`,
-            )
-          if (distance(unit.position, action.to) > 0)
-            events.push({
-              type: 'moved',
-              unit: id,
-              from: unit.position,
-              to: { ...action.to },
-            })
-          unit.position = { ...action.to }
+          const unit = cantoUnit(state, action.unit)
+          moveInCanto(state, unit, action.to, events)
           endCanto(state, unit, events)
           break
         }
@@ -2337,20 +2498,25 @@ export function createEngine(db: Database): Engine {
           ...spentBy(w, target, unit, view).map((r) => [target, r] as const),
         ]
         const rewarded = spoils(state, unit, target, view, events) ? unit : null
-        runMoment(
-          state,
-          events,
-          [
-            { unit, when: 'after_combat', foe: target },
-            { unit: target, when: 'after_combat', foe: unit },
-          ],
-          { combat: view, spared: savior?.ally, rewarded },
+        const both = [
+          { unit, when: 'after_combat', foe: target },
+          { unit: target, when: 'after_combat', foe: unit },
+        ] as const
+        const options = { combat: view, spared: savior?.ally, rewarded }
+        const usedBefore = new Map(
+          [unit, target].map((u) => [u, [...u.usedThisTurn]]),
         )
+        runMoment(state, events, [...both], options)
         chargedAction(state, unit, target, view, events)
         for (const [u, rule] of spent) spend(state, u, rule)
         afterDefeats(state, [unit, target], events)
         if (savior) target.position = savior.home
         else if (!again) displace(state, unit, target, view, events)
+        runMoment(state, events, [...both], {
+          ...options,
+          afterMoves: { used: usedBefore },
+        })
+        afterAllyCombat(state, [unit, target], events)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
@@ -2358,6 +2524,7 @@ export function createEngine(db: Database): Engine {
         state.combats = (state.combats ?? 0) + 1
         for (const u of [unit, target])
           u.specialThisTurn ||= view.triggered(u.id)
+        unit.specialThisTurn ||= forecast.defender.aoeDamage !== null
         for (const [u, foe] of [
           [unit, target],
           [target, unit],
