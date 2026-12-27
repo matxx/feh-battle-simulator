@@ -1,6 +1,7 @@
 /** One combat, from the area-of-effect Special to the last strike. The rules are explained in docs/rules.md. */
 import {
   isOfClass,
+  type Condition,
   type Effect,
   type Rule,
   type SpecialKind,
@@ -631,6 +632,7 @@ class Combat {
       effect.stats.forEach((stat) => on.neutralized[effect.what].add(stat))
 
     const changes = new Map(fighters.map((f) => [f, zero()]))
+    const late: { rule: Rule; own: Fighter }[] = []
     for (const owner of world.living) {
       if (this.silenced.has(owner)) continue
       const own = fighters.find((f) => f.unit.id === owner.id)
@@ -640,6 +642,10 @@ class Combat {
         if (rule.when !== 'combat' || effect.type !== 'combat_stats') continue
         // already among the rules of the fighters concerned
         if (!own && rule.group) continue
+        if (own && rule.if.some(isLate)) {
+          late.push({ rule, own })
+          continue
+        }
         // the skills of the other units only count through their areas
         const area =
           effect.target.who === 'allies' || effect.target.who === 'foes'
@@ -669,7 +675,27 @@ class Combat {
       }
     }
 
-    for (const f of fighters) {
+    this.settleStats(changes)
+    // the attacker first
+    for (const f of fighters)
+      for (const { rule, own } of late) {
+        const { effect } = rule
+        const foe = this.foeOf(f).unit
+        if (own !== f || effect.type !== 'combat_stats') continue
+        if (!world.applies(rule, f.unit, foe, view)) continue
+        const targets = world.targets(effect.target, f.unit, foe)
+        for (const hit of fighters)
+          if (targets.some((u) => u.id === hit.unit.id))
+            for (const stat of effect.stats)
+              changes.get(hit)![stat] +=
+                effect.sign * world.value(effect.value, f.unit, foe, view, stat)
+        this.settleStats(changes)
+      }
+  }
+
+  private settleStats(changes: Map<Fighter, CombatStats>) {
+    const { world, view } = this
+    for (const f of [this.a, this.d]) {
       const bonuses = view.counted(f.unit.id, 'bonuses')
       const penalties = view.counted(f.unit.id, 'penalties')
       const support = this.either('disable_support')
@@ -1065,6 +1091,12 @@ class Combat {
         (e) => e.effect.against,
       ),
     )
+    if (
+      this.effects(foe, 'weakness').some(({ effect }) =>
+        effect.weapons.some((name) => isOfClass(f.hero, name)),
+      )
+    )
+      return true
     return this.effects(f, 'effective').some(({ effect }) =>
       effect.against.some((c) => !shielded.has(c) && isOfClass(foe.hero, c)),
     )
@@ -1379,4 +1411,11 @@ const byMoment = (rules: Rule[]) =>
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
+}
+
+/** "At start of combat or during combat": read once the other changes of stats are known. */
+function isLate(condition: Condition): boolean {
+  if (condition.type === 'any' || condition.type === 'all')
+    return condition.items.some(isLate)
+  return condition.type === 'stat_compare' && !!condition.late
 }

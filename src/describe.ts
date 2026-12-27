@@ -200,6 +200,7 @@ const CONDITIONS: Record<string, Text> = {
     'unit is not adjacent to any allies other than beast or dragon allies',
   potent_check: (n) =>
     `${own(n.who)} Spd would allow a follow-up attack with ${n.spd} less difference`,
+  player_controlled: (n) => `${who(n.who)} is controlled by the player`,
   rally_bonus_active: (n) => `${who(n.who)} has a bonus on a stat`,
   range: (n) => `${who(n.who)} has Range = ${n.range}`,
   refresh_used: () => 'Sing, Dance or an equivalent skill is used',
@@ -236,6 +237,7 @@ const EFFECTS: Record<string, Text> = {
   another_action: (n) => `grants another action to ${target(n.target)}`,
   attacks_twice: (n) =>
     `${who(n.who)} ${verb(n.who, 'attacks', 'attack')} twice`,
+  reset_cooldown: (n) => `resets the Special cooldown of ${target(n.target)}`,
   cooldown_count: (n) =>
     `grants Special cooldown count${signed(`${n.negative ? '-' : ''}${amount(n.value)}`)} to ${target(n.target)}${n.before ? ` before ${n.before}` : ''}`,
   cooldown_frozen: (n) =>
@@ -268,6 +270,7 @@ const EFFECTS: Record<string, Text> = {
     `${who(n.who)} ${verb(n.who, 'makes', 'make')} a guaranteed follow-up attack`,
   grant: (n) =>
     `grants ${n.additional ? 'an additional ' : ''}${items(n, '+')} to ${target(n.target)}`,
+  weakness: (n) => `${list(n.weapons)} are effective against ${who(n.who)}`,
   turn_limit: (n) => `the Turn Limit is ${n.value} turn longer`,
   gravity: (n) => `restricts movement of ${target(n.target, 'foe')} to 1 space`,
   great_talent: (n) =>

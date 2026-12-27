@@ -444,6 +444,8 @@ export function createEngine(db: Database): Engine {
     const w = world(state)
     w.assist = assist ?? null
     const apply: (() => void)[] = []
+    /** After all the other changes of the Special cooldowns. */
+    const resets: (() => void)[] = []
     const veins: VeinSpace[] = []
     /** The units under which a vein of their team disappears. */
     const neutralized: UnitState[] = []
@@ -970,6 +972,21 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            case 'reset_cooldown':
+              resets.push(() => {
+                const from = target.cooldown
+                const to = w.maxCooldown(target)
+                if (from === null || from === to) return
+                target.cooldown = to
+                events.push({
+                  type: 'cooldown_changed',
+                  unit: target.id,
+                  ...source,
+                  from,
+                  to,
+                })
+              })
+              break
             case 'heal':
             case 'rehabilitate':
             case 'hurt': {
@@ -1009,7 +1026,7 @@ export function createEngine(db: Database): Engine {
       }
     }
     before?.()
-    apply.forEach((run) => run())
+    ;[...apply, ...resets].forEach((run) => run())
     applyVeins(state, veins)
     // "application, destruction, and neutralization of the effect are processed in order"
     for (const { id, team, position } of neutralized) {

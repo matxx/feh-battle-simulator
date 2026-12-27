@@ -14,7 +14,7 @@ export interface Value {
   aoe?: boolean
 }
 
-type Formula =
+export type Formula =
   | number
   | { type: 'sum' | 'product' | 'greatest' | 'least'; items: Formula[] }
   | { type: 'percent'; percent: Formula; of: Formula }
@@ -96,6 +96,8 @@ type Formula =
   | { type: 'hp_restored' }
   /** Read by the owner of a skill which concerns another unit: see `bind` in world.ts. */
   | { type: 'by_giver'; formula: Formula }
+  /** Read from the giver: one amount for each stat which changes. */
+  | { type: 'per_stat'; values: Record<CombatStat, number> }
   /** X, Y or Z: the first case whose condition is met. */
   | { type: 'variable'; cases: { if?: Condition; value: Value }[] }
 
@@ -403,6 +405,7 @@ export interface ValueContext {
   titles(target: Target): number
   totalDamageTaken(target: Target): number
   statusTypes(): number
+  perStat(values: Record<CombatStat, number>): number
   nthLowestHp(among: Target, nth: number): number
   moveTypes(among: Target): number
   greatTalent(who: Side, stat: CombatStat): number
@@ -495,6 +498,8 @@ function run(node: Formula, ctx: ValueContext): number {
     // a unit reads its own skill
     case 'by_giver':
       return run(node.formula, ctx)
+    case 'per_stat':
+      return ctx.perStat(node.values) * 100
     case 'hp_restored':
       return ctx.hpRestored() * 100
     case 'status_types':

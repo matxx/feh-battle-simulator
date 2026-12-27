@@ -39,6 +39,7 @@ const HEROES: [string, string, string][] = [
   ['green', 'Green Axe', 'Flying'],
   ['blue', 'Blue Lance', 'Armored'],
   ['mage', 'Red Tome', 'Infantry'],
+  ['blue_mage', 'Blue Tome', 'Infantry'],
   ['healer', 'Colorless Staff', 'Infantry'],
   ['beast', 'Red Beast', 'Infantry'],
   ['dragon', 'Red Breath', 'Infantry'],

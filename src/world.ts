@@ -28,7 +28,13 @@ import type {
   UnitState,
   VeinSpace,
 } from './types.js'
-import { evaluate, type Kind, type Side, type Value } from './values.js'
+import {
+  evaluate,
+  type Formula,
+  type Kind,
+  type Side,
+  type Value,
+} from './values.js'
 
 /** What the conditions and values read of a combat under way. */
 export interface CombatView {
@@ -331,12 +337,29 @@ export class World {
               type: this.check(condition, owner, foe) === true ? 'all' : 'any',
               items: [],
             }
-          : this.value({ formula }, owner, foe)
+          : /"each"/.test(JSON.stringify(formula))
+            ? this.eachStat({ formula }, owner, foe)
+            : this.value({ formula }, owner, foe)
       return Object.fromEntries(
         Object.entries(node).map(([key, child]) => [key, visit(child)]),
       )
     }
     return this.isBound(rule) ? rule : (visit(rule) as Rule)
+  }
+
+  /** An amount which is not the same for each stat. */
+  private eachStat(value: Value, owner: UnitState, foe?: UnitState): Formula {
+    const read = (stat: CombatStat) =>
+      this.value(value, owner, foe, undefined, stat)
+    return {
+      type: 'per_stat',
+      values: {
+        atk: read('atk'),
+        spd: read('spd'),
+        def: read('def'),
+        res: read('res'),
+      },
+    }
   }
 
   private bound = new WeakMap<Rule, boolean>()
@@ -759,7 +782,9 @@ export class World {
         (!target.hp ||
           compare(u.hp * 100, target.hp.op, target.hp.value * u.stats.hp)) &&
         (!target.weapons ||
-          target.weapons.some((name) => isOfClass(this.hero(u), name))) &&
+          target.weapons.some((name) => isOfClass(this.hero(u), name)) ||
+          (!!target.or_effective && this.slays(u, target.or_effective))) &&
+        !(target.without_target && u.id === foe?.id) &&
         !(target.without && this.hasStatus(u, target.without)) &&
         !(
           target.alone &&
@@ -809,6 +834,14 @@ export class World {
     )
       found.push(included)
     return found
+  }
+
+  /** With a skill effective against this class, whatever its conditions. */
+  private slays(unit: UnitState, name: string): boolean {
+    return this.rules(unit).some(
+      ({ effect, group }) =>
+        !group && effect.type === 'effective' && effect.against.includes(name),
+    )
   }
 
   /** A Special which triggers when it attacks, before the combat or during it. */
@@ -1114,6 +1147,8 @@ export class World {
         return combat && combat.attacksTwice(subject.id) !== condition.negated
       case 'has_special':
         return !!subject.skills.special !== condition.negated
+      case 'player_controlled':
+        return subject.team === 'player'
       case 'has_effective': {
         const other = subject === owner ? foe : owner
         return (
@@ -1423,6 +1458,7 @@ export class World {
             ...u.negativeStatuses,
           ]),
         ).size,
+      perStat: (values) => (changed ? values[changed] : 0),
       nthLowestHp: (among, nth) =>
         this.targets(among, owner, foe)
           .map((u) => u.hp)

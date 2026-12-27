@@ -127,6 +127,10 @@ export interface Target {
   other_than?: string[]
   /** Without another unit of their team next to them. */
   alone?: boolean
+  /** Not the unit in combat with the owner. */
+  without_target?: boolean
+  /** With `weapons`: also those with a skill effective against this class. */
+  or_effective?: string
   /** Only Mythic Heroes. */
   mythic?: boolean
   /** With at least this much in bonuses. */
@@ -179,6 +183,8 @@ export type Condition =
       plus: number
       /** Compare the stats shown before combat. */
       visible: boolean
+      /** A change of stats which waits for the other ones. */
+      late?: true
     }
   | { type: 'range'; who: Side; range: number }
   | { type: 'distance'; op: Op; spaces: number }
@@ -281,6 +287,7 @@ export type Condition =
   | { type: 'attacks_twice'; who: Side; negated: boolean }
   | { type: 'has_special'; who: Side; negated: boolean }
   /** With a skill or a status "effective against" these units. */
+  | { type: 'player_controlled'; who: Side }
   | { type: 'has_effective'; who: Side; against: string; negated: boolean }
   /** Spd is enough for a follow-up when this much less is necessary. */
   | { type: 'potent_check'; spd: number }
@@ -655,6 +662,10 @@ export type Effect =
   /** This percentage of another stat in the place of Atk. */
   | { type: 'attack_with'; stat: CombatStat; percent: number }
   | { type: 'disable_lower_def_res' }
+  /** Units with these weapons are effective against it. */
+  | { type: 'weakness'; weapons: string[] }
+  /** Back to the maximum, whatever charges it at the same moment. */
+  | { type: 'reset_cooldown'; target: Target }
   | { type: 'triangle_advantage'; color?: string; moves?: string[] }
   /** One stage better: from disadvantage to nothing, from nothing to advantage. */
   | { type: 'triangle_stage'; moves: string[] }
@@ -1135,7 +1146,14 @@ const HARMLESS_NOTES = [
   /^"?first attack"? normally means/i,
   // the "difference" of values.ts counts them
   /^Combos with Phantom (Spd|Res)$/,
-  // the Res read for fixed damage is never the one a Special reduces
+  /^Calculates reduction before combat$/,
+  /^Bonus granted to unit even if no allies are within \d spaces$/,
+  /^If that ally does not have a Special skill, this skill has no effect$/,
+  // see `reset_cooldown` and the changes of stats which are `late`
+  /^Neutralizes Special cooldown count reductions after combat, but skills that Accelerate and Slow Specials? are still effective$/,
+  /^If unit and foe both have this weapon equipped, effect is calculated first for whoever initiates combat$/,
+  // the Def or Res read for fixed damage is never the one a Special reduces
+  /^Ignores reductions to Def from special skills like Lunar Flash$/,
   /^Ignores reductions to Res from Special skills$/,
   // so is every reduction of area-of-effect Specials
   /^If area-of-effect Special triggers outside of combat, checks stats and conditions for damage reduction at time of trigger and again at start of combat$/,
@@ -1249,8 +1267,9 @@ const HARMLESS_NOTES = [
 
 /** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
 const MAP_NOTES = [
+  /^Does not affect structures that cannot be destroyed$/,
   /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
-  /^While unit lives, all .+ allies on team get 2x EXP$/,
+  /^While unit lives, all .+ allies on team get 2x (EXP|SP)$/,
   /^Destroyed defensive structures are not counted$/i,
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
   /^can be triggered by any Canto effect other than the Canto effect from this Special$/i,
@@ -1869,7 +1888,11 @@ class Compiler {
       const definition = this.input.glossary?.[node.keyword]
       if (
         definition &&
-        !/"type":"(text|keyword)"/.test(JSON.stringify(definition))
+        !/"type":"(text|keyword)"/.test(
+          JSON.stringify(definition, (key, value) =>
+            key === 'notes' ? undefined : value,
+          ),
+        )
       ) {
         for (const sentence of definition) this.clause(sentence, ctx)
         return
@@ -2383,6 +2406,18 @@ class Compiler {
           },
         }))
       }
+
+      case 'reset_cooldown': {
+        const to = target(node.target)
+        return to && ctx.when !== 'combat'
+          ? one({ type: node.type, target: to })
+          : null
+      }
+
+      case 'weakness':
+        return node.who === 'unit' && node.weapons.every(isClass)
+          ? one({ type: node.type, weapons: node.weapons })
+          : null
 
       case 'special_charge':
         return this.charge(node)
@@ -3052,6 +3087,8 @@ const TARGET_KEYS = new Set([
   'lowest',
   'first_with',
   'alone',
+  'without_target',
+  'or_effective',
   'mythic',
   'by_range',
   'other_than',
@@ -3112,6 +3149,8 @@ function target(node: Node): Target | null {
   if (node.who === 'owner') return { who: 'giver' }
   if (node.who === 'unit_and_allies')
     return target({ ...node, who: 'allies', include: 'unit' })
+  if (node.who === 'most_damaged_ally')
+    return { who: 'allies', most_damaged: true }
   const ally = chosenAlly(node)
   if (ally) return ally
   const both = (who: unknown) =>
@@ -3262,6 +3301,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'reset_style':
     case 'strip':
     case 'end_action':
+    case 'reset_cooldown':
     case 'move_across':
     case 'reset_once_per_turn':
     case 'rehabilitate':
@@ -3355,6 +3395,7 @@ const FOE_GROUP_EFFECTS = new Set([
   'damage_taken',
   'special_charge',
   'cooldown_count',
+  'reset_cooldown',
   'prevent_follow_up',
   'follow_up',
   'prevent_counter',
@@ -3406,9 +3447,10 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
       ...(node.other !== undefined && { other: rename(node.other) }),
     }
   }
-  const effect = (node: Node): Node => {
-    if (node.effects) return visit(node)
-    if (node.type === 'text') return node
+  const effect = (raw: Node): Node => {
+    if (raw.effects) return visit(raw)
+    if (raw.type === 'text') return raw
+    const node = raw.items ? { ...raw, items: raw.items.map(eachOfGiver) } : raw
     const values = [
       node.value,
       node.percent,
@@ -3473,6 +3515,17 @@ function asMember(clause: Node, group: 'allies' | 'foes'): Node | null {
   }
   const result = visit(clause)
   return certain ? (renameValues(result, names) as Node) : null
+}
+
+/** "Current bonus on each stat of the skill owner". */
+function eachOfGiver<T>(node: T): T {
+  if (Array.isArray(node)) return node.map(eachOfGiver) as T
+  if (typeof node !== 'object' || node === null) return node
+  const { each, of } = node as Node
+  if (each && of === 'owner') return { by_giver: { ...node, of: 'unit' } } as T
+  return Object.fromEntries(
+    Object.entries(node).map(([key, child]) => [key, eachOfGiver(child)]),
+  ) as T
 }
 
 /** "Number of allies on the map with this status, excluding unit": the allies of the owner of the skill. */
@@ -3899,7 +3952,9 @@ function condition(
         otherStat: node.other_stat,
         plus: node.plus ?? 0,
         visible:
-          (visible && node.at !== 'combat') || node.at === 'start_of_combat',
+          (visible && !['combat', 'after_stat_changes'].includes(node.at)) ||
+          node.at === 'start_of_combat',
+        ...(node.at === 'after_stat_changes' && { late: true as const }),
       }
     case 'stat_threshold':
       if (!isSide(who)) return unknown
@@ -3982,6 +4037,8 @@ function condition(
         : unknown
     case 'rally_bonus_active':
       return isSide(who) ? { type: 'has', who, what: 'bonuses' } : unknown
+    case 'player_controlled':
+      return isSide(who) ? { type: node.type, who } : unknown
     case 'has_effective':
       return isSide(who)
         ? {
@@ -4209,6 +4266,8 @@ export const WEAPONS: Record<string, string[]> = {
 }
 
 const COLORS = ['red', 'blue', 'green', 'colorless']
+/** `blue tome`, `colorless bow` */
+const COLORED = /^(red|blue|green|colorless) (tome|bow|dagger)$/
 const MOVES = ['infantry', 'armored', 'cavalry', 'flying']
 
 function isClass(name: string): boolean {
@@ -4217,7 +4276,7 @@ function isClass(name: string): boolean {
     COLORS.includes(name) ||
     MOVES.includes(name) ||
     name === 'all weapons' ||
-    name === 'colorless bow'
+    COLORED.test(name)
   )
 }
 
@@ -4227,8 +4286,12 @@ export function isOfClass(
   name: string,
 ): boolean {
   if (name === 'all weapons') return true
-  if (name === 'colorless bow')
-    return unit.color === 'Colorless' && unit.weapon === 'Bow'
+  const colored = COLORED.exec(name)
+  if (colored)
+    return (
+      unit.color.toLowerCase() === colored[1] &&
+      unit.weapon.toLowerCase() === colored[2]
+    )
   if (COLORS.includes(name)) return unit.color.toLowerCase() === name
   if (MOVES.includes(name)) return unit.moveType.toLowerCase() === name
   return WEAPONS[name]?.includes(unit.weapon) ?? false

@@ -481,4 +481,11 @@ The sources above do not settle these points:
   combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
 - "allies who have already acted" (Mirage Falchion, Mirage Feather): those granted another action do not count here;
-- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here.
+- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here;
+- "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
+- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
+  stats here, for the unit which initiates combat first;
+- "allies that have "effective against dragons"" (Divine Breath): from a skill, whatever its conditions, not from a
+  status;
+- Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
+- Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text.

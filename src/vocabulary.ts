@@ -67,6 +67,7 @@ export const VOCABULARY: Vocabulary = {
     include: ['=foe', '=target', '=unit'],
     map: ['boolean'],
     of: ['=foe', '=target'],
+    other_than: ['=beast', '=dragon', '[]'],
     rows: ['number'],
     status: ['*'],
     who: ['=allies', '=foes', '=support_partner'],
@@ -229,6 +230,7 @@ export const VOCABULARY: Vocabulary = {
     move: ['@move'],
     mythic: ['boolean'],
     of: ['=target'],
+    or_effective: ['=dragon'],
     other_than: ['=beast', '=dragon', '[]'],
     rows: ['number'],
     square: ['number'],
@@ -238,6 +240,7 @@ export const VOCABULARY: Vocabulary = {
     weapons: ['=dragon', '=staff', '[]'],
     who: ['=allies', '=foes', '=text'],
     within: ['number'],
+    without_target: ['boolean'],
   },
   '.filter': {
     max_hp: ['boolean'],
@@ -626,6 +629,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=aether_raids_attack'],
   },
   aether_raids_defense: {
+    season: ['=Anima'],
     type: ['=aether_raids_defense'],
   },
   aether_raids_defense_transform: {
@@ -867,7 +871,7 @@ export const VOCABULARY: Vocabulary = {
     at: ['=combat'],
     expr: ['*'],
     formula: ['object'],
-    op: ['==', '=≤', '=≥'],
+    op: ['==', '=>', '=≤', '=≥'],
     type: ['=count_compare'],
     value: ['number'],
     who: ['=owner'],
@@ -990,7 +994,11 @@ export const VOCABULARY: Vocabulary = {
     type: ['=destroy_ice'],
   },
   destroy_structure: {
-    structure: ['=Safety Fence (O)'],
+    structure: [
+      '=Safety Fence (O)',
+      '=nearest offensive',
+      '=offensive in same column',
+    ],
     type: ['=destroy_structure'],
   },
   difficult_terrain: {
@@ -1546,6 +1554,10 @@ export const VOCABULARY: Vocabulary = {
     type: ['=pierce_damage_reduction'],
     variables: ['object'],
   },
+  player_controlled: {
+    type: ['=player_controlled'],
+    who: ['=unit'],
+  },
   potent_check: {
     notes: ['*', '[]'],
     spd: ['number'],
@@ -1675,6 +1687,10 @@ export const VOCABULARY: Vocabulary = {
   remove_vein: {
     of: ['=unit'],
     type: ['=remove_vein'],
+  },
+  reset_cooldown: {
+    target: ['object'],
+    type: ['=reset_cooldown'],
   },
   reset_once_per_turn: {
     of: ['=special'],
@@ -1825,7 +1841,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=stat_check'],
   },
   stat_compare: {
-    at: ['=combat', '=start_of_combat'],
+    at: ['=after_stat_changes', '=combat', '=start_of_combat'],
     op: ['=>', '=≤', '=≥'],
     other: ['=foe', '=target_ally', '=unit'],
     other_stat: ['=hp', '@stat'],
@@ -2033,6 +2049,11 @@ export const VOCABULARY: Vocabulary = {
     notes: ['[]', 'object'],
     percent: ['number'],
     type: ['=weaken_own_reduction'],
+  },
+  weakness: {
+    type: ['=weakness'],
+    weapons: ['=blue tome', '[]'],
+    who: ['=unit'],
   },
   weapon: {
     negated: ['boolean'],
