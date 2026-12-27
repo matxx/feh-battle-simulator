@@ -117,6 +117,48 @@ export interface BattleMap {
   terrain: Terrain[][]
 }
 
+/** A season of Aether Raids: Chaos ones exist besides those of the elements. */
+export type RaidSeason = Element | 'Chaos'
+
+export interface RaidStructure {
+  /** Its name in the game: `Safety Fence (O)`. Nothing destroys a `Fortress` or an `Escape Ladder`. */
+  name: string
+  /** `offense`: of the raiders. */
+  side: 'offense' | 'defense'
+  at: Position
+  /** Only a `structure` counts for the skills which count them. Default: `structure`. */
+  kind?: 'structure' | 'resource' | 'ornament'
+}
+
+export type TrapKind = 'Bolt' | 'Heavy' | 'Hex'
+
+export interface RaidTrap {
+  kind: TrapKind
+  at: Position
+  /** Default: the highest one. */
+  level?: number
+  /** It looks like a trap, and does nothing. */
+  decoy?: boolean
+}
+
+/** The raiders are the team `player`, which plays first; the team `enemy` defends. */
+export interface RaidSetup {
+  /** Chaos season. Those of the elements are in `seasons`. */
+  chaos?: boolean
+  structures?: RaidStructure[]
+  traps?: RaidTrap[]
+}
+
+export interface RaidState {
+  seasons: RaidSeason[]
+  /** The raiders have this many turns: for display, the engine does not end the battle. */
+  turnLimit: number
+  /** Those still standing. */
+  structures: RaidStructure[]
+  /** `spent`: triggered, disarmed or found to be a decoy. */
+  traps: (RaidTrap & { spent?: boolean })[]
+}
+
 export interface BattleSetup {
   /** Default: 6×8, only plains. */
   map?: BattleMap
@@ -127,6 +169,8 @@ export interface BattleSetup {
    * its own team only. Default: false.
    */
   arena?: boolean
+  /** Aether Raids: its structures stop the units, but do nothing else. */
+  aetherRaids?: RaidSetup
   /** At most one for each unit. */
   supports?: AllySupport[]
   player: UnitSetup[]
@@ -274,6 +318,8 @@ export interface BattleState {
   defeats?: Team[]
   /** The combats of this phase. */
   combats?: number
+  /** Only in Aether Raids. */
+  raid?: RaidState
 }
 
 export type Action =
@@ -386,7 +432,7 @@ export interface CombatForecast {
   /** The other foes which the Special before combat hits. */
   splash: { unit: string; damage: number; hpBefore: number; hpAfter: number }[]
   sequence: Strike[]
-  /** The status which cancels this attack: the combat does not take place. */
+  /** The status, or the trap (`Bolt Trap`), which cancels this attack: the combat does not take place. */
   cancelledBy?: string
   /** Skill parts of both fighters which the engine does not execute. Empty: the result is complete. */
   ignored: IgnoredEffect[]
@@ -493,6 +539,22 @@ export type BattleEvent =
       becomes: string | null
     }
   | { type: 'defeated'; unit: string }
+  /** By a skill; `broken` when a unit hits it. */
+  | {
+      type: 'structure_destroyed'
+      by: string
+      skillId: string
+      name: string
+      at: Position
+    }
+  /** The unit ended its movement on a trap. `triggered`: its action is over. `resisted`: too many HP for a Hex Trap. */
+  | {
+      type: 'trap'
+      unit: string
+      at: Position
+      kind: TrapKind
+      result: 'triggered' | 'resisted' | 'disarmed' | 'decoy'
+    }
 
 export interface ActionResult {
   state: BattleState

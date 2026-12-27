@@ -130,7 +130,10 @@ export class World {
     readonly turn: number,
     private map?: BattleMap,
     readonly veins: VeinSpace[] = [],
-    private history: Pick<BattleState, 'usedOnMap' | 'defeats' | 'combats'> & {
+    private history: Pick<
+      BattleState,
+      'usedOnMap' | 'defeats' | 'combats' | 'raid'
+    > & {
       phase?: Team
     } = {},
   ) {}
@@ -143,6 +146,13 @@ export class World {
 
   private usedOnMap({ team }: UnitState, skillId: string): boolean {
     return this.history.usedOnMap?.[team]?.includes(skillId) ?? false
+  }
+
+  private defensiveStructures(): number {
+    return (this.history.raid?.structures ?? []).filter(
+      ({ side, kind = 'structure' }) =>
+        side === 'defense' && kind === 'structure',
+    ).length
   }
 
   veinAt(p: Position): VeinSpace | undefined {
@@ -848,6 +858,10 @@ export class World {
         (!target.status ||
           [target.status].flat().some((name) => this.countsWith(u, name))),
     )
+    if (target.closest_to) {
+      const lowest = Math.min(...pool.map((u) => u.position.y))
+      return pool.filter((u) => u.position.y === lowest)
+    }
     if (target.closest_to_foes) {
       const foes = this.foes(owner)
       const gap = (u: UnitState) =>
@@ -1438,6 +1452,19 @@ export class World {
           ).length > 0
         )
       }
+      case 'raid': {
+        const { raid } = this.history
+        const { seasons } = condition
+        const met =
+          !!raid &&
+          (subject.team === 'player') === (condition.side === 'attack') &&
+          (!seasons || raid.seasons.some((s) => seasons.includes(s)))
+        return met !== condition.negated
+      }
+      case 'near_trap':
+        return (this.history.raid?.traps ?? []).some(
+          ({ at }) => distance(subject.position, at) <= condition.within,
+        )
       case 'near_structure': {
         const { map } = this
         if (!map) return undefined
@@ -1544,6 +1571,7 @@ export class World {
       },
       distance: () => (foe ? distance(owner.position, foe.position) : 0),
       count: (target) => this.targets(target, owner, foe).length,
+      structures: () => this.defensiveStructures(),
       titles: (target) =>
         new Set(
           this.targets(target, owner, foe).flatMap((u) => this.hero(u).titles),

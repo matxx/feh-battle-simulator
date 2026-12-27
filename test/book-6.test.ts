@@ -408,4 +408,39 @@ describe('False Start', () => {
     expect(run(heal)).toMatchObject({ hp: 30, bonuses: { atk: 0 } })
     expect(run(cleanse)).toMatchObject({ hp: 40, bonuses: { atk: 0 } })
   })
+
+  it('undoes the healing and the vein of the moment it comes at', () => {
+    const own = atStart(
+      { type: 'heal', value: 10, target: { who: 'unit' } },
+      {
+        type: 'apply_vein',
+        vein: 'Stone',
+        area: { of: 'unit', within: 1 },
+        turns: 1,
+      },
+    )
+    const run = (skills: object) => {
+      const { engine, state } = start(
+        [unit('a', 0, 0, { skills })],
+        [unit('x', 0, 7, { skills: { passiveb: own }, hp: 30 })],
+      )
+      const next = engine.apply(state, { type: 'end_phase' }).state
+      return [find(next, 'x').hp, next.veins.length]
+    }
+    const late = register([
+      {
+        timing: 'start_of_enemy_phase',
+        effects: [
+          {
+            type: 'inflict',
+            items: [{ status: 'False Start', type: 'status' }],
+            target: { who: 'foes', cardinal: true },
+          },
+        ],
+      },
+    ])
+    expect(run({})[0]).toBe(40)
+    expect(run({})[1]).toBeGreaterThan(0)
+    expect(run({ passiveb: late })).toEqual([30, 0])
+  })
 })

@@ -14,10 +14,6 @@ import { unsupportedPart } from '../src/supported.js'
  */
 const KNOWN_PARSER_ERRORS: string[] = []
 
-/** This mode is not simulated: its structures and traps, and the effects on offense and on defense. */
-const ONLY_IN_AETHER_RAIDS =
-  /in Aether Raids|\bstructures?\b|^If the Turn Limit is|^Triggers even if unit or ally is defeated in combat$/i
-
 const paths = defaultPaths()
 const available =
   existsSync(join(paths.fehData, 'units.json')) &&
@@ -73,10 +69,8 @@ describe.skipIf(!available)('real data', () => {
       expect(status, name).toBeDefined()
       return status!
     })
-    const missing = [...skills, ...definitions].flatMap(({ ignored }) =>
-      ignored.filter(
-        ({ kind, text }) => kind !== 'map' || !ONLY_IN_AETHER_RAIDS.test(text),
-      ),
+    const missing = [...skills, ...definitions].flatMap(
+      ({ ignored }) => ignored,
     )
     expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
     expect(kits.length).toBeGreaterThan(1400)
@@ -87,20 +81,16 @@ describe.skipIf(!available)('real data', () => {
     const skills = new Set(
       [...db.heroes.keys()].flatMap((id) => Object.values(db.kit(id, 'prfs'))),
     )
-    const missing = [...skills].flatMap((id) =>
-      db
-        .skill(id)
-        .ignored.filter(
-          ({ kind, text }) =>
-            !/^If False Start is inflicted at the same time/.test(text) &&
-            (kind !== 'map' ||
-              !/Aether Raids|Turn Limit|structure|defeated in combat$/.test(
-                text,
-              )),
-        ),
-    )
+    const missing = [...skills].flatMap((id) => db.skill(id).ignored)
     expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
     expect(skills.size).toBeGreaterThan(900)
+  })
+
+  it('handles every sentence of the Duo and Harmonized Skills', () => {
+    const missing = [...db.heroes.values()].flatMap(({ duoSkill }) =>
+      duoSkill ? db.skill(duoSkill).ignored : [],
+    )
+    expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
   })
 
   it('computes the neutral stats of every hero', () => {

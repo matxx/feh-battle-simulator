@@ -51,6 +51,8 @@ export interface Target {
   move?: string | string[]
   /** Those with the fewest spaces to a foe. */
   closest_to_foes?: boolean
+  /** The bottom of the map is the side of the raiders. */
+  closest_to?: 'bottom_of_map'
   /** Only the units which acted this turn, even if they can act again. */
   acted_this_turn?: boolean
   /** Those with this percentage of their HP. */
@@ -381,6 +383,16 @@ export type Condition =
     }
   /** A space which can be broken around the unit. */
   | { type: 'near_structure'; who: Side; within: number }
+  /** In Aether Raids, on this side, in one of these seasons. */
+  | {
+      type: 'raid'
+      who: Side
+      side: 'attack' | 'defense'
+      seasons?: string[]
+      negated: boolean
+    }
+  /** Whatever its state. */
+  | { type: 'near_trap'; who: Side; within: number }
   | { type: 'entered_combat'; who: Side; negated: boolean }
   | { type: 'entered_combat_this_phase'; who: Side; negated: boolean }
   /** The unit is in this combat in the place of an ally. */
@@ -466,6 +478,10 @@ export type Displacement =
 /** What changes where units can go. */
 export type MapEffect =
   | CantoEffect
+  | { type: 'turn_limit'; value: number }
+  | { type: 'disarm_trap'; traps: string[]; maxLevel?: number }
+  /** `stacks`: added to the ones of other skills, else only the highest value counts. */
+  | { type: 'reduce_trap_condition'; hp: number; stacks: boolean }
   /** Salvage: the spaces of Canto under Canto Control, with Range 1 and with Range 2. */
   | { type: 'eased_canto_control'; near: number; far: number }
   /** Inevitable Death: the foes within these spaces can go where they reach the unit. */
@@ -779,6 +795,8 @@ export type Effect =
   | { type: 'move_across' }
   /** Its effects "once per turn" can trigger again. */
   | { type: 'reset_once_per_turn'; slot: Slot }
+  /** The effects of its weapon which rest for some turns, or trigger once per map, can trigger again. */
+  | { type: 'reset_weapon_uses' }
   | { type: 'swap_hp'; target: Target }
   /** Harsh Command. */
   | { type: 'penalties_to_bonuses' | 'bonuses_to_penalties'; target: Target }
@@ -869,6 +887,10 @@ export type Effect =
   | { type: 'displace'; kind: Displacement }
   | CadenzaEffect
   | { type: 'transform' }
+  /** In Aether Raids, before the first turn of the defense: as at the start of its turn. */
+  | { type: 'raid_transform' }
+  /** A name, or where it is. */
+  | { type: 'destroy_structure'; structure: string }
   /** Without the condition to transform. */
   | { type: 'always_transform' }
   // the main effect of a Special
@@ -909,6 +931,8 @@ export type When =
   /** After the combat which an ally started, or where it was attacked, once the units have moved. */
   | 'after_ally_attack'
   | 'after_ally_defense'
+  /** After any combat of its team, even when it is defeated in it. */
+  | 'after_team_combat'
   /** At any moment outside combat: movement. */
   | 'map'
   /** Before the first combat of a phase, when a foe attacks the unit. */
@@ -1020,7 +1044,6 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   start_of_turn_and_after_action: { when: ['turn_start', 'after_action'] },
   after_action: { when: ['after_action'] },
   after_canto: { when: ['after_canto'] },
-  after_action_or_raid_defense: { when: ['after_action'] },
   after_action_and_canto: { when: ['before_canto', 'after_action'] },
   start_of_phase: { when: ['phase_start'] },
   start_of_phase_and_after_action: { when: ['phase_start', 'after_action'] },
@@ -1030,7 +1053,6 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
     if: { type: 'turn', turn: 3, op: '≥' },
   },
   start_of_player_phase: { when: ['turn_start'] },
-  start_of_player_phase_or_raid_defense: { when: ['turn_start'] },
   start_of_enemy_phase: { when: ['foe_phase_start'] },
   after_start_of_turn: { when: ['turn_start_late'] },
   after_start_of_phase: { when: ['phase_start_late'] },
@@ -1045,6 +1067,25 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   foe_defeated: { when: ['foe_defeated'] },
   ally_acts: { when: ['ally_acts'] },
   after_ally_combat: { when: ['after_ally_attack'] },
+  after_team_combat: { when: ['after_team_combat'] },
+}
+
+const RAID_DEFENSE: Node = { type: 'aether_raids_defense' }
+const FIRST_TURN: Node = { type: 'turn', op: '=', value: 1 }
+/** "Or, if defending in Aether Raids": a second moment, during the phase of the raiders. */
+const RAID_TIMINGS: Record<string, { timing: string; if: Node[] }[]> = {
+  after_action_or_raid_defense: [
+    { timing: 'after_action', if: [] },
+    { timing: 'start_of_enemy_phase', if: [RAID_DEFENSE] },
+  ],
+  start_of_player_phase_or_raid_defense: [
+    { timing: 'start_of_player_phase', if: [] },
+    { timing: 'start_of_enemy_phase', if: [RAID_DEFENSE, FIRST_TURN] },
+  ],
+  after_start_of_turn_or_raid_defense: [
+    { timing: 'after_start_of_turn', if: [] },
+    { timing: 'after_start_of_enemy_phase', if: [RAID_DEFENSE, FIRST_TURN] },
+  ],
 }
 
 const LATE: Partial<Record<When, When>> = {
@@ -1060,17 +1101,7 @@ const CHARGE_MOMENTS: Record<string, 'any' | 'own_attack' | 'foe_attack'> = {
 }
 
 /** Effects on the map: no direct part in a combat. */
-const MAP_EFFECTS = new Set([
-  'range_from_weapon',
-  'destroy_structure',
-  'turn_limit',
-])
-/** Conditions met outside combat, for skills used on the map. */
-const MAP_CONDITIONS = new Set([
-  'aether_raids_defense',
-  'aether_raids_attack',
-  'aether_raids_defense_transform',
-])
+const MAP_EFFECTS = new Set(['range_from_weapon'])
 
 const CANTO_TRIGGERS = new Set(['canto_triggers'])
 /** The Assists of Canto, as they are when they are skills. */
@@ -1128,6 +1159,7 @@ const OUTSIDE_COMBAT = new Set([
   'end_action',
   'move_adjacent_allies_across',
   'reset_once_per_turn',
+  'reset_weapon_uses',
 ])
 
 const ASSIST_CONDITIONS: Record<string, AssistKind[]> = {
@@ -1170,8 +1202,7 @@ const HARMLESS_NOTES = [
   // the nearest allies: the highest value of each stat
   /^if multiple allies meet the above conditions, only highest value applied$/,
   /^stacks with other damage reduction effects, like that from ?【Deep Star】$/,
-  // Aether Raids and Rival Domains are not simulated
-  /^or if it is turns \d through \d and unit is defending in Aether Raids during \w+ season$/,
+  // Rival Domains are not simulated
   /^excludes warp spaces in Rival Domains$/,
   // read as data, or always so here
   /^once per map$/,
@@ -1180,7 +1211,7 @@ const HARMLESS_NOTES = [
   /^once per turn on player phase and enemy phase$/,
   /^once per turn for the entire map$/,
   /^activates after combat where Special is triggered$/,
-  // the traps are not simulated
+  // a trap ends the action: nothing comes after
   /^does not trigger when affected by effects of traps in Aether Raids during Canto$/,
   // Share Spoils comes before the others
   /^this effect has priority over other similar effects/i,
@@ -1290,10 +1321,18 @@ const HARMLESS_NOTES = [
   /^using this skill has no effect on Special cooldown charge and unit does not gain EXP or SP$/i,
   /^While unit lives, all .+ allies on team get 2x (EXP|SP)( after combat or after using healing Assist skills)?$/,
   /^While unit survives, gets 1\.5x \S+ from a Training Tower map$/,
+  /^While unit (lives|survives)(, all| and uses) .+ gets? \d(\.\d)?x (EXP|SP)( after combat or after using (a )?healing Assist skills?)?$/,
+  // the number of turns is only for display
+  /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
+  // the engine knows the structures which stay, and removes the others
+  /^Does not affect structures that cannot be destroyed$/,
+  /^Destroyed defensive structures are not counted$/i,
+  // the cooldown never goes over it
+  /^Cannot exceed the unit's maximum Special cooldown$/i,
   // the arena scores
   /^If unit is 5★(, | and )level 40\b.* treats unit's stats as \d+ in modes like Arena$/,
   // the effects of a moment are all decided on the same state
-  /^If False Start is inflicted at the same time that start-of-turn effects trigger for the opponent\b/,
+  /^If False Start is inflicted at the same time that start-of-turn effects trigger for the opponent\b/i,
   /^"?first attack"? normally means/i,
   // the "difference" of values.ts counts them
   /^Combos with Phantom (Spd|Res)$/,
@@ -1424,17 +1463,6 @@ const HARMLESS_NOTES = [
   /^max difference between stats: 10$/i,
   // the skills of the allies are disabled by Feud, this one too
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
-]
-
-/** What the engine does not do, without effect on the numbers of a combat: the structures of Aether Raids. */
-const MAP_NOTES = [
-  /^Does not affect structures that cannot be destroyed$/,
-  /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
-  /^Destroyed defensive structures are not counted$/i,
-  /\b(Bolt|Heavy|Hex) Trap\b/,
-  /\bdestroys foe's Safety Fence \(O\) structure\b/,
-  /^"trap in Aether Raids" includes any trap\b/i,
-  /^triggers even if unit or ally is defeated in combat$/i,
 ]
 
 /** What an effect of the combat says of the area-of-effect Special, which comes before. */
@@ -1963,11 +1991,7 @@ class Compiler {
     if (text === undefined) return
     const unread = unreadNote(text, limited)
     if (!unread) return
-    const onMap = (part: string) => MAP_NOTES.some((p) => p.test(part))
-    this.ignore(
-      { text: unread },
-      unread.split('; ').every(onMap) ? 'map' : 'note',
-    )
+    this.ignore({ text: unread }, 'note')
   }
 
   /** What an Assist does when it is used, or what its use triggers; null for the other moments. */
@@ -2035,6 +2059,35 @@ class Compiler {
       ],
       variables: { ...parent.variables, ...raw.variables },
       uses: usesOf(raw) ?? parent.uses,
+    }
+    const moments = RAID_TIMINGS[ctx.timing ?? '']
+    if (moments) {
+      for (const { timing, if: only } of moments)
+        this.compile(
+          { ...node, timing },
+          { ...parent, conditions: [...parent.conditions, ...only] },
+          assist,
+        )
+      return
+    }
+    const early = 'aether_raids_defense_transform'
+    if (
+      node.type === 'transform' &&
+      ctx.conditions.some((c) => c.type === early)
+    ) {
+      this.compile(
+        { type: 'raid_transform', timing: 'start_of_enemy_phase' },
+        {
+          ...parent,
+          conditions: [
+            ...parent.conditions.filter((c) => c.type !== early),
+            RAID_DEFENSE,
+            FIRST_TURN,
+          ],
+        },
+        assist,
+      )
+      return
     }
     if (
       ctx.timing === 'canto_triggers' ||
@@ -2167,8 +2220,6 @@ class Compiler {
       return
     }
     if (MAP_EFFECTS.has(node.type) || isMapKeyword(node)) return ignore('map')
-    if (ctx.conditions.some((c) => mentions(c, MAP_CONDITIONS)))
-      return ignore('map')
 
     // conditions which are moments: "when unit deals damage", "if foe would reduce unit's HP to 0"
     let trigger: When | undefined
@@ -2401,6 +2452,7 @@ class Compiler {
 
     const evenDefeated =
       fallen ||
+      timing.when[0] === 'after_team_combat' ||
       (this.evenDefeated &&
         timing.when[0] === 'after_combat' &&
         (node.target?.who === 'unit_and_allies' ||
@@ -3030,7 +3082,10 @@ class Compiler {
         return one(to && { type: node.type, target: to })
       }
       case 'remove_vein':
+      case 'raid_transform':
         return one({ type: node.type })
+      case 'destroy_structure':
+        return one({ type: node.type, structure: node.structure })
       case 'protect_bonuses':
       case 'protect_action': {
         const to = target(node.target)
@@ -3045,6 +3100,8 @@ class Compiler {
         })
       case 'move_adjacent_allies_across':
         return one({ type: 'move_across' })
+      case 'reset_weapon_uses':
+        return one({ type: node.type })
       case 'reset_once_per_turn':
         return one({ type: node.type, slot: node.of })
       // "if Canto has already been triggered by target ally, re-enables Canto"
@@ -3390,6 +3447,7 @@ const TARGET_KEYS = new Set([
   'or_partner',
   'refresher',
   'closest_to_foes',
+  'closest_to',
   'acted_this_turn',
   'hp',
   'highest',
@@ -3625,6 +3683,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'reset_cooldown':
     case 'move_across':
     case 'reset_once_per_turn':
+    case 'reset_weapon_uses':
     case 'rehabilitate':
     case 'swap_hp':
     case 'penalties_to_bonuses':
@@ -3637,6 +3696,8 @@ function allowed(effect: Effect, when: When): boolean {
     case 'destroy_ice':
     case 'remove_vein':
     case 'copy_penalties':
+    case 'raid_transform':
+    case 'destroy_structure':
       return isMapMoment(when)
     case 'protect_bonuses':
     case 'protect_action':
@@ -3717,6 +3778,7 @@ function isMapMoment(when: When): boolean {
     'ally_acts',
     'after_ally_attack',
     'after_ally_defense',
+    'after_team_combat',
     'first_foe_attack',
   ].includes(when)
 }
@@ -4588,6 +4650,18 @@ function condition(
         within: node.within,
         terrain: node.terrain,
       }
+    case 'aether_raids_attack':
+    case 'aether_raids_defense': {
+      const seasons = node.seasons ?? (node.season && [node.season])
+      return {
+        type: 'raid',
+        who: 'unit',
+        side: node.type === 'aether_raids_attack' ? 'attack' : 'defense',
+        ...(seasons && { seasons }),
+        negated: node.negated ?? false,
+      }
+    }
+    case 'near_trap':
     case 'near_structure':
       return isSide(who)
         ? { type: node.type, who, within: node.within }
@@ -4836,6 +4910,16 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
       }
     case 'warp_unobstructed':
       return { type: node.type }
+    case 'turn_limit':
+      return { type: node.type, value: node.value }
+    case 'disarm_trap':
+      return {
+        type: node.type,
+        traps: node.traps,
+        ...(node.max_level && { maxLevel: node.max_level }),
+      }
+    case 'reduce_trap_condition':
+      return { type: node.type, hp: node.hp, stacks: node.stacks ?? false }
     case 'canto_guidance':
       return {
         type: node.type,

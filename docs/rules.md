@@ -147,6 +147,8 @@ initiated them.
 [False Start](https://feheroes.fandom.com/wiki/False_Start) stops the "at start of turn" skills of the unit, except its
 transformation and its Duo or Harmonized Skill, and not those "at start of player phase or enemy phase". When another
 skill neutralizes it at that moment, only the healing and damage it stopped come after.
+When it is inflicted at the same moment as these skills trigger, only their healing, damage and Divine Veins are stopped
+(description of Staff of the Saint).
 
 ## Great Talent
 
@@ -380,6 +382,25 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 - "Cannot be used on the first turn": from the turn 2.
 - A unit with a Style can only use its Duo or Harmonized Skill after its action.
 
+## Aether Raids
+
+`aetherRaids` in the setup. The raiders are the team `player`, which plays first; the team `enemy` defends.
+
+- "Enemy phase" and "enemy turn 1", in the skills of a defender, are those of the raiders (敵軍１ターン目): a beast which
+  meets its conditions transforms before the raiders play.
+- The structures stop the units, and one hit of the other team breaks them, except the Fortress and the Escape Ladder
+  (game files). A skill about "defensive structures" does not count the ones which are destroyed. Their own effects are
+  not simulated.
+- A [trap](https://feheroes.fandom.com/wiki/Traps) triggers when a raider ends a movement on it: its own, or the one an
+  Assist, a combat or a skill makes it do, once all the movements are over. A defender never triggers it.
+  - Its action ends, without attack, Assist, Canto or "after unit acts" effect. A trap works once.
+  - Bolt Trap: damage to both teams within 3 spaces, 1 HP is left. Heavy Trap: Gravity on both teams within 2 spaces,
+    with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65.
+  - "Disarm Trap" skills destroy the first two without effect, and lower the HP limit of Hex Trap.
+- The effects "after combat for unit or allies" which destroy the Safety Fence (O) trigger after any combat, since the
+  team is always in it, even when the owner is defeated.
+- The turn limit is only shown: the engine does not end the battle.
+
 ## Reinforcements
 
 They come at the start of the player phase of their turn, before the skills "at start of turn", which already see them
@@ -542,9 +563,16 @@ The sources above do not settle these points:
 - "nearest ally's stat values" (Þjálfi): the stats shown on the map, bonuses and penalties included, here;
 - "foes who have yet to finish their actions" (Mirage Axe): the foe which attacks is one of them here;
 - "the number of allies in the area is treated as 3" (Charging Horn): at least 3, as in the Japanese text;
-- False Start inflicted while the start-of-turn effects of the opponent trigger: not handled apart here;
 - Imbue: its 10 more HP come after the ones of the Assist, so the skills which read the HP restored do not count them
   here;
 - "foe can make a follow-up attack before unit can counterattack" (Gift of Magic): only with a foe of Range 2 which
   initiates combat, as in the Japanese text;
-- Circlet of Balance: it saves the unit without using the Special, whose cooldown count does not change here.
+- Circlet of Balance: it saves the unit without using the Special, whose cooldown count does not change here;
+- the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
+  the traps, resources and ornaments do not;
+- Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
+- Heavy Trap: the Gravity it inflicts on the raider which triggers it lasts through its next action here, not only
+  through the one it has just cancelled;
+- a raider moved onto a trap by an ally or by a combat: its own action, if it still had one, is over too here;
+- a Hex Trap which a raider has too many HP to trigger stays for the next one here;
+- Mystic Gjallarhorn on defense: when several allies are on the lowest row, all of them get Foresight Snare here.

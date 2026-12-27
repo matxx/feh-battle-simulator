@@ -16,6 +16,7 @@ import type {
   Effect,
   Rule,
   When,
+  MapEffect,
 } from './compile.js'
 import type { Database } from './data.js'
 import {
@@ -54,12 +55,14 @@ import {
   type SkillSet,
   type Stats,
   type Team,
+  type TrapKind,
   type UnitSetup,
   type UnitState,
   type VeinSpace,
 } from './types.js'
 import { percentOf } from './values.js'
 import { Movement, type MoveMade } from './movement.js'
+import { createRaid, razed, TRAP_REACH, trapLevel, trapPower } from './raid.js'
 import { findSavior, type SaviorUse } from './savior.js'
 import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type AssistUse, type CombatView } from './world.js'
@@ -314,10 +317,136 @@ export function createEngine(db: Database): Engine {
       if (new Set(ids).size !== ids.length)
         throw new IllegalActionError('two units have the same id')
     }
+    const { raid, error } = createRaid(setup, state.map)
+    if (error) throw new IllegalActionError(error)
+    if (raid) {
+      state.raid = raid
+      raid.turnLimit += Math.max(
+        0,
+        ...state.units.flatMap((unit) =>
+          mapEffects(world(state), unit, 'turn_limit').map((e) => e.value),
+        ),
+      )
+    }
     for (const unit of state.units) checkSpace(state, unit, unit.position)
     const events: BattleEvent[] = []
     startPhase(state, events)
     return { state, events }
+  }
+
+  /** What the unit has now, of this kind, for its movement and the traps. */
+  function mapEffects<T extends MapEffect['type']>(
+    w: World,
+    unit: UnitState,
+    type: T,
+  ): Extract<MapEffect, { type: T }>[] {
+    return w
+      .rules(unit)
+      .filter(
+        (rule) =>
+          rule.when === 'map' &&
+          rule.effect.type === type &&
+          w.applies(rule, unit) === true,
+      )
+      .map(({ effect }) => effect as Extract<MapEffect, { type: T }>)
+  }
+
+  const positionsOf = ({ units }: BattleState) =>
+    new Map(units.filter((u) => u.hp > 0).map((u) => [u.id, u.position]))
+
+  /**
+   * The raiders which ended a movement on a trap, since they were at these positions. Returns the kind of the trap for
+   * those whose action it ends.
+   */
+  function springTraps(
+    state: BattleState,
+    before: Map<string, Position>,
+    events: BattleEvent[],
+  ): Map<string, TrapKind> {
+    const caught = new Map<string, TrapKind>()
+    for (const unit of state.units) {
+      const { id, team, position: at } = unit
+      const from = before.get(id)
+      if (unit.hp <= 0 || team !== 'player' || !from || !distance(from, at))
+        continue
+      const trap = state.raid?.traps.find(
+        (t) => !t.spent && distance(t.at, at) === 0,
+      )
+      if (!trap) continue
+      const { kind } = trap
+      const w = world(state)
+      const power = trapPower(trap)
+      const less = mapEffects(w, unit, 'reduce_trap_condition')
+      const limit =
+        power -
+        Math.max(0, ...less.filter((e) => !e.stacks).map((e) => e.hp)) -
+        less.filter((e) => e.stacks).reduce((sum, e) => sum + e.hp, 0)
+      const result = trap.decoy
+        ? 'decoy'
+        : mapEffects(w, unit, 'disarm_trap').some(
+              ({ traps, maxLevel = Infinity }) =>
+                traps.includes(kind) && trapLevel(trap) <= maxLevel,
+            )
+          ? 'disarmed'
+          : kind === 'Hex' && unit.hp > limit
+            ? 'resisted'
+            : 'triggered'
+      if (result !== 'resisted') trap.spent = true
+      events.push({ type: 'trap', unit: id, at: { ...at }, kind, result })
+      if (result !== 'triggered') continue
+      caught.set(id, kind)
+      if (!unit.acted) finishAction(unit)
+      unit.cantoUsed = true
+      const skillId = `${kind} Trap`
+      for (const hit of w.living) {
+        if (distance(hit.position, at) > TRAP_REACH[kind]) continue
+        if (kind === 'Bolt' && !w.hasEffect(hit, 'no_damage_outside_combat')) {
+          const from = hit.hp
+          hit.hp = Math.max(1, from - power)
+          if (hit.hp !== from)
+            events.push({
+              type: 'hp_changed',
+              unit: hit.id,
+              by: id,
+              skillId,
+              from,
+              to: hit.hp,
+            })
+        }
+        const status = 'Gravity'
+        if (
+          kind === 'Heavy' &&
+          hit.hp <= power &&
+          !hit.negativeStatuses.includes(status) &&
+          !w.isImmune(hit, status)
+        ) {
+          hit.negativeStatuses.push(status)
+          events.push({
+            type: 'status',
+            unit: hit.id,
+            by: id,
+            skillId,
+            status,
+            positive: false,
+          })
+        }
+      }
+    }
+    return caught
+  }
+
+  /** The unit moves before it acts: a trap cancels what it was about to do, and its Canto. */
+  function isTrapped(
+    state: BattleState,
+    unit: UnitState,
+    from: Position,
+    events: BattleEvent[],
+  ): boolean {
+    if (!springTraps(state, new Map([[unit.id, from]]), events).has(unit.id))
+      return false
+    state.canto = null
+    endStyle(state, unit, events)
+    return true
   }
 
   /** Whether one of these statuses has this effect. */
@@ -501,6 +630,9 @@ export function createEngine(db: Database): Engine {
       { delta: number; by: string; skillId: string }
     >()
 
+    /** Undone when False Start comes at this same moment: these effects are the last to apply. */
+    const start: { unit: UnitState; undo: () => void }[] = []
+
     for (const { unit, value, by, skillId } of hurt)
       hp.set(unit, { delta: -value, by, skillId })
 
@@ -601,10 +733,26 @@ export function createEngine(db: Database): Engine {
             )
           })
           const { vein, turns } = effect
-          for (const p of at)
-            veins.push({ at: p, vein, team: unit.team, by: unit.id, turns })
-          if (at.length > 0)
-            events.push({ type: 'vein', by: unit.id, skillId, vein, at })
+          const added = at.map((p) => ({
+            at: p,
+            vein,
+            team: unit.team,
+            by: unit.id,
+            turns,
+          }))
+          veins.push(...added)
+          if (at.length === 0) continue
+          const by = unit.id
+          const event: BattleEvent = { type: 'vein', by, skillId, vein, at }
+          events.push(event)
+          if (TURN_STARTS.has(when))
+            start.push({
+              unit,
+              undo: () => {
+                for (const v of added) veins.splice(veins.indexOf(v), 1)
+                events.splice(events.indexOf(event), 1)
+              },
+            })
           continue
         }
         if (applies && effect.type === 'destroy_ice') {
@@ -618,9 +766,21 @@ export function createEngine(db: Database): Engine {
             at.forEach((p) => breakSpace(state, unit, p, events)),
           )
         }
+        if (applies && effect.type === 'raid_transform' && w.transforms(unit))
+          transforms = true
+        if (applies && effect.type === 'destroy_structure')
+          apply.push(() => raze(state, unit, effect.structure, skillId, events))
         if (applies && effect.type === 'remove_vein') neutralized.push(unit)
         if (applies && effect.type === 'move_across')
           apply.push(() => moveAcross(state, unit, skillId, events))
+        if (applies && effect.type === 'reset_weapon_uses')
+          apply.push(() => {
+            const { weapon } = unit.skills
+            const used = state.usedOnMap?.[unit.team]
+            if (used)
+              state.usedOnMap![unit.team] = used.filter((id) => id !== weapon)
+            if (weapon) delete unit.readyAt?.[weapon]
+          })
         if (applies && effect.type === 'reset_once_per_turn') {
           const id = unit.skills[effect.slot]
           const keys = id ? db.skill(id).rules.map(onceKey) : []
@@ -1136,9 +1296,12 @@ export function createEngine(db: Database): Engine {
                   : target === unit || target === foe
                     ? (combat?.healRate(target.id) ?? w.healRate(target))
                     : w.healRate(target)
-              entry.delta +=
+              const delta =
                 effect.type === 'hurt' ? -value : percentOf(value, rate())
+              entry.delta += delta
               hp.set(target, entry)
+              if (TURN_STARTS.has(when) && !db.status(skillId))
+                start.push({ unit, undo: () => (entry.delta -= delta) })
             }
           }
         }
@@ -1152,7 +1315,13 @@ export function createEngine(db: Database): Engine {
       }
     }
     before?.()
+    // those stopped before this moment are not among its effects
+    const stopped = moments
+      .map(({ unit }) => unit)
+      .filter((unit) => w.hasStatus(unit, 'False Start'))
     ;[...apply, ...resets].forEach((run) => run())
+    for (const { unit, undo } of start)
+      if (!stopped.includes(unit) && w.hasStatus(unit, 'False Start')) undo()
     applyVeins(state, veins)
     // "application, destruction, and neutralization of the effect are processed in order"
     for (const { id, team, position } of neutralized) {
@@ -1687,6 +1856,8 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError(
         `${unit.id} cannot use its Assist on ${target.id} from there`,
       )
+    if (isTrapped(state, unit, made.from, events)) return
+    const before = positionsOf(state)
     const skillId = unit.skills.assist!
     events.push({ type: 'assist', unit: unit.id, target: target.id, skillId })
     for (const { unit: moved, to } of use.moves) {
@@ -1755,7 +1926,9 @@ export function createEngine(db: Database): Engine {
           to: unit.cooldown,
         })
     }
-    endAction(state, unit, made, events)
+    if (springTraps(state, before, events).has(unit.id))
+      endStyle(state, unit, events)
+    else endAction(state, unit, made, events)
   }
 
   /** What the unit can use after its Canto; with several such skills, nothing. */
@@ -1815,13 +1988,16 @@ export function createEngine(db: Database): Engine {
     const { assist } = state.canto!
     if (action.style)
       throw new IllegalActionError(`${unit.id} cannot use its Style now`)
-    moveInCanto(state, unit, action.to ?? unit.position, events)
+    const from = unit.position
+    moveInCanto(state, unit, action.to ?? from, events)
     const target = find(state, action.target)
     const moves = cantoAssistFrom(state, unit, unit.position, target, assist)
     if (!assist || !moves)
       throw new IllegalActionError(
         `${unit.id} cannot help ${target.id} from there`,
       )
+    if (isTrapped(state, unit, from, events)) return
+    const before = positionsOf(state)
     const { skillId } = assist
     events.push({ type: 'assist', unit: unit.id, target: target.id, skillId })
     for (const { unit: moved, to } of moves) {
@@ -1835,7 +2011,8 @@ export function createEngine(db: Database): Engine {
       events.push({ type: 'another_action', unit: target.id, by, skillId })
     }
     unit.usedThisTurn.push(cantoKey(skillId))
-    endCanto(state, unit, events)
+    if (springTraps(state, before, events).has(unit.id)) state.canto = null
+    else endCanto(state, unit, events)
   }
 
   function cantoUnit(state: BattleState, id: string): UnitState {
@@ -1957,6 +2134,24 @@ export function createEngine(db: Database): Engine {
     ])
     for (const { hp, team } of [attacker, defender])
       if (hp === 0) state.defeats = [...(state.defeats ?? []), team]
+  }
+
+  function raze(
+    state: BattleState,
+    unit: UnitState,
+    which: string,
+    skillId: string,
+    events: BattleEvent[],
+  ) {
+    const { raid, map } = state
+    if (!raid) return
+    const gone = razed(raid, which, unit.position)
+    raid.structures = raid.structures.filter((s) => !gone.includes(s))
+    for (const { name, at } of gone) {
+      map.terrain[at.y]![at.x] = 'plain'
+      const type = 'structure_destroyed'
+      events.push({ type, by: unit.id, skillId, name, at: { ...at } })
+    }
   }
 
   /** What the allies of both units do then, wherever these units are now. */
@@ -2365,8 +2560,12 @@ export function createEngine(db: Database): Engine {
   /** A structure, or the ice of the foes; not under a unit, which is hit instead. */
   function isBreakable(state: BattleState, unit: UnitState, at: Position) {
     const w = world(state)
+    const own = unit.team === 'player' ? 'offense' : 'defense'
     return (
       !w.living.some((u) => distance(u.position, at) === 0) &&
+      !state.raid?.structures.some(
+        (s) => s.side === own && distance(s.at, at) === 0,
+      ) &&
       (terrainAt(state.map, at).broken !== undefined || w.isIced(unit, at))
     )
   }
@@ -2382,6 +2581,10 @@ export function createEngine(db: Database): Engine {
       const terrain = terrainAt(state.map, at).broken!
       state.map.terrain[at.y]![at.x] = terrain
       events.push({ type: 'broken', by: unit.id, at: { ...at }, terrain })
+      if (state.raid)
+        state.raid.structures = state.raid.structures.filter(
+          (s) => distance(s.at, at) > 0,
+        )
       return
     }
     const ice = w.veinAt(at)!
@@ -2431,7 +2634,13 @@ export function createEngine(db: Database): Engine {
   ): CombatForecast {
     const copy = structuredClone(state)
     const aimed = aim(copy, action, [])
-    const cancelledBy = snare(copy, aimed.unit, aimed.target)
+    const { unit, target, made } = aimed
+    const sprung = springTraps(
+      structuredClone(copy),
+      new Map([[unit.id, state.cadenza ? unit.position : made.from]]),
+      [],
+    ).get(unit.id)
+    const cancelledBy = sprung ? `${sprung} Trap` : snare(copy, unit, target)
     const { forecast } = fight(copy, aimed, [])
     return cancelledBy ? { ...forecast, cancelledBy } : forecast
   }
@@ -2444,8 +2653,10 @@ export function createEngine(db: Database): Engine {
       case 'move': {
         if (state.canto) {
           const unit = cantoUnit(state, action.unit)
+          const from = unit.position
           moveInCanto(state, unit, action.to, events)
-          endCanto(state, unit, events)
+          if (!isTrapped(state, unit, from, events))
+            endCanto(state, unit, events)
           break
         }
         if (state.cadenza) {
@@ -2460,7 +2671,8 @@ export function createEngine(db: Database): Engine {
           giveUpCadenza(state, events)
           break
         }
-        const { unit } = moveUnit(state, action.unit, action.to, events)
+        const { unit, made } = moveUnit(state, action.unit, action.to, events)
+        if (isTrapped(state, unit, made.from, events)) break
         finishAction(unit)
         runMoment(state, events, [{ unit, when: 'without_combat' }])
         actionOver(state, unit, events)
@@ -2468,6 +2680,10 @@ export function createEngine(db: Database): Engine {
       }
       case 'attack': {
         const aimed = aim(state, action, events)
+        const isMoving = !state.cadenza
+        if (isMoving && isTrapped(state, aimed.unit, aimed.made.from, events))
+          break
+        const before = positionsOf(state)
         const skillId = snare(state, aimed.unit, aimed.target)
         if (skillId) {
           const { unit, target } = aimed
@@ -2534,6 +2750,14 @@ export function createEngine(db: Database): Engine {
           afterMoves: { used: usedBefore },
         })
         afterAllyCombat(state, [unit, target], events)
+        runMoment(
+          state,
+          events,
+          state.units
+            .filter((u) => before.has(u.id))
+            .map((u) => ({ unit: u, when: 'after_team_combat' })),
+        )
+        const caught = springTraps(state, before, events)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
@@ -2553,7 +2777,10 @@ export function createEngine(db: Database): Engine {
         const effects = again ?? cadenzas(state, unit, target, view)
         unit.cadenzaActive = false
         endStyle(state, unit, events)
-        if (!enableCadenza(state, unit, effects, at, { made, spaces }, events))
+        if (caught.has(unit.id)) state.cadenza = null
+        else if (
+          !enableCadenza(state, unit, effects, at, { made, spaces }, events)
+        )
           endAction(state, unit, made, events)
         break
       }
@@ -2575,6 +2802,7 @@ export function createEngine(db: Database): Engine {
           throw new IllegalActionError(
             `(${at.x}, ${at.y}) is not in the range of ${unit.id}`,
           )
+        if (isTrapped(state, unit, made.from, events)) break
         breakSpace(state, unit, at, events)
         finishAction(unit)
         runMoment(state, events, [{ unit, when: 'without_combat' }])
@@ -2588,7 +2816,9 @@ export function createEngine(db: Database): Engine {
         const skillId = unit.duoSkill!
         unit.duoUsed = true
         events.push({ type: 'duo', unit: unit.id, skillId })
+        const before = positionsOf(state)
         runMoment(state, events, [{ unit, when: 'duo' }])
+        springTraps(state, before, events)
         break
       }
       case 'end_phase':

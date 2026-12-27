@@ -185,6 +185,8 @@ export const VOCABULARY: Vocabulary = {
       '=after_start_of_enemy_phase',
       '=after_start_of_phase',
       '=after_start_of_turn',
+      '=after_start_of_turn_or_raid_defense',
+      '=after_team_combat',
       '=ally_acts',
       '=ally_defeated',
       '=before_combat',
@@ -670,7 +672,9 @@ export const VOCABULARY: Vocabulary = {
     type: ['=aether_raids_attack'],
   },
   aether_raids_defense: {
+    negated: ['boolean'],
     season: ['=Anima'],
+    seasons: ['=Anima', '=Chaos', '=Dark', '[]'],
     type: ['=aether_raids_defense'],
   },
   aether_raids_defense_transform: {
@@ -1125,6 +1129,11 @@ export const VOCABULARY: Vocabulary = {
   disable_support: {
     type: ['=disable_support'],
   },
+  disarm_trap: {
+    max_level: ['number'],
+    traps: ['=Bolt', '=Heavy', '[]'],
+    type: ['=disarm_trap'],
+  },
   distance: {
     op: ['=≤', '=≥'],
     spaces: ['number'],
@@ -1536,6 +1545,11 @@ export const VOCABULARY: Vocabulary = {
     who: ['=unit', '=unit_or_foe'],
     within: ['number'],
   },
+  near_trap: {
+    type: ['=near_trap'],
+    who: ['=unit'],
+    within: ['number'],
+  },
   neutralize: {
     against: ['=dragons', '@move', '[]'],
     count: ['number'],
@@ -1801,6 +1815,12 @@ export const VOCABULARY: Vocabulary = {
     scope: ['=combat'],
     status: ['*'],
     type: ['=reduce_status_effect'],
+  },
+  reduce_trap_condition: {
+    hp: ['number'],
+    stacks: ['boolean'],
+    trap: ['=Hex'],
+    type: ['=reduce_trap_condition'],
   },
   reflect_damage: {
     notes: ['[]', 'object'],

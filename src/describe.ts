@@ -139,11 +139,15 @@ const items = (node: Node, sign: string) =>
 const plus = ({ plus = 0 }: Node) =>
   plus === 0 ? '' : signed(String(plus)).replace('+-', '-')
 
+const season = ({ season: one, seasons = one && [one] }: Node) =>
+  seasons ? ` during ${seasons.join(' or ')} season` : ''
+
 const CONDITIONS: Record<string, Text> = {
   adjacent_allies: (n) =>
     `the number of allies adjacent to unit${n.other_than ? ` other than ${n.other_than.join(' or ')} allies` : ''} ${n.op} ${n.value}`,
-  aether_raids_attack: () => 'on offense in Aether Raids',
-  aether_raids_defense: () => 'on defense in Aether Raids',
+  aether_raids_attack: (n) => `on offense in Aether Raids${season(n)}`,
+  aether_raids_defense: (n) =>
+    `${n.negated ? 'not ' : ''}on defense in Aether Raids${season(n)}`,
   aether_raids_defense_transform: () =>
     'on defense in Aether Raids and unit can transform',
   any_ally_hp: (n) => `any ally's HP ${n.op} ${n.value}%`,

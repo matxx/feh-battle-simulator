@@ -85,6 +85,8 @@ export type Formula =
   | { type: 'ally_advantage'; among: Target }
   /** The stat being changed, the highest one of an area, at the start of the combat. */
   | { type: 'ally_stat'; among: Target }
+  /** The defensive ones still standing, in Aether Raids. */
+  | { type: 'structures' }
   /** By the team of the unit, during this phase. */
   | { type: 'foes_defeated' }
   /** Combats before this one, of anybody during this phase. */
@@ -232,6 +234,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     return formula === null ? null : { type: 'by_giver', formula }
   }
   if ('count' in node) {
+    if ((node.count as Raw).who === 'structures') return { type: 'structures' }
     const target = reader.target(node.count as Raw)
     return target && { type: 'count', target }
   }
@@ -410,6 +413,7 @@ export interface ValueContext {
   difference(stat: CombatStat, start: boolean): number
   distance(): number
   count(target: Target): number
+  structures(): number
   titles(target: Target): number
   totalDamageTaken(target: Target): number
   statusTypes(): number
@@ -504,6 +508,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.distance() * 100
     case 'count':
       return ctx.count(node.target) * 100
+    case 'structures':
+      return ctx.structures() * 100
     // a unit reads its own skill
     case 'by_giver':
       return run(node.formula, ctx)

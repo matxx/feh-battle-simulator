@@ -83,6 +83,9 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
   their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
   Entwined Hero, is released.
 - `arena: true` in the setup turns on what the Chosen Heroes only grant in Arena, for the heroes of the team `player`.
+- `aetherRaids` in the setup lists the structures and the traps of a raid: `{ structures: [{ name: 'Safety Fence (O)',
+side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids, the team `enemy` defends. Without it,
+  the effects about Aether Raids do nothing.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
 - `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
   `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
@@ -136,13 +139,14 @@ every hero. The last two are skipped when the data is not there.
 | `src/supported.ts`                | What the engine knows how to read  |
 | `src/world.ts`                    | Areas, targets, conditions         |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game  |
+| `src/raid.ts`                     | Structures and traps of the raids  |
 | `src/movement.ts`                 | Movement range, warps, Canto       |
 | `src/combat.ts`                   | One combat                         |
 | `src/engine.ts`                   | Turns and actions                  |
 
 ## Not done yet
 
-- Structures of Aether Raids and Rival Domains.
+- What the structures of Aether Raids do by themselves (towers, Safety Fence...); Rival Domains.
 - The remaining activations of the Light Eternal Style.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
 - Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.
