@@ -125,6 +125,8 @@ export interface Target {
   first_with?: string
   /** Not of these classes. */
   other_than?: string[]
+  /** Without another unit of their team next to them. */
+  alone?: boolean
   /** Only Mythic Heroes. */
   mythic?: boolean
   /** With at least this much in bonuses. */
@@ -278,6 +280,8 @@ export type Condition =
   | { type: 'can_follow_up'; who: Side; negated: boolean }
   | { type: 'attacks_twice'; who: Side; negated: boolean }
   | { type: 'has_special'; who: Side; negated: boolean }
+  /** With a skill or a status "effective against" these units. */
+  | { type: 'has_effective'; who: Side; against: string; negated: boolean }
   /** Spd is enough for a follow-up when this much less is necessary. */
   | { type: 'potent_check'; spd: number }
   /** Its Special triggers with the attack being made. */
@@ -976,6 +980,7 @@ const MAP_EFFECTS = new Set([
   'range_from_weapon',
   'neutralize_extra_movement',
   'destroy_structure',
+  'turn_limit',
 ])
 /** Conditions met outside combat, for skills used on the map. */
 const MAP_CONDITIONS = new Set([
@@ -1130,6 +1135,10 @@ const HARMLESS_NOTES = [
   /^"?first attack"? normally means/i,
   // the "difference" of values.ts counts them
   /^Combos with Phantom (Spd|Res)$/,
+  // the Res read for fixed damage is never the one a Special reduces
+  /^Ignores reductions to Res from Special skills$/,
+  // so is every reduction of area-of-effect Specials
+  /^If area-of-effect Special triggers outside of combat, checks stats and conditions for damage reduction at time of trigger and again at start of combat$/,
   // Petrify: read as data
   /^Specified stats: Turn 1 = HP, /,
   /^from skills like Fortify, Rally, etc\.?$/,
@@ -1240,6 +1249,7 @@ const HARMLESS_NOTES = [
 
 /** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
 const MAP_NOTES = [
+  /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
   /^While unit lives, all .+ allies on team get 2x EXP$/,
   /^Destroyed defensive structures are not counted$/i,
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
@@ -1989,11 +1999,13 @@ class Compiler {
       }
     }
     const visible = ctx.timing === 'start_of_combat'
+    const comparison = atoms.find(
+      (a) => a.type === 'stat_compare' && a.stat !== 'hp' && !a.plus,
+    )
     const reader = (changed?: Side): ValueReader => ({
       variables: ctx.variables,
-      compared: atoms.find(
-        (a) => a.type === 'stat_compare' && a.stat !== 'hp' && !a.plus,
-      )?.stat,
+      compared: comparison?.stat,
+      comparedAtStart: visible && comparison?.at !== 'combat',
       changed,
       target: (t) => target(this.asFoe(t)),
       condition: (c) =>
@@ -3039,6 +3051,7 @@ const TARGET_KEYS = new Set([
   'cooldown_from_max',
   'lowest',
   'first_with',
+  'alone',
   'mythic',
   'by_range',
   'other_than',
@@ -3967,6 +3980,34 @@ function condition(
       return isSide(who)
         ? { type: 'status_active', who, status: node.status }
         : unknown
+    case 'rally_bonus_active':
+      return isSide(who) ? { type: 'has', who, what: 'bonuses' } : unknown
+    case 'has_effective':
+      return isSide(who)
+        ? {
+            type: node.type,
+            who,
+            against: node.against,
+            negated: node.negated ?? false,
+          }
+        : unknown
+    case 'initiates_after_ally_acted': {
+      const value = parseValue(
+        {
+          formula: { count: { who: 'allies', map: true, acted: true } },
+        },
+        reader,
+      )
+      return value
+        ? {
+            type: 'all',
+            items: [
+              { type: 'initiates', who: 'unit' },
+              { type: 'value', value, op: '≥', than: 1 },
+            ],
+          }
+        : unknown
+    }
     case 'has_bonuses':
     case 'has_penalties':
       return isSide(who)
@@ -3980,8 +4021,7 @@ function condition(
     case 'transforms':
       return isSide(who) ? { type: 'transformed', who } : unknown
     case 'weapon':
-      if (!isSide(who) || !node.weapons.every((w: string) => w in WEAPONS))
-        return unknown
+      if (!isSide(who) || !node.weapons.every(isClass)) return unknown
       return {
         type: 'weapon',
         who,

@@ -476,4 +476,9 @@ The sources above do not settle these points:
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
 - "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- whether Absorb is limited by the HP the foe had left (not limited here, like "X% of damage dealt").
+- whether Absorb is limited by the HP the foe had left (not limited here, like "X% of damage dealt");
+- Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
+  combat here, not in combat;
+- "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
+- "allies who have already acted" (Mirage Falchion, Mirage Feather): those granted another action do not count here;
+- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here.

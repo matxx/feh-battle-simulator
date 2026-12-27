@@ -457,6 +457,7 @@ export const VOCABULARY: Vocabulary = {
   },
   '.target': {
     acted: ['boolean'],
+    alone: ['boolean'],
     at: ['=start_of_battle'],
     attack_special: ['boolean'],
     bonus_effects: ['number'],
@@ -557,6 +558,7 @@ export const VOCABULARY: Vocabulary = {
     of: ['=foe', '=owner', '=unit', '[]'],
     spaces_moved: ['=initiator'],
     stat: ['=hp', '@stat'],
+    stats: ['@stat', '[]'],
     sum: ['[]', 'number', 'object'],
     total: ['=bonus', '=penalty'],
     total_damage_taken: ['object'],
@@ -620,6 +622,7 @@ export const VOCABULARY: Vocabulary = {
     value: ['number'],
   },
   aether_raids_attack: {
+    season: ['=Light'],
     type: ['=aether_raids_attack'],
   },
   aether_raids_defense: {
@@ -1230,6 +1233,12 @@ export const VOCABULARY: Vocabulary = {
     type: ['=has_bonuses'],
     who: ['=foe'],
   },
+  has_effective: {
+    against: ['=dragon'],
+    negated: ['boolean'],
+    type: ['=has_effective'],
+    who: ['=foe'],
+  },
   has_penalties: {
     stats: ['@stat', '[]'],
     type: ['=has_penalties'],
@@ -1616,7 +1625,7 @@ export const VOCABULARY: Vocabulary = {
   },
   rally_bonus_active: {
     type: ['=rally_bonus_active'],
-    who: ['=unit'],
+    who: ['=foe', '=unit'],
   },
   rally_without_special_charge: {
     type: ['=rally_without_special_charge'],
@@ -1972,6 +1981,10 @@ export const VOCABULARY: Vocabulary = {
   turn: {
     op: ['==', '=≤', '=≥'],
     type: ['=turn'],
+    value: ['number'],
+  },
+  turn_limit: {
+    type: ['=turn_limit'],
     value: ['number'],
   },
   used_on_map: {

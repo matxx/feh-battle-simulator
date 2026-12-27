@@ -106,6 +106,8 @@ export interface ValueReader {
   variables: Record<string, Raw>
   /** The stat compared by the condition of the clause. */
   compared?: CombatStat
+  /** Whether this condition compares the stats of the start of combat. */
+  comparedAtStart?: boolean
   /** Whose stats the effect changes. */
   changed?: Side
   target(node: Raw): Target | null
@@ -215,7 +217,9 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     return {
       type: 'difference',
       stat: stat as CombatStat,
-      start: node.at === 'start_of_combat',
+      start:
+        node.at === 'start_of_combat' ||
+        (node.difference === 'compared' && !!reader.comparedAtStart),
       positive: node.min === 0,
     }
   }
@@ -526,7 +530,14 @@ function run(node: Formula, ctx: ValueContext): number {
               node.top,
             )
           : node.of.reduce(
-              (sum, who) => sum + ctx.total(who, node.kind, node.stat),
+              (sum, who) =>
+                sum +
+                (node.stats
+                  ? node.stats.reduce(
+                      (n, stat) => n + ctx.total(who, node.kind, stat),
+                      0,
+                    )
+                  : ctx.total(who, node.kind, node.stat)),
               0,
             )) * 100
       )

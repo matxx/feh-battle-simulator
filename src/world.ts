@@ -3,7 +3,6 @@ import {
   isOfClass,
   type AssistKind,
   type CompiledStyle,
-  WEAPONS,
   type CompiledSkill,
   type CompiledVein,
   type Condition,
@@ -762,6 +761,10 @@ export class World {
         (!target.weapons ||
           target.weapons.some((name) => isOfClass(this.hero(u), name))) &&
         !(target.without && this.hasStatus(u, target.without)) &&
+        !(
+          target.alone &&
+          this.allies(u).some((v) => distance(v.position, u.position) === 1)
+        ) &&
         (!target.classes ||
           target.classes.some((name) => isOfClass(this.hero(u), name))) &&
         (!target.status ||
@@ -1041,8 +1044,11 @@ export class World {
       case 'transformed':
         return subject.transformed
       case 'weapon': {
-        const kinds = condition.weapons.flatMap((w) => WEAPONS[w] ?? [])
-        return kinds.includes(this.hero(subject).weapon) !== condition.negated
+        const hero = this.hero(subject)
+        return (
+          condition.weapons.some((w) => isOfClass(hero, w)) !==
+          condition.negated
+        )
       }
       case 'move':
         return this.hero(subject).moveType.toLowerCase() === condition.move
@@ -1108,6 +1114,18 @@ export class World {
         return combat && combat.attacksTwice(subject.id) !== condition.negated
       case 'has_special':
         return !!subject.skills.special !== condition.negated
+      case 'has_effective': {
+        const other = subject === owner ? foe : owner
+        return (
+          other &&
+          this.combatRules(subject, other).some(
+            (r) =>
+              r.effect.type === 'effective' &&
+              r.effect.against.includes(condition.against) &&
+              this.applies(r, subject, other, combat) === true,
+          ) !== condition.negated
+        )
+      }
       // its own skills say when it transforms
       case 'can_transform':
         return this.transforms(subject)
