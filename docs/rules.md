@@ -405,6 +405,8 @@ The sources above do not settle these points:
 - whether a skill "after unit acts" also triggers before another action (it does here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
+- whether an ally "from a different title than unit" has no title in common with unit (so here), or only one title which
+  unit does not have;
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
 - movements after combat when the foe is defeated (the other unit still moves here), or when the units are neither in a

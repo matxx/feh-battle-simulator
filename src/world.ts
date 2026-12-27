@@ -429,7 +429,20 @@ export class World {
     return this.living.filter((u) => u.team !== unit.team)
   }
 
+  /** "At start of battle": without what the allies and the Great Talents add. */
+  private statAtDeployment(unit: UnitState, stat: Stat): number {
+    const talent = stat === 'hp' ? 0 : unit.greatTalent[stat]
+    return unit.stats[stat] - unit.allyBoosts[stat] - talent
+  }
+
+  private shareTitle(a: UnitState, b: UnitState): boolean {
+    const { titles } = this.hero(a)
+    return this.hero(b).titles.some((title) => titles.includes(title))
+  }
+
   transforms(unit: UnitState): boolean {
+    // others can have a skill with one more condition to transform
+    if (this.hero(unit).weapon !== 'Beast') return false
     const rules = this.rules(unit).filter((rule) => !rule.group)
     const always = rules.some((r) => r.effect.type === 'always_transform')
     return rules.some(
@@ -486,9 +499,7 @@ export class World {
     const read = (u: UnitState) => {
       const visible = { ...this.visibleStats(u), hp: maxHp ? u.stats.hp : u.hp }
       return highest.reduce((sum, stat) => {
-        const talent = stat === 'hp' ? 0 : u.greatTalent[stat]
-        const start = u.stats[stat] - u.allyBoosts[stat] - talent
-        return sum + (battle ? start : visible[stat])
+        return sum + (battle ? this.statAtDeployment(u, stat) : visible[stat])
       }, 0)
     }
     const best = Math.max(...near.map(read))
@@ -805,13 +816,19 @@ export class World {
             (!condition.enteredCombat || this.enteredCombat(u)) &&
             (!condition.status || this.hasStatus(u, condition.status)) &&
             (!condition.move || isOfClass(this.hero(u), condition.move)) &&
+            (!condition.classes ||
+              condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
+            !(condition.differentTitle && this.shareTitle(u, subject)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
         return found !== condition.negated
       }
       case 'adjacent_allies':
         return compare(
-          this.adjacentAllies(owner).length,
+          this.adjacentAllies(owner).filter(
+            (u) =>
+              !condition.otherThan?.some((c) => isOfClass(this.hero(u), c)),
+          ).length,
           condition.op,
           condition.value,
         )
@@ -839,7 +856,7 @@ export class World {
       case 'assist_equipped': {
         const { assist } = subject.skills
         const kinds = assist ? this.db.skill(assist).assist?.kinds : undefined
-        return kinds?.includes(condition.kind) ?? false
+        return (kinds?.includes(condition.kind) ?? false) !== condition.negated
       }
       case 'acted_this_turn':
         return subject.actedThisTurn
@@ -1028,7 +1045,7 @@ export class World {
       case 'stat_threshold': {
         const { stat, at } = condition
         const read = () => {
-          if (at === 'battle') return subject.stats[stat]
+          if (at === 'battle') return this.statAtDeployment(subject, stat)
           if (stat === 'hp') return hp(subject)
           const inCombat = at === 'combat' ? combat?.stats(subject.id) : null
           return (inCombat ?? this.visibleStats(subject))[stat]

@@ -141,7 +141,7 @@ const plus = ({ plus = 0 }: Node) =>
 
 const CONDITIONS: Record<string, Text> = {
   adjacent_allies: (n) =>
-    `the number of allies adjacent to unit ${n.op} ${n.value}`,
+    `the number of allies adjacent to unit${n.other_than ? ` other than ${n.other_than.join(' or ')} allies` : ''} ${n.op} ${n.value}`,
   aether_raids_attack: () => 'on offense in Aether Raids',
   aether_raids_defense: () => 'on defense in Aether Raids',
   aether_raids_defense_transform: () =>
@@ -178,7 +178,14 @@ const CONDITIONS: Record<string, Text> = {
     `${who(n.who)} initiates combat after moving to a different space`,
   max_cooldown: (n) => `${own(n.who)} max Special cooldown ${n.op} ${n.value}`,
   move: (n) => `${who(n.who)} is ${[n.move].flat().join('/')}`,
-  near_ally: (n) => near(n, 'an ally', 'allies'),
+  near_ally: (n) =>
+    n.different_title
+      ? near(n, 'an ally from a different title', 'allies')
+      : near(
+          n,
+          `a${n.kinds ? ` ${n.kinds.join(' or ')}` : 'n'} ally`,
+          'allies',
+        ),
   near_foe: (n) => near(n, 'a foe', 'foes'),
   near_support: (n) =>
     `unit is within ${n.within} spaces of their support partner`,

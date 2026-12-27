@@ -453,8 +453,7 @@ export function createEngine(db: Database): Engine {
         }
         if (applies && rule.restTurns)
           apply.push(() => spend(state, unit, rule))
-        if (effect.type === 'transform')
-          transforms ||= applies || w.transforms(unit)
+        if (effect.type === 'transform') transforms ||= w.transforms(unit)
         if (applies && effect.type === 'apply_vein') {
           const at = w.veinSpaces(effect.area, unit, foe).filter((p) => {
             const { broken } = terrainAt(state.map, p)

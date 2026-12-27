@@ -141,8 +141,18 @@ export type Condition =
       move?: string
       enteredCombat?: boolean
       status?: string
+      /** Weapons or movement types. */
+      classes?: string[]
+      /** Without a title in common. */
+      differentTitle?: boolean
     }
-  | { type: 'adjacent_allies'; op: Op; value: number }
+  | {
+      type: 'adjacent_allies'
+      op: Op
+      value: number
+      /** Without the allies of these classes. */
+      otherThan?: string[]
+    }
   | { type: 'only_beast_dragon_adjacent' }
   | { type: 'status_active'; who: Side; status: string }
   | { type: 'has'; who: Side; what: 'bonuses' | 'penalties' }
@@ -151,7 +161,7 @@ export type Condition =
   | { type: 'move'; who: Side; move: string }
   | { type: 'foe_kind'; kinds: string[] }
   | { type: 'color'; who: Side; color: string }
-  | { type: 'assist_equipped'; who: Side; kind: AssistKind }
+  | { type: 'assist_equipped'; who: Side; kind: AssistKind; negated: boolean }
   | { type: 'acted_this_turn'; who: Side }
   | { type: 'triangle'; who: Side; value: 1 | -1 }
   /** `period`: the turn 1, then every so many turns. */
@@ -943,6 +953,44 @@ const HARMLESS_NOTES = [
   /^excluding Røkkr area-of-effect Specials$/,
   /^including an area-of-effect Special triggered by unit; excluding Røkkr area-of-effect Specials$/,
   /^including target; including foes dealt 0 damage$/,
+  // the parser puts it in the damage itself: `aoe`
+  /^including when dealing damage with (a Special triggered before combat|an area-of-effect Special)(, in which case X is calculated using HP before Special triggers)?$/i,
+  // read as data, or always so here
+  /^This skill grants max of ?【Great Talent】 ?\+\d+( for unit and ?【Great Talent】 ?\+\d+ for allies)?$/,
+  /^"at start of battle" excludes increases to (HP|Atk|Spd|Def|Res) granted after (unit|foe) is deployed/,
+  /^otherwise, targets ally with highest max (HP|Atk|Spd|Def|Res) on player team at start of battle, excluding unit: "at start of battle" excludes increases to/i,
+  /^calculates damage from staff after combat damage is added$/i,
+  /^for effects that grant "unit attacks twice," it means the first and second strikes$/i,
+  /^except when dealing damage with area-of-effect Specials$/i,
+  /^excluding area-of effect Specials$/i,
+  /^treated as Warp movement$/i,
+  /^stacks with similar skills$/i,
+  /^calculates each stat bonus and penalty independently$/i,
+  /^will not reduce unit's HP below 1$/i,
+  /^does not stack even if effect ranges of unit and ally overlap$/i,
+  /^max = unit's Special cooldown count value at start of combat$/i,
+  /^if another effect that grants action to target ally has been activated at the same time, this effect is also considered to have been triggered$/i,
+  /^by any source, including other skills$/i,
+  /^when any other such effect triggers, this effect will trigger too$/i,
+  /^Spd must be ≥ 25 to make a follow-up attack$/,
+  /^this effect will not trigger again for 2 turns after triggering and does not trigger when affected by effects of traps in Aether Raids during Canto$/i,
+  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/i,
+  /^does not apply to Bonus effects being applied at the same time$/i,
+  /^neutralizes the first applicable Bonus effects on foe's list of active effects$/i,
+]
+
+/** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
+const MAP_NOTES = [
+  /^this effect is not treated as an Assist skill$/i,
+  /^if similar effects are active, this effect does not trigger$/,
+  /\b(Bolt|Heavy|Hex) Trap\b/,
+  /\bdestroys foe's Safety Fence \(O\) structure\b/,
+  /^using this skill has no effect on Special cooldown charge and unit does not gain EXP or SP$/i,
+  /^granted bonuses exclude stat bonuses inverted by Panic$/i,
+  /^does not trigger while restrictions on use of Style remain due to the effects of Song of Angels Style\b/i,
+  /^this effect does not trigger if unit has not triggered Special and unit is defeated during combat$/i,
+  /^if a skill (not )?belonging to that ally triggers an effect that grants (them|that ally) another action\b/i,
+  /^"within \d+ spaces" is calculated based on the position after\b/i,
 ]
 
 /** What an effect of the combat says of the area-of-effect Special, which comes before. */
@@ -1429,7 +1477,12 @@ class Compiler {
     const text = typeof note === 'string' ? note : note.text
     if (text === undefined) return
     const unread = unreadNote(text, limited)
-    if (unread) this.ignore({ text: unread }, 'note')
+    if (!unread) return
+    const onMap = (part: string) => MAP_NOTES.some((p) => p.test(part))
+    this.ignore(
+      { text: unread },
+      unread.split('; ').every(onMap) ? 'map' : 'note',
+    )
   }
 
   /** What an Assist does when it is used, or what its use triggers; null for the other moments. */
@@ -2998,10 +3051,10 @@ function signed(value: Value | null, negative?: boolean): Value | null {
 
 /** What the parser gives as data: the definitions of X, Y, Z, their limits, the uses. */
 const READ_NOTES = [
-  /\b[XYZ] ?= /,
+  /\b[ABXYZ] ?= /,
   /^calculates [XYZ] based on /i,
   /^(max|min):? \d+%?(, (max|min):? \d+%?)?$/,
-  /^(only triggers |triggers only )?(once|twice) per (combat|turn)$/i,
+  /^(only triggers |triggers only |up to )?(once|twice) per (combat|turn)$/i,
   /, (then the )?(value|[XYZ]) is treated as \d+$/,
   /^(if .+|otherwise), max \d+%?$/,
   // "five or more times grants +7, four times grants +6"
@@ -3110,7 +3163,12 @@ function condition(
       return { type: node.type, who: node.who, color: node.color }
     case 'assist_equipped':
       return isSide(who) && String(node.kinds) === 'Sing,Dance'
-        ? { type: node.type, who, kind: 'refresh' }
+        ? {
+            type: node.type,
+            who,
+            kind: 'refresh',
+            negated: node.negated ?? false,
+          }
         : unknown
     case 'can_follow_up':
     case 'attacks_twice':
@@ -3227,9 +3285,16 @@ function condition(
         ...(node.move && { move: node.move }),
         ...(node.entered_combat && { enteredCombat: true }),
         ...(node.status && { status: node.status }),
+        ...(node.kinds && { classes: node.kinds }),
+        ...(node.different_title && { differentTitle: true }),
       }
     case 'adjacent_allies':
-      return { type: 'adjacent_allies', op: node.op, value: node.value }
+      return {
+        type: 'adjacent_allies',
+        op: node.op,
+        value: node.value,
+        ...(node.other_than && { otherThan: node.other_than }),
+      }
     case 'only_beast_dragon_adjacent':
       return { type: 'only_beast_dragon_adjacent' }
     case 'status_active':

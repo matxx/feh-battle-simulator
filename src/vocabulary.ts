@@ -518,6 +518,7 @@ export const VOCABULARY: Vocabulary = {
   },
   adjacent_allies: {
     op: ['=≤'],
+    other_than: ['=beast', '=dragon', '[]'],
     type: ['=adjacent_allies'],
     value: ['number'],
   },
@@ -575,8 +576,9 @@ export const VOCABULARY: Vocabulary = {
   },
   assist_equipped: {
     kinds: ['=Dance', '=Sing', '[]'],
+    negated: ['boolean'],
     type: ['=assist_equipped'],
-    who: ['=unit'],
+    who: ['=target_ally', '=unit'],
   },
   assist_move: {
     kind: ['=draw_back', '=follow', '=pivot', '=push', '=reposition'],
@@ -1145,7 +1147,9 @@ export const VOCABULARY: Vocabulary = {
   near_ally: {
     ally_hp: ['object'],
     columns: ['number'],
+    different_title: ['boolean'],
     entered_combat: ['boolean'],
+    kinds: ['=beast', '=dragon', '[]'],
     move: ['@move'],
     negated: ['boolean'],
     rows: ['number'],
