@@ -46,6 +46,21 @@ describe.skipIf(!available)('real data', () => {
     ).toEqual([])
   })
 
+  // not the definitions of the statuses they grant: some are only partly executed
+  it('handles every sentence of the base kits of books 1 to 10', () => {
+    const units = JSON.parse(
+      readFileSync(join(paths.fehData, 'units.json'), 'utf8'),
+    ) as { id: string; book: number }[]
+    const kits = units
+      .filter(({ id, book }) => book <= 10 && db.heroes.has(id))
+      .flatMap(({ id }) => Object.values(db.kit(id, 'base')))
+    const missing = [...new Set(kits)].flatMap((id) =>
+      db.skill(id).ignored.filter(({ kind }) => kind !== 'map'),
+    )
+    expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
+    expect(kits.length).toBeGreaterThan(1400)
+  })
+
   it('computes the neutral stats of every hero', () => {
     const rows = JSON.parse(
       readFileSync(join(paths.fehData, 'units-stats.json'), 'utf8'),
