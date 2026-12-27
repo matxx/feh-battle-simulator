@@ -200,3 +200,35 @@ describe('reinforcements', () => {
     expect(state.reinforcements).toHaveLength(1)
   })
 })
+
+// the wiki adds them up before rounding; the forecasts of the game are in `in-game-rounding.test.ts`
+it('rounds each fixed damage before adding them', () => {
+  const quarter = (slot: string) =>
+    combat(
+      `g quarter ${slot}`,
+      {
+        effects: [
+          {
+            type: 'damage',
+            value: {
+              formula: { percent: 25, term: { stat: 'spd', of: 'unit' } },
+            },
+          },
+        ],
+      },
+      slot,
+    )
+  const { forecast } = duel(
+    {
+      skills: {
+        weapon: sword,
+        passivea: quarter('passivea'),
+        passiveb: quarter('passiveb'),
+      },
+      stats: { ...stats, spd: 30 },
+    },
+    { skills: { weapon: sword }, stats: { ...stats, spd: 30 } },
+  )
+  // 7 + 7, not 7.5 + 7.5 = 15
+  expect(forecast.attacker.damage).toBe(34)
+})

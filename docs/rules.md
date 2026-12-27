@@ -87,8 +87,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
 2. Minus Def or Res in combat. The result may be negative at this point.
 3. Special: + its damage. "Boosts damage dealt by X%" uses the result of step 2, at least 0. "Treats Def/Res as if
    reduced by X%" adds X% of that stat.
-4. At least 0, then + fixed damage. Each effect is rounded down before they are added up (seen in game, twice; the wiki
-   says that the fractions add up first).
+4. At least 0, then + fixed damage. Each effect is rounded down before they are added up (seen in game, twice). The
+   wiki says that the fractions add up first, but its worked examples give the same result either way.
 5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
    X%" changes each percentage, except those of a Special skill.

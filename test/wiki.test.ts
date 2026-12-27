@@ -112,32 +112,6 @@ describe('worked examples of the wiki', () => {
     expect(forecast.attacker.damage).toBe(15)
     expect(forecast.sequence[0]!.damage).toBe(9)
   })
-
-  // the wiki adds them up before rounding: the game does not, see `in-game-rounding.test.ts`
-  it('rounds each fixed damage before adding them', () => {
-    const quarter = (id: string, slot: string) =>
-      effect(id, slot, [
-        {
-          type: 'damage',
-          value: {
-            formula: { percent: 25, term: { stat: 'spd', of: 'unit' } },
-          },
-        },
-      ])
-    const { forecast } = duel(
-      {
-        skills: {
-          weapon,
-          passivea: quarter('q1', 'passivea'),
-          passiveb: quarter('q2', 'passiveb'),
-        },
-        stats: { hp: 99, atk: 40, spd: 30 },
-      },
-      { skills: { weapon }, stats: { ...flat, def: 20 } },
-    )
-    // 7 + 7, not 7.5 + 7.5 = 15
-    expect(forecast.attacker.damage).toBe(34)
-  })
 })
 
 describe('rules of Skill interaction', () => {
