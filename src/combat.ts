@@ -1097,8 +1097,13 @@ class Combat {
       )
     )
       return true
+    const counted = new Set(
+      this.effects(foe, 'counts_as_class').flatMap((e) => e.effect.classes),
+    )
     return this.effects(f, 'effective').some(({ effect }) =>
-      effect.against.some((c) => !shielded.has(c) && isOfClass(foe.hero, c)),
+      effect.against.some(
+        (c) => !shielded.has(c) && (counted.has(c) || isOfClass(foe.hero, c)),
+      ),
     )
   }
 
@@ -1162,18 +1167,30 @@ class Combat {
       for (const { effect } of this.effects(by, 'attack_with', 'on_special'))
         atk = percentOf(by.stats![effect.stat], effect.percent)
     if (this.isEffective(by)) atk += percentOf(atk, 50)
-    if (by.triangle !== 0) {
-      const adept = [by, to].some((f) => this.neutralizes(f, 'triangle_adept'))
-        ? []
-        : [by, to].flatMap((giver) =>
-            this.effects(giver, 'triangle_adept')
-              .filter(({ effect }) => this.side(giver, effect.who) === by)
-              .map(({ effect }) => effect.percent),
-          )
-      // Triangle Adept and gem weapons do not add up
-      atk += percentOf(atk, 20 + Math.max(0, ...adept)) * by.triangle
-    }
+    if (by.triangle !== 0)
+      atk += percentOf(atk, 20 + this.triangleBoost()) * by.triangle
     return atk - this.mitigation(by, to, to.stats!, special)
+  }
+
+  /** What Triangle Adept adds to the 20% of the weapon triangle, for both units, and Cancel Affinity. */
+  private triangleBoost(): number {
+    const both = [this.a, this.d]
+    if (both.some((f) => this.neutralizes(f, 'triangle_adept'))) return 0
+    const boosts = both.map((f) => {
+      const own = this.effects(f, 'triangle_adept').map((e) => e.effect.percent)
+      const cancels = both.flatMap((giver) =>
+        this.effects(giver, 'cancel_affinity').filter(
+          ({ effect }) => this.side(giver, effect.who) === f,
+        ),
+      )
+      if (cancels.length === 0) return Math.max(0, ...own)
+      return cancels.some(({ effect }) => effect.reverse)
+        ? -Math.max(0, ...own)
+        : 0
+    })
+    // Triangle Adept and gem weapons do not add up
+    const most = Math.max(...boosts)
+    return most > 0 ? most : Math.min(...boosts)
   }
 
   private staff(by: Fighter, damage: number): number {

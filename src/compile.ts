@@ -127,6 +127,8 @@ export interface Target {
   other_than?: string[]
   /** Without another unit of their team next to them. */
   alone?: boolean
+  /** Only when their team has at most this many units of their movement type. */
+  few_of_move?: number
   /** Not the unit in combat with the owner. */
   without_target?: boolean
   /** With `weapons`: also those with a skill effective against this class. */
@@ -228,6 +230,7 @@ export type Condition =
   | { type: 'status_active'; who: Side; status: string }
   | {
       type: 'has'
+      negated?: boolean
       who: Side
       what: 'bonuses' | 'penalties'
       /** On one of these stats. */
@@ -664,6 +667,8 @@ export type Effect =
   | { type: 'disable_lower_def_res' }
   /** Units with these weapons are effective against it. */
   | { type: 'weakness'; weapons: string[] }
+  /** Skills effective against this class are effective against it. */
+  | { type: 'counts_as_class'; classes: string[] }
   /** Back to the maximum, whatever charges it at the same moment. */
   | { type: 'reset_cooldown'; target: Target }
   | { type: 'triangle_advantage'; color?: string; moves?: string[] }
@@ -759,6 +764,8 @@ export type Effect =
   | { type: 'reflect'; strikes: 'first' | 'all'; percent?: number }
   /** Added to the 20% of the weapon triangle. */
   | { type: 'triangle_adept'; who: Side; percent: number }
+  /** Cancel Affinity: Triangle Adept of this side does nothing, or the opposite. */
+  | { type: 'cancel_affinity'; who: Side; reverse: boolean }
   | {
       type: 'damage_cap'
       /** Whose damage is limited; default: the foe's. */
@@ -1269,7 +1276,8 @@ const HARMLESS_NOTES = [
 const MAP_NOTES = [
   /^Does not affect structures that cannot be destroyed$/,
   /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
-  /^While unit lives, all .+ allies on team get 2x (EXP|SP)$/,
+  /^While unit lives, all .+ allies on team get 2x (EXP|SP)( after combat or after using healing Assist skills)?$/,
+  /^While unit survives, gets 1\.5x \S+ from a Training Tower map$/,
   /^Destroyed defensive structures are not counted$/i,
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
   /^can be triggered by any Canto effect other than the Canto effect from this Special$/i,
@@ -1567,6 +1575,11 @@ class Compiler {
         this.clause(sentence, { conditions: [], notes: [], variables: {} })
       }
     }
+    // "Granted only if number of that ally's movement type on current team ≤ 2": all that the skill grants
+    if (this.input.body.flat().some((n) => n.rule === 'movement_type_limit'))
+      for (const { effect } of this.skill.rules)
+        if ('target' in effect && effect.target?.who === 'allies')
+          effect.target.few_of_move = 2
   }
 
   private ignore(
@@ -2414,8 +2427,15 @@ class Compiler {
           : null
       }
 
+      case 'cancel_affinity':
+        return isSide(node.who)
+          ? one({ type: node.type, who: node.who, reverse: !!node.reverse })
+          : null
+
       case 'weakness':
-        return node.who === 'unit' && node.weapons.every(isClass)
+        if (node.who === 'unit' && node.against?.every(isClass))
+          return one({ type: 'counts_as_class', classes: node.against })
+        return node.who === 'unit' && node.weapons?.every(isClass)
           ? one({ type: node.type, weapons: node.weapons })
           : null
 
@@ -4036,7 +4056,14 @@ function condition(
         ? { type: 'status_active', who, status: node.status }
         : unknown
     case 'rally_bonus_active':
-      return isSide(who) ? { type: 'has', who, what: 'bonuses' } : unknown
+      return isSide(who)
+        ? {
+            type: 'has',
+            who,
+            what: 'bonuses',
+            ...(node.negated && { negated: true }),
+          }
+        : unknown
     case 'player_controlled':
       return isSide(who) ? { type: node.type, who } : unknown
     case 'has_effective':

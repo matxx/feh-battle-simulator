@@ -762,6 +762,7 @@ export class World {
         // once the ally is chosen, it may not be one of them
         (!target.range || this.range(u) === target.range) &&
         this.isUnderMax(u, target.cooldown_from_max) &&
+        this.isFewOfMove(u, target.few_of_move) &&
         u.positiveStatuses.length >= (target.bonus_effects ?? 0) &&
         (!target.stat_penalties ||
           COMBAT_STATS.some(
@@ -830,7 +831,8 @@ export class World {
     if (
       included &&
       !found.includes(included) &&
-      this.isUnderMax(included, target.cooldown_from_max)
+      this.isUnderMax(included, target.cooldown_from_max) &&
+      this.isFewOfMove(included, target.few_of_move)
     )
       found.push(included)
     return found
@@ -850,6 +852,16 @@ export class World {
       !!skills.special &&
       ['offensive', 'aoe'].includes(this.db.skill(skills.special).special)
     )
+  }
+
+  /** "Number of that ally's movement type on current team": the defeated ones do not count. */
+  private isFewOfMove(unit: UnitState, most: number | undefined): boolean {
+    if (most === undefined) return true
+    const { moveType } = this.hero(unit)
+    const same = this.living.filter(
+      (u) => u.team === unit.team && this.hero(u).moveType === moveType,
+    )
+    return same.length <= most
   }
 
   /** Whether its Special cooldown is exactly this much under its maximum. */
@@ -1051,7 +1063,7 @@ export class World {
         const { stats = COMBAT_STATS, what } = condition
         const counted =
           combat?.counted(subject.id, what) ?? this.counted(subject, what)
-        return stats.some((stat) => counted[stat] > 0)
+        return stats.some((stat) => counted[stat] > 0) !== !!condition.negated
       }
       case 'support_hp': {
         const partner = this.partner(owner)

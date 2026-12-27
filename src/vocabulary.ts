@@ -237,7 +237,7 @@ export const VOCABULARY: Vocabulary = {
     status: ['*', '[]'],
     text: ['*'],
     total_bonuses: ['number'],
-    weapons: ['=dragon', '=staff', '[]'],
+    weapons: ['=dragon', '=magic', '=staff', '[]'],
     who: ['=allies', '=foes', '=text'],
     within: ['number'],
     without_target: ['boolean'],
@@ -790,6 +790,11 @@ export const VOCABULARY: Vocabulary = {
     on: ['=defense'],
     type: ['=can_trigger_special'],
     who: ['=ally', '=foe', '=unit', '=unit_or_ally', '=unit_or_foe'],
+  },
+  cancel_affinity: {
+    reverse: ['boolean'],
+    type: ['=cancel_affinity'],
+    who: ['=foe', '=unit'],
   },
   canto_guidance: {
     ally_within: ['number'],
@@ -1636,6 +1641,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=protect_bonuses'],
   },
   rally_bonus_active: {
+    negated: ['boolean'],
     type: ['=rally_bonus_active'],
     who: ['=foe', '=unit'],
   },
@@ -2051,6 +2057,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=weaken_own_reduction'],
   },
   weakness: {
+    against: ['=dragon', '[]'],
     type: ['=weakness'],
     weapons: ['=blue tome', '[]'],
     who: ['=unit'],

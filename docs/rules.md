@@ -82,7 +82,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
 ## Damage of a strike
 
 1. Atk in combat; +50% if effective; ±20% for the weapon triangle. Each step drops the fraction it adds or removes.
-   Triangle Adept and gem weapons add their percentage to the 20%, without stacking
+   Triangle Adept and gem weapons add their percentage to the 20%, without stacking, for both units even when only one
+   has them. Cancel Affinity removes this addition, or subtracts it from the 20% (level 3 with a disadvantage)
    ([source](https://feheroes.fandom.com/wiki/Weapon_triangle)).
 2. Minus Def or Res in combat. The result may be negative at this point.
 3. Special: + its damage. "Boosts damage dealt by X%" uses the result of step 2, at least 0. "Treats Def/Res as if
@@ -488,4 +489,7 @@ The sources above do not settle these points:
 - "allies that have "effective against dragons"" (Divine Breath): from a skill, whatever its conditions, not from a
   status;
 - Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
-- Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text.
+- Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
+- "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
+- "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonuses are turned
+  into penalties by Panic has none here.
