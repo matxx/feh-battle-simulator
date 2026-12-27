@@ -823,18 +823,23 @@ class Combat {
 
   private order(canCounter: boolean): Attack[] {
     const { a, d } = this
-    const fixed =
-      this.has(a, 'disable_priority_change') ||
-      this.has(d, 'disable_priority_change')
+    const disabled = (f: Fighter, own: boolean) =>
+      this.effects(f, 'disable_priority_change').some(
+        (e) => e.effect.own === own,
+      )
+    const fixed = disabled(a, false) || disabled(d, false)
+    // "disables unit's skills that change attack priority": those of the foe still work
+    const changes = (by: Fighter, type: Effect['type']) =>
+      this.has(by, type) && !disabled(by, true)
     const vantage =
       !fixed &&
       canCounter &&
-      (this.has(d, 'vantage') || this.has(a, 'foe_vantage'))
+      (changes(d, 'vantage') || changes(a, 'foe_vantage'))
     const early = (f: Fighter) => {
       const foe = this.foeOf(f)
       return (
         !fixed &&
-        (this.has(f, 'desperation') || this.has(foe, 'foe_desperation')) &&
+        (changes(f, 'desperation') || changes(foe, 'foe_desperation')) &&
         !this.neutralizes(foe, 'foe_desperation')
       )
     }
@@ -1023,17 +1028,19 @@ class Combat {
   private survives(f: Fighter, withoutSpecial: boolean): boolean {
     if (f.hp <= 1 || f.survived) return false
     // the Special is only used when no other skill saves the unit
-    const rules = this.effects(f, 'survive', 'would_die').sort(
-      (x, y) =>
-        Number(x.rule.skillId === f.unit.skills.special) -
-        Number(y.rule.skillId === f.unit.skills.special),
-    )
+    const rules = this.effects(f, 'survive', 'would_die')
+      .map(({ rule, effect }) => ({
+        rule,
+        special:
+          rule.skillId === f.unit.skills.special && effect.asSpecial !== false,
+      }))
+      .sort((x, y) => Number(x.special) - Number(y.special))
     const onlySpecial =
       this.neutralizes(this.foeOf(f), 'foe_non_special_miracle') ||
       this.neutralizes(f, 'unit_non_special_miracle')
-    for (const { rule } of rules) {
-      if (onlySpecial && rule.skillId !== f.unit.skills.special) continue
-      if (rule.skillId === f.unit.skills.special) {
+    for (const { rule, special } of rules) {
+      if (onlySpecial && !special) continue
+      if (special) {
         if (
           withoutSpecial ||
           f.cooldown !== 0 ||

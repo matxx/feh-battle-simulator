@@ -688,7 +688,7 @@ export type Effect =
   | { type: 'desperation' }
   /** The foe has it. */
   | { type: 'foe_desperation' }
-  | { type: 'disable_priority_change' }
+  | { type: 'disable_priority_change'; own: boolean }
   | { type: 'effective'; against: string[] }
   | { type: 'neutralize_effective'; against: string[] }
   | { type: 'lower_def_res'; notArea?: boolean }
@@ -816,7 +816,8 @@ export type Effect =
       /** The highest one applies, when there are others. */
       alone?: boolean
     }
-  | { type: 'survive' }
+  /** `asSpecial: false`: a Special skill does it without triggering. */
+  | { type: 'survive'; asSpecial?: false }
   /** The next attack deals what was reduced from the foe's attacks, or a percentage of them before reductions. */
   | { type: 'reflect'; strikes: 'first' | 'all'; percent?: number }
   /** Added to the 20% of the weapon triangle. */
@@ -1198,6 +1199,8 @@ const HARMLESS_NOTES = [
   /^excluding when deployed as a cohort using Pair Up$/,
   /^including when (unit|unit or ally|they) attacks? twice or performs? a follow-up attack$/,
   /^does not affect skill effects that trigger based on attribute/i,
+  /^Effect only active if team includes three or fewer Mythic Heroes, including unit$/,
+  /^Stacks with effects of skills like Sol$/i,
   /^"max HP before entering battle" means unit's max HP excluding HP increases from/,
   /^effects that reduce damage during combat do not apply$/,
   /^excluding certain foes, such as Røkkr$/,
@@ -1436,8 +1439,8 @@ const MAP_NOTES = [
 
 /** What an effect of the combat says of the area-of-effect Special, which comes before. */
 const NOT_AREA = /^excluding area-of-effect Specials$/i
-/** Vital Astra: the reductions of a Special skill which other skills can neutralize. */
-const NON_SPECIAL = /^considered a non-Special effect$/i
+/** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
+const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
 const ALONE =
   /does not stack with other "deals X damage as combat begins" effects/i
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
@@ -2716,7 +2719,8 @@ class Compiler {
       case 'damage':
       case 'special_damage': {
         const value = ctx.read(node.value)
-        if (!value) return null
+        // the damage of the foe is not understood here
+        if (!value || node.who) return null
         // in a Special, "boosts damage by" and "deals +X damage" have the same node without a timing
         if (
           isSpecial &&
@@ -2766,6 +2770,7 @@ class Compiler {
         })
 
       case 'damage_reduction': {
+        if (node.who) return null
         const effect = this.reduction(node, ctx)
         return one(
           effect,
@@ -2888,14 +2893,20 @@ class Compiler {
       case 'desperation':
       case 'foe_desperation':
       case 'full_potent_follow':
-      case 'disable_priority_change':
       case 'target_res':
       case 'disable_lower_def_res':
-      case 'survive':
       case 'transform':
       case 'effective':
       case 'phantom_stat':
         return one(node as Effect)
+      case 'survive':
+        return one({
+          type: node.type,
+          ...(ctx.asSpecial === false && { asSpecial: false }),
+        })
+      case 'disable_priority_change':
+        // "disables unit's skills that change attack priority": not those of the foe
+        return one({ type: node.type, own: node.who === 'unit' })
       // "grants advantage against, and inflicts disadvantage on": the same thing twice
       case 'triangle_advantage':
       case 'triangle_disadvantage':
@@ -3068,13 +3079,15 @@ class Compiler {
           value: { formula: { type: 'hp_restored' } },
         })
 
+      // "restores an additional 10 HP to target ally"
+      case 'additional_heal':
       case 'heal':
       case 'fixed_damage': {
         const to = target(node.target ?? { who: 'unit' })
         const value = ctx.read(node.value)
         if (!to || !value) return null
         return one({
-          type: node.type === 'heal' ? 'heal' : 'hurt',
+          type: node.type === 'fixed_damage' ? 'hurt' : 'heal',
           target: to,
           value,
         })
@@ -4125,8 +4138,11 @@ function condition(
       ? 'unit'
       : (node.who ?? 'unit')
   switch (node.type) {
-    case 'initiates':
     case 'survived':
+      return isSide(who) && !node.special ? { type: node.type, who } : unknown
+    case 'initiates':
+      if (node.negated && isSide(who))
+        return { type: node.type, who: who === 'unit' ? 'foe' : 'unit' }
     case 'special_ready':
     case 'special_triggered':
     case 'attacked':

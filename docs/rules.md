@@ -542,4 +542,9 @@ The sources above do not settle these points:
 - "nearest ally's stat values" (Þjálfi): the stats shown on the map, bonuses and penalties included, here;
 - "foes who have yet to finish their actions" (Mirage Axe): the foe which attacks is one of them here;
 - "the number of allies in the area is treated as 3" (Charging Horn): at least 3, as in the Japanese text;
-- False Start inflicted while the start-of-turn effects of the opponent trigger: not handled apart here.
+- False Start inflicted while the start-of-turn effects of the opponent trigger: not handled apart here;
+- Imbue: its 10 more HP come after the ones of the Assist, so the skills which read the HP restored do not count them
+  here;
+- "foe can make a follow-up attack before unit can counterattack" (Gift of Magic): only with a foe of Range 2 which
+  initiates combat, as in the Japanese text;
+- Circlet of Balance: it saves the unit without using the Special, whose cooldown count does not change here.
