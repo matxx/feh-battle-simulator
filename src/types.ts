@@ -144,6 +144,7 @@ export interface UnitState {
   position: Position
   /** Stats without bonuses and penalties. */
   stats: Stats
+  level: number
   /** How many were used on the unit: some skills depend on it. */
   dragonflowers: number
   /** The part of `stats` which comes from the Legendary and Mythic Heroes of its team. */

@@ -61,6 +61,8 @@ interface Fighter {
   survivedBy: string | null
   /** Its Special triggered during an attack of the foe, since its last attack. */
   defended: boolean
+  /** Its Special triggered on its own attack, since the last attack of the foe, and since its own last attack. */
+  afterSpecial: { foe: boolean; own: boolean }
   uses: Map<Rule, number>
   /** Damage reduced from the foe's attacks since the last attack of the unit. */
   reducedDamage: { first: number; all: number }
@@ -203,6 +205,7 @@ class Combat {
         for (const stat of f.neutralized[what]) stats[stat] = 0
         return stats
       },
+      neutralized: (id, what, stat) => get(id).neutralized[what].has(stat),
       triangle: (id) => get(id).triangle,
       canFollowUp: (id) => get(id).followUp,
       usesSpecial: (id) => get(id).usesSpecial,
@@ -260,6 +263,7 @@ class Combat {
       survived: false,
       survivedBy: null,
       defended: false,
+      afterSpecial: { foe: false, own: false },
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
       reducedBySpecial: 0,
@@ -950,6 +954,9 @@ class Combat {
     by.triggered ||= special
     to.triggered ||= shield
     by.defended = false
+    to.afterSpecial.foe = false
+    by.afterSpecial.own = special
+    by.afterSpecial.foe ||= special
     to.defended ||= shield
     by.strikes++
     for (const f of first) if (f) this.chargeAfterSpecial(f)
@@ -968,12 +975,14 @@ class Combat {
   }
 
   private chargeAfterSpecial(f: Fighter) {
-    for (const { effect } of this.effects(f, 'cooldown_after_special'))
+    for (const { rule, effect } of this.effects(f, 'cooldown_after_special')) {
+      this.use(f, rule)
       f.cooldown = clamp(
         f.cooldown! + this.whole(effect.value, f),
         0,
         f.maxCooldown,
       )
+    }
   }
 
   /** `withoutSpecial`: the foe prevents it. */
@@ -1088,11 +1097,12 @@ class Combat {
         : distance(unit.position, this.d.unit.position)
     const rule = f.rules.find((r) => r.effect.type === 'special_shield')
     if (!rule) return 0
+    const effect = rule.effect as EffectOf<'special_shield'>
     const applies =
       rule.if.length === 0
-        ? gap === 1
+        ? gap === 1 || effect.anyRange
         : this.world.applies(rule, f.unit, this.foeOf(f).unit, this.view)
-    return applies ? (rule.effect as EffectOf<'special_shield'>).percent : 0
+    return applies ? this.whole(effect.percent, f) : 0
   }
 
   /** Def or Res, whichever the attack is compared to. */
@@ -1226,8 +1236,8 @@ class Combat {
     if (special)
       for (const { effect } of this.effects(by, 'damage', 'combat', true))
         if (effect.specialOnly) fixed += this.whole(effect.value, by)
-    if (by.defended)
-      for (const { effect } of this.effects(by, 'next_attack_damage'))
+    for (const { effect } of this.effects(by, 'next_attack_damage'))
+      if (effect.afterSpecial ? by.afterSpecial.own : by.defended)
         fixed += this.whole(effect.value, by)
     fixed += this.vulnerability(to)
     // two of these skills do not deal the same damage twice
@@ -1287,6 +1297,7 @@ class Combat {
     for (const { rule, effect } of this.effects(to, 'reduce')) {
       if (effect.strikes === 'none') continue
       if (effect.fromSpecial && !special) continue
+      if (effect.afterSpecial && !to.afterSpecial.foe) continue
       if (effect.strikes === 'first' && kind !== 'first') continue
       if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
       if (effect.strikes === 'second_onward' && by.strikes === 0) continue
@@ -1309,7 +1320,7 @@ class Combat {
       if (effect.percent !== undefined)
         add(
           this.whole(effect.percent, to),
-          effect.asSpecial || rule.skillId === to.unit.skills.special,
+          effect.asSpecial ?? rule.skillId === to.unit.skills.special,
         )
       if (effect.flat) flat += this.whole(effect.flat, to)
     }

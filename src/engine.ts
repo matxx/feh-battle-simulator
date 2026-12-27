@@ -35,6 +35,7 @@ import {
   type Build,
   type CadenzaArea,
   type CadenzaState,
+  type CombatStat,
   type Element,
   type CombatForecast,
   type CombatStats,
@@ -215,6 +216,7 @@ export function createEngine(db: Database): Engine {
         ...add(stats(setup.heroId, skills, setup.build), boosts),
         ...setup.stats,
       },
+      level: setup.build?.level ?? 40,
       dragonflowers: setup.build?.dragonflowers ?? 0,
       allyBoosts: boosts,
       partner: null,
@@ -613,6 +615,33 @@ export function createEngine(db: Database): Engine {
               })
               break
             }
+            case 'lower_highest_stats': {
+              const shown = w.visibleStats(target)
+              const read = (stat: CombatStat) =>
+                shown[stat] - (stat === 'atk' ? effect.atkHandicap : 0)
+              const least = COMBAT_STATS.map(read).sort((a, b) => b - a)[
+                effect.count - 1
+              ]!
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  if (read(stat) < least || resisted.get(target)?.has(stat))
+                    continue
+                  if (effect.value <= target.penalties[stat]) continue
+                  target.penalties[stat] = effect.value
+                  changed[stat] = effect.value
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'penalty',
+                    stats: changed,
+                  })
+              })
+              break
+            }
             case 'raise_bonuses': {
               const { bonuses } = structuredClone(target)
               apply.push(() => {
@@ -709,7 +738,26 @@ export function createEngine(db: Database): Engine {
                     ? w.living.filter((u) => u !== target)
                     : w.targets({ who: 'foes', most_bonus_effects: true }, unit)
               const copied = new Set(from.flatMap((u) => u.positiveStatuses))
+              for (const status of effect.without ?? []) copied.delete(status)
+              const bonuses = effect.withStats
+                ? from.map((u) => ({ ...u.bonuses }))
+                : []
               apply.push(() => {
+                const raised: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  const value = Math.max(0, ...bonuses.map((b) => b[stat]))
+                  if (value <= target.bonuses[stat]) continue
+                  target.bonuses[stat] = value
+                  raised[stat] = value
+                }
+                if (Object.keys(raised).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'bonus',
+                    stats: raised,
+                  })
                 for (const status of copied) {
                   if (target.positiveStatuses.includes(status)) continue
                   target.positiveStatuses.push(status)

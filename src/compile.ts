@@ -118,6 +118,14 @@ export interface Target {
   /** With this many positive statuses, or the most of them. */
   bonus_effects?: number
   most_bonus_effects?: boolean
+  /** The units which miss the most HP. */
+  most_damaged?: boolean
+  /** With a penalty on a stat. */
+  stat_penalties?: boolean
+  /** Equipped with a Special which triggers when it attacks. */
+  attack_special?: boolean
+  /** Whose Special cooldown is at most this. */
+  cooldown_up_to?: number
 }
 
 /** `charge`: a heal which charges the Special. */
@@ -229,6 +237,16 @@ export type Condition =
   | { type: 'special_ready'; who: Side }
   | { type: 'special_ready_or_triggered'; who: Side | 'unit_or_foe' }
   | { type: 'special_triggered'; who: Side }
+  /** No Special of the unit triggered before in this combat. */
+  | { type: 'first_special'; who: Side; negated: boolean }
+  | { type: 'special_named'; who: Side; names: string[] }
+  /** Whether a skill neutralizes the penalties to one of these stats in this combat. */
+  | {
+      type: 'penalties_neutralized'
+      who: Side
+      stats: CombatStat[]
+      negated: boolean
+    }
   /** `minus`: this much under its maximum. */
   | { type: 'cooldown_max'; who: Side; minus?: number }
   /** With an Emblem Hero. */
@@ -562,6 +580,8 @@ export type Effect =
       asSpecial?: boolean
       aoe: boolean
       uses?: number
+      /** The next attack of the foe after the Special of the unit triggered on its own attack. */
+      afterSpecial?: boolean
     }
   | { type: 'dodge'; multiplier: Value; stat: CombatStat }
   | { type: 'follow_up'; who: Side; value: 1 | -1 }
@@ -572,7 +592,13 @@ export type Effect =
   /** The percentages of its own non-Special reductions are reduced by this much. */
   | { type: 'weaken_own_reduction'; percent: number }
   /** The damage of its next attack, once its Special triggered during an attack of the foe. */
-  | { type: 'next_attack_damage'; value: Value; ignoresReduction: boolean }
+  | {
+      type: 'next_attack_damage'
+      value: Value
+      ignoresReduction: boolean
+      /** After a Special on an attack of the unit, instead of one of the foe. */
+      afterSpecial?: boolean
+    }
   /** When the Special triggers: the one of the foe does not, during this attack. */
   | { type: 'prevent_special_on_hit'; strikes: 'all' | 'follow_up' }
   /** The Special which reduces damage works twice in one attack, then this much is removed. */
@@ -657,6 +683,18 @@ export type Effect =
       type: 'copy_statuses'
       target: Target
       from: 'unit' | 'map' | 'foe_with_most'
+      /** With its stat bonuses. */
+      withStats?: boolean
+      /** Never these statuses. */
+      without?: string[]
+    }
+  /** On the highest stats of each unit, so many of them; `atkHandicap`: removed from Atk to compare them. */
+  | {
+      type: 'lower_highest_stats'
+      target: Target
+      value: number
+      count: number
+      atkHandicap: number
     }
   /** The penalties and the negative statuses of the unit. */
   | { type: 'copy_penalties'; target: Target }
@@ -731,7 +769,8 @@ export type Effect =
   | { type: 'special_damage_percent'; percent: number }
   | { type: 'special_drain'; percent: number }
   | { type: 'special_aoe'; percent: number }
-  | { type: 'special_shield'; percent: number }
+  /** `anyRange`: its description tells no distance, but is not about adjacent foes only. */
+  | { type: 'special_shield'; percent: Value; anyRange?: boolean }
 
 export type When =
   | 'passive'
@@ -952,6 +991,10 @@ const EVEN_DEFEATED =
   /^(HP restored|Bonus granted) to allies even if unit's HP reaches 0$/i
 
 const HARMLESS_NOTES = [
+  // Canto reads the HP once the combat is over
+  /^also activates if conditions are met due to effects after combat$/,
+  /^Skill cannot be inherited$/i,
+  /^stacks with other damage reduction effects, like that from ?【Deep Star】$/,
   // Aether Raids and Rival Domains are not simulated
   /^or if it is turns \d through \d and unit is defending in Aether Raids during \w+ season$/,
   /^excludes warp spaces in Rival Domains$/,
@@ -977,6 +1020,7 @@ const HARMLESS_NOTES = [
   /^does not include damage reductions for the "first attack," etc$/,
   /^rounded down$/,
   /^triggers only when X ≥ 1$/,
+  /^considered a non-Special effect$/i,
   /^excluding when deployed as a cohort using Pair Up$/,
   /^including when (unit|unit or ally|they) attacks? twice or performs? a follow-up attack$/,
   /^does not affect skill effects that trigger based on attribute/i,
@@ -1158,6 +1202,7 @@ const HARMLESS_NOTES = [
 
 /** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
 const MAP_NOTES = [
+  /^Destroyed defensive structures are not counted$/i,
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
   /^can be triggered by any Canto effect other than the Canto effect from this Special$/i,
   /^if similar effects are active, this effect does not trigger$/,
@@ -1176,6 +1221,8 @@ const MAP_NOTES = [
 
 /** What an effect of the combat says of the area-of-effect Special, which comes before. */
 const NOT_AREA = /^excluding area-of-effect Specials$/i
+/** Vital Astra: the reductions of a Special skill which other skills can neutralize. */
+const NON_SPECIAL = /^considered a non-Special effect$/i
 const ALONE =
   /does not stack with other "deals X damage as combat begins" effects/i
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
@@ -1554,7 +1601,10 @@ class Compiler {
       else this.effect(effect, ctx)
     }
     for (const also of (node.also ?? []) as Node[]) {
-      this.clause(also, { ...ctx, notes: parent.notes })
+      this.clause(
+        { ...also, ...(also.if && { if: readInCombat(also.if) }) },
+        { ...ctx, notes: parent.notes },
+      )
     }
     for (const note of node.notes ?? []) this.note(note, limited)
   }
@@ -1971,7 +2021,9 @@ class Compiler {
         ctx.uses?.per === 'combat' || node.strikes === 'next'
           ? ctx.uses?.count
           : undefined,
-      asSpecial: raw.as_special ?? ctx.asSpecial,
+      asSpecial: notes.some((n: Node) => NON_SPECIAL.test(n.text ?? ''))
+        ? false
+        : (raw.as_special ?? ctx.asSpecial),
       ifAttacks: notes.some((n: Node) => ONLY_ATTACKING.test(n.text ?? '')),
       alone: notes.some((n: Node) => ALONE.test(n.text ?? '')),
       notArea: notes.some((n: Node) => NOT_AREA.test(n.text ?? '')),
@@ -2018,13 +2070,14 @@ class Compiler {
         ctx.uses.per === 'combat' &&
         timing.when[0] === 'after_combat'
       ) &&
-      (![
+      ((![
         'damage_reduction',
         'damage_cap',
         'survive',
         'miracle',
         'no_damage',
-      ].includes(node.type) ||
+      ].includes(node.type) &&
+        node.after !== 'first_special') ||
         !(oncePerTurn || ctx.uses.per === 'combat'))
     )
       return ignore()
@@ -2506,12 +2559,33 @@ class Compiler {
             type: node.type,
             value,
             ignoresReduction: node.ignores_reduction ?? false,
+            ...(node.after === 'own_special' && { afterSpecial: true }),
           },
         )
       }
       case 'copy_bonuses': {
         const to = target(node.target)
-        return one(to && { type: 'copy_statuses', target: to, from: node.from })
+        return one(
+          to && {
+            type: 'copy_statuses',
+            target: to,
+            from: node.from,
+            ...(node.with_stats && { withStats: true }),
+            ...(node.without && { without: node.without }),
+          },
+        )
+      }
+      case 'inflict_highest': {
+        const to = target(node.target)
+        return one(
+          to && {
+            type: 'lower_highest_stats',
+            target: to,
+            value: -node.value,
+            count: node.count,
+            atkHandicap: node.atk_handicap ?? 0,
+          },
+        )
       }
       case 'copy_penalties': {
         const to = target(node.target)
@@ -2613,7 +2687,8 @@ class Compiler {
       case 'special_defense_percent':
       case 'special_damage_percent':
       case 'special_drain':
-        return isSpecial
+        return isSpecial ||
+          (node.type === 'special_drain' && ctx.when === 'on_special')
           ? one({ type: node.type, percent: node.percent }, 'on_special')
           : null
       case 'special_aoe':
@@ -2727,7 +2802,7 @@ class Compiler {
       !ctx.scope &&
       node.strikes !== 'next' &&
       // "if unit initiates combat, reduces damage from foe's attacks": not what the Special does when it triggers
-      !ctx.conditions.some((c) => mentions(c, ONLY_INITIATES))
+      !ctx.conditions.some((c) => mentions(c, NOT_TRIGGERING))
     ) {
       const blocks =
         node.strikes === 'adjacent' ||
@@ -2735,14 +2810,17 @@ class Compiler {
         (node.strikes === 'all' &&
           ctx.conditions.length === 1 &&
           ctx.conditions[0]!.type === 'distance')
-      return blocks && typeof node.percent === 'number'
-        ? { type: 'special_shield', percent: node.percent }
+      // "reduces damage from foe's attacks by X%", without any distance
+      const anyRange = node.strikes === 'all' && ctx.conditions.length === 0
+      const percent = ctx.read(node.percent)
+      return (blocks || anyRange) && percent
+        ? { type: 'special_shield', percent, ...(anyRange && { anyRange }) }
         : null
     }
     const strikes: Strikes | undefined = node.strikes
     if (!strikes || node.strikes === 'adjacent') return null
     // "foe's next attack" from the moment the condition is met, so many times
-    if (strikes === 'next' && !ctx.uses) return null
+    if (strikes === 'next' && !ctx.uses && !node.after) return null
     const amount: { percent?: Value; flat?: Value } = {}
     if (node.percent !== undefined) {
       const percent = ctx.read(node.percent)
@@ -2759,7 +2837,8 @@ class Compiler {
       strikes,
       fromSpecial: node.special ?? false,
       aoe: node.aoe ?? false,
-      ...(ctx.asSpecial && { asSpecial: true }),
+      ...(ctx.asSpecial !== undefined && { asSpecial: ctx.asSpecial }),
+      ...(node.after === 'own_special' && { afterSpecial: true }),
       ...(ctx.uses && { uses: ctx.uses }),
     }
   }
@@ -2888,6 +2967,10 @@ const TARGET_KEYS = new Set([
   'savior_skill',
   'bonus_effects',
   'most_bonus_effects',
+  'most_damaged',
+  'stat_penalties',
+  'attack_special',
+  'cooldown_up_to',
 ])
 
 /** Conditions which tell that the Special of the unit triggered. */
@@ -2912,7 +2995,7 @@ function withFilter(node: Node): Node {
   return { ...rest, for: { ...area, filter: { stat, op, plus } } }
 }
 
-const ONLY_INITIATES = new Set(['initiates'])
+const NOT_TRIGGERING = new Set(['initiates', 'special_ready'])
 const NAMED = /"(used_on_map|survived_by_skill|uses_left)"/
 
 /** The conditions on the use of a skill, with its id. */
@@ -3078,6 +3161,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'penalties_to_bonuses':
     case 'bonuses_to_penalties':
     case 'copy_statuses':
+    case 'lower_highest_stats':
     case 'remove_status':
     case 'raise_bonuses':
     case 'destroy_ice':
@@ -3502,6 +3586,20 @@ function exceptions(node: Node): Node[] {
 
 const isSide = (who: unknown): who is Side => who === 'unit' || who === 'foe'
 
+/**
+ * "At start of combat, if unit's HP ≥ 25%, …, and also, if unit's Spd > foe's Spd, …": only the first condition is
+ * about the start of combat. The changes of stats still read the stats from before, the others being unknown then.
+ */
+function readInCombat(node: Node): Node {
+  for (const key of ['all', 'any'])
+    if (node[key]) return { ...node, [key]: node[key].map(readInCombat) }
+  return ['stat_compare', 'stat_sum_compare'].includes(node.type) &&
+    node.stat !== 'hp' &&
+    !node.at
+    ? { ...node, at: 'combat' }
+    : node
+}
+
 function condition(
   node: Node,
   visible: boolean,
@@ -3547,6 +3645,21 @@ function condition(
     case 'can_trigger_special':
       return isSide(who) || who === 'unit_or_foe'
         ? { type: node.type, who, ...(node.on && { on: node.on }) }
+        : unknown
+    case 'first_special':
+      return isSide(who)
+        ? { type: node.type, who, negated: node.negated ?? false }
+        : unknown
+    case 'special_named':
+      return isSide(who) ? { type: node.type, who, names: node.names } : unknown
+    case 'penalties_neutralized':
+      return isSide(who)
+        ? {
+            type: node.type,
+            who,
+            stats: node.stats,
+            negated: node.negated ?? false,
+          }
         : unknown
     // "when foe's attack triggers foe's Special"
     case 'special_triggers':
@@ -3610,9 +3723,11 @@ function condition(
         ? { type: 'value', value, op: node.op, than: node.value }
         : unknown
     }
+    case 'cooldown':
     case 'spaces_moved':
     case 'dragonflowers':
-      return isSide(who)
+      return isSide(who) ||
+        (node.type === 'spaces_moved' && who === 'initiator')
         ? {
             type: 'value',
             value: { formula: { type: node.type, who } },
@@ -4164,6 +4279,7 @@ function mapEffect(node: Node, conditions: Node[]): MapEffect | null {
         }),
         ...(node.vein && { vein: true }),
         ...(hurt && { hp: { op: hurt.op, value: hurt.value } }),
+        ...(node.ally_hp && { hp: node.ally_hp }),
         ...((node.entered_combat || node.after) && { enteredCombat: true }),
         ...(node.after?.includes('assist') && { orAssist: true }),
         ...(node.move && { move: node.move }),

@@ -47,6 +47,12 @@ export interface CombatView {
   phantom(id: string, stat: CombatStat): number
   /** The bonuses or penalties which count, once neutralized ones are removed. */
   counted(id: string, what: 'bonuses' | 'penalties'): CombatStats
+  /** Whether a skill neutralizes them. */
+  neutralized(
+    id: string,
+    what: 'bonuses' | 'penalties',
+    stat: CombatStat,
+  ): boolean
   triangle(id: string): -1 | 0 | 1
   canFollowUp(id: string): boolean
   attacksTwice(id: string): boolean
@@ -590,6 +596,13 @@ export class World {
       const { savior_skill: _savior, ...area } = target
       return this.targets(area, owner, foe).filter((u) => this.canSave(u))
     }
+    if (target.most_damaged) {
+      const { most_damaged: _most, ...area } = target
+      const pool = this.targets(area, owner, foe)
+      const missing = (u: UnitState) => u.stats.hp - u.hp
+      const most = Math.max(1, ...pool.map(missing))
+      return pool.filter((u) => missing(u) === most)
+    }
     if (target.most_bonus_effects) {
       const { most_bonus_effects: _most, ...area } = target
       const pool = this.targets(area, owner, foe)
@@ -703,6 +716,13 @@ export class World {
         (!target.range || this.range(u) === target.range) &&
         this.isUnderMax(u, target.cooldown_from_max) &&
         u.positiveStatuses.length >= (target.bonus_effects ?? 0) &&
+        (!target.stat_penalties ||
+          COMBAT_STATS.some(
+            (stat) => this.counted(u, 'penalties')[stat] > 0,
+          )) &&
+        (!target.attack_special || this.hasAttackSpecial(u)) &&
+        (target.cooldown_up_to === undefined ||
+          (u.cooldown !== null && u.cooldown <= target.cooldown_up_to)) &&
         this.passes(u, owner, target.filter) &&
         this.isOfMove(u, target.move) &&
         (!target.hp ||
@@ -754,6 +774,14 @@ export class World {
     )
       found.push(included)
     return found
+  }
+
+  /** A Special which triggers when it attacks, before the combat or during it. */
+  private hasAttackSpecial({ skills }: UnitState): boolean {
+    return (
+      !!skills.special &&
+      ['offensive', 'aoe'].includes(this.db.skill(skills.special).special)
+    )
   }
 
   /** Whether its Special cooldown is exactly this much under its maximum. */
@@ -1003,6 +1031,21 @@ export class World {
       }
       case 'special_triggered':
         return combat?.triggered(subject.id)
+      case 'first_special':
+        return combat && !combat.triggered(subject.id) !== condition.negated
+      case 'special_named': {
+        const { special } = subject.skills
+        return (
+          !!special && condition.names.includes(this.db.skill(special).name)
+        )
+      }
+      case 'penalties_neutralized':
+        return (
+          combat &&
+          condition.stats.some((stat) =>
+            combat.neutralized(subject.id, 'penalties', stat),
+          ) !== condition.negated
+        )
       case 'cooldown_max': {
         const value = combat ? combat.cooldown(subject.id) : subject.cooldown
         return (
@@ -1376,6 +1419,7 @@ export class World {
         return (u && combat?.strikes(u.id)) ?? 0
       },
       dragonflowers: (who) => pick(who)?.dragonflowers ?? 0,
+      level: () => owner.level,
       hpRestored: () => this.assist?.restored ?? 0,
       check: (condition) => this.check(condition, owner, foe, combat),
     })

@@ -220,7 +220,8 @@ definition in the descriptions.
 2. Neutralizations of bonuses and penalties. A neutralized bonus does not count for skills which read bonuses.
    Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
 3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
-4. Every other effect reads the in-combat stats. "HP ≥ X%" reads the HP at the start of combat.
+4. Every other effect reads the in-combat stats, also "…, and also, if unit's Spd > foe's Spd, …" in a sentence which
+   starts with "At start of combat, if unit's HP ≥ 25%". "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
    Effects on the necessary Spd difference add up with this 5.
 6. "As combat begins" damage. The effects which do "not stack with other" ones are not added: the highest of them, or
@@ -448,4 +449,13 @@ The sources above do not settle these points:
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
 - movements after combat when the foe is defeated (the other unit still moves here), or when the units are neither in a
-  row nor in a column ("1 space away" does nothing here).
+  row nor in a column ("1 space away" does nothing here);
+- whether "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in
+  combat (so here, except for the changes of stats) or those from before;
+- whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
+- the highest and second highest stats of an ally when some are equal (all those equal to them are lowered here);
+- "ally that has been dealt the most damage" when several are equal (all of them are healed here);
+- "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
+  after the Special here;
+- whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
+  before the combat (it does not here).

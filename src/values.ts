@@ -83,6 +83,9 @@ type Formula =
   | { type: 'combats' }
   /** From the attacks of the foe which triggered the Special of the unit, since its last attack. */
   | { type: 'damage_reduced' }
+  /** The stats of the unit, at the start of the combat, which are at most the ones of the foe + `plus`. */
+  | { type: 'stats_reached'; stats: Stat[]; plus: number }
+  | { type: 'level' }
   /** By the Assist just used. */
   | { type: 'hp_restored' }
   /** Read by the owner of a skill which concerns another unit: see `bind` in world.ts. */
@@ -214,6 +217,13 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   if ('foes_defeated' in node) return { type: 'foes_defeated' }
   if ('combats' in node) return { type: 'combats' }
   if ('damage_reduced' in node) return { type: 'damage_reduced' }
+  if (node.level === 'unit') return { type: 'level' }
+  if ('stats_reached' in node)
+    return {
+      type: 'stats_reached',
+      stats: node.stats_reached as Stat[],
+      plus: node.plus as number,
+    }
   if ('distance' in node) return { type: 'distance' }
   if ('hp_restored' in node) return { type: 'hp_restored' }
   if ('status_types' in node) return { type: 'status_types' }
@@ -398,6 +408,7 @@ export interface ValueContext {
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
   dragonflowers(who: Side): number
+  level(): number
   hpRestored(): number
   check(condition: Condition): boolean | undefined
 }
@@ -512,6 +523,19 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.damageReduced() * 100
     case 'strikes':
       return ctx.strikes(node.who) * 100
+    case 'level':
+      return ctx.level() * 100
+    case 'stats_reached':
+      return (
+        node.stats.filter((stat) => {
+          const [own, other] = (['unit', 'foe'] as const).map((who) =>
+            stat === 'hp'
+              ? ctx.maxHp(who, false)
+              : ctx.stat(who, stat, 'start'),
+          )
+          return own! <= other! + node.plus
+        }).length * 100
+      )
     case 'dragonflowers':
       return ctx.dragonflowers(node.who) * 100
   }
