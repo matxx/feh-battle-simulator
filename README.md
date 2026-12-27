@@ -58,6 +58,8 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 ;({ state, events } = engine.apply(state, { type: 'end_phase' }))
 ```
 
+`createBattle` also takes `reinforcements`: enemies with the `turn` at the start of which they come.
+
 - `db.kit(heroId, kit)`: `weapon` (the PRF weapon), `prfs` (every PRF skill) or `base` (the skills the hero comes
   with). A PRF weapon has its effect refine in `weapon` and `prfs`, not in `base`. Slots without a skill are absent.
 - `apply` and `preview` never change the state they receive. A forbidden action throws `IllegalActionError`.
@@ -107,7 +109,8 @@ set, else from `feh-data` and `feh-skill-effects` checked out next to this repo.
 ## Development
 
 Node 22. `npm test`, `npm run typecheck`, `npm run prettier`. `test/wiki.test.ts` replays the worked examples of the
-wiki; `test/real-data.test.ts` runs every hero and is skipped when the data is not there.
+wiki; `test/in-game.test.ts` replays a map played in the game and compares every number; `test/real-data.test.ts` runs
+every hero. The last two are skipped when the data is not there.
 
 | File                              | Content                            |
 | --------------------------------- | ---------------------------------- |

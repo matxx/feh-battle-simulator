@@ -280,6 +280,23 @@ export function createEngine(db: Database): Engine {
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
       throw new IllegalActionError('two units have the same id')
     for (const support of setup.supports ?? []) pair(state.units, support)
+    if (setup.reinforcements?.length) {
+      const later = createTeam(
+        { ...setup, enemy: setup.reinforcements },
+        'enemy',
+      )
+      state.reinforcements = later.map((unit, i) => {
+        const { id = `reinforcement-${i + 1}`, turn } =
+          setup.reinforcements![i]!
+        return { turn, unit: { ...unit, id } }
+      })
+      const ids = [
+        ...state.units,
+        ...state.reinforcements.map(({ unit }) => unit),
+      ].map((u) => u.id)
+      if (new Set(ids).size !== ids.length)
+        throw new IllegalActionError('two units have the same id')
+    }
     for (const unit of state.units) checkSpace(state, unit, unit.position)
     const events: BattleEvent[] = []
     startPhase(state, events)
@@ -289,7 +306,10 @@ export function createEngine(db: Database): Engine {
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     state.defeats = []
-    if (state.phase === 'player') delete state.usedByTeam
+    if (state.phase === 'player') {
+      delete state.usedByTeam
+      reinforce(state, events)
+    }
     for (const unit of state.units) {
       if (state.phase === 'player') {
         unit.combats = { own: 0, foe: 0 }
@@ -331,6 +351,23 @@ export function createEngine(db: Database): Engine {
       ['turn_start_late', 'phase_start_late'],
       ['phase_start_late', 'foe_phase_start_late'],
     )
+  }
+
+  /** The enemies which come on this turn, or could not come before. */
+  function reinforce(state: BattleState, events: BattleEvent[]) {
+    const isFree = ({ position }: UnitState) =>
+      state.units.every((u) => u.hp <= 0 || distance(u.position, position) > 0)
+    state.reinforcements = state.reinforcements?.filter(({ turn, unit }) => {
+      if (turn > state.turn || !isFree(unit)) return true
+      state.units.push(unit)
+      events.push({
+        type: 'reinforcement',
+        unit: unit.id,
+        at: { ...unit.position },
+      })
+      return false
+    })
+    if (!state.reinforcements?.length) delete state.reinforcements
   }
 
   /** Divine Veins which hurt the foes standing on them at the start of their phase. */

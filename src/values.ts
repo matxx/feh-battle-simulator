@@ -296,7 +296,13 @@ function variable(name: string, reader: ValueReader): Formula | null {
   for (const raw of definition.cases as Raw[]) {
     // "for unit, X = 10; for allies, X = 5": chosen before, with the group
     if (raw.for) return null
-    const value = parseValue(raw.value, inner)
+    // "if unit's Def > foe's Def, X = ... + difference between stats × 4"
+    const compare = raw.if as Raw | undefined
+    const compared =
+      compare?.type === 'stat_compare' && compare.stat !== 'hp' && !compare.plus
+        ? (compare.stat as CombatStat)
+        : inner.compared
+    const value = parseValue(raw.value, { ...inner, compared })
     if (!value) return null
     if (!raw.if) {
       cases.push({ value })

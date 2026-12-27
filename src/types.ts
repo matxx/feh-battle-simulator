@@ -131,6 +131,8 @@ export interface BattleSetup {
   supports?: AllySupport[]
   player: UnitSetup[]
   enemy: UnitSetup[]
+  /** Enemies which come at the start of a turn, from the second one. */
+  reinforcements?: (UnitSetup & { turn: number })[]
 }
 
 export interface UnitState {
@@ -261,6 +263,8 @@ export interface BattleState {
   usedOnMap?: Partial<Record<Team, string[]>>
   /** The effects limited to some uses per turn for a whole team, those of this turn. */
   usedByTeam?: Partial<Record<Team, string[]>>
+  /** The enemies still to come, once their space is free. */
+  reinforcements?: { turn: number; unit: UnitState }[]
   /** The teams which lost a unit during this phase. */
   defeats?: Team[]
 }
@@ -375,6 +379,7 @@ export interface IgnoredEffect {
 
 export type BattleEvent =
   | { type: 'phase_started'; turn: number; phase: Team }
+  | { type: 'reinforcement'; unit: string; at: Position }
   /** `skillId`: moved by an Assist or after a combat. */
   | {
       type: 'moved'

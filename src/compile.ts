@@ -480,7 +480,7 @@ export type Effect =
   | { type: 'disable_priority_change' }
   | { type: 'effective'; against: string[] }
   | { type: 'neutralize_effective'; against: string[] }
-  | { type: 'lower_def_res' }
+  | { type: 'lower_def_res'; notArea?: boolean }
   | { type: 'target_res' }
   /** This percentage of another stat in the place of Atk. */
   | { type: 'attack_with'; stat: CombatStat; percent: number }
@@ -566,7 +566,8 @@ export type Effect =
   | { type: 'vulnerable'; value: Value }
   /** "Calculates damage from foe's attacks at 80%". */
   | { type: 'scale_damage'; who: Side; percent: number }
-  | { type: 'heal_before_combat'; value: Value }
+  /** `maxPercent`: at most this part of the maximum HP, plus the damage dealt as combat begins. */
+  | { type: 'heal_before_combat'; value: Value; maxPercent?: number }
   | {
       type: 'great_talent'
       target: Target
@@ -943,6 +944,8 @@ const HARMLESS_NOTES = [
   /^including target; including foes dealt 0 damage$/,
 ]
 
+/** What an effect of the combat says of the area-of-effect Special, which comes before. */
+const NOT_AREA = /^excluding area-of-effect Specials$/i
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
 
 /** Notes which change an effect: without a typed form, the effect is not executed. */
@@ -1183,6 +1186,8 @@ interface Clause {
   asSpecial?: boolean
   /** "Activates only when unit can attack in combat". */
   ifAttacks: boolean
+  /** "Excluding area-of-effect Specials". */
+  notArea: boolean
 }
 
 interface CompilerInput {
@@ -1698,6 +1703,7 @@ class Compiler {
           : undefined,
       asSpecial: raw.as_special ?? ctx.asSpecial,
       ifAttacks: notes.some((n: Node) => ONLY_ATTACKING.test(n.text ?? '')),
+      notArea: notes.some((n: Node) => NOT_AREA.test(n.text ?? '')),
     })
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
@@ -2075,7 +2081,13 @@ class Compiler {
         })
       case 'precombat_heal': {
         const value = ctx.read(node.value)
-        return one(value && { type: 'heal_before_combat', value })
+        return one(
+          value && {
+            type: 'heal_before_combat',
+            value,
+            ...(node.max_percent && { maxPercent: node.max_percent }),
+          },
+        )
       }
       case 'disable_foe_skills_outside_combat':
         return one({
@@ -2128,6 +2140,11 @@ class Compiler {
           maxAllies: node.max_allies ?? node.max,
         })
       }
+      case 'lower_def_res':
+        return one({
+          type: node.type,
+          ...(ctx.notArea && { notArea: true }),
+        })
       case 'attacks_twice':
       case 'counter_any_range':
       case 'vantage':
@@ -2136,7 +2153,6 @@ class Compiler {
       case 'foe_desperation':
       case 'full_potent_follow':
       case 'disable_priority_change':
-      case 'lower_def_res':
       case 'target_res':
       case 'disable_lower_def_res':
       case 'survive':
@@ -2874,7 +2890,7 @@ function renameValues(node: unknown, names: string[]): unknown {
   if (typeof node !== 'object' || node === null) return node
   return Object.fromEntries(
     Object.entries(node).map(([key, child]) => {
-      if (!['of', 'who', 'other'].includes(key))
+      if (!['of', 'who', 'other', 'max_hp'].includes(key))
         return [key, renameValues(child, names)]
       const own = (who: unknown) =>
         names.includes(who as string) ? 'unit' : who
@@ -2884,10 +2900,16 @@ function renameValues(node: unknown, names: string[]): unknown {
 }
 
 /** "20% of unit's Res", "number of allies within 2 spaces": maybe of the owner rather than of the member. */
-function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
+function aboutOwner(
+  value: unknown,
+  variables: Record<string, Node>,
+  // "if ally's Def > foe's Def, X = difference between stats"
+  compared = false,
+): boolean {
   if (typeof value === 'string')
     return !variables[value] || aboutOwner(variables[value], {})
-  if (Array.isArray(value)) return value.some((v) => aboutOwner(v, variables))
+  if (Array.isArray(value))
+    return value.some((v) => aboutOwner(v, variables, compared))
   if (typeof value !== 'object' || value === null) return false
   const node = value as Node
   if (node.by_giver) return false
@@ -2897,8 +2919,14 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
   // around the foe of the member
   if (area?.who === 'foes' && ['foe', 'target'].includes(area.of)) return false
   if (node.difference && node.of === 'combat_target') return false
+  if (node.difference === 'compared' && compared) return false
   if (node.count || node.among || node.difference || node.distance) return true
   if (node.if && conditionAboutOwner(node.if)) return true
+  const ofMember =
+    compared ||
+    (node.if?.type === 'stat_compare' &&
+      ['ally', 'unit_or_ally'].includes(node.if.who) &&
+      node.if.other === 'foe')
   if (node.variable) return aboutOwner(node.variable, variables)
   if (node.of !== undefined)
     // a member named in the text is not the owner
@@ -2910,7 +2938,7 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
             who,
           ),
       )
-  if (node.max_hp) return node.max_hp !== 'foe'
+  if (node.max_hp) return !['foe', 'ally', 'unit_or_ally'].includes(node.max_hp)
   if (node.max_cooldown || node.cooldown || node.damage_taken) return true
   if (node.dragonflowers) return true
   if (node.spaces_moved) return node.spaces_moved !== 'initiator'
@@ -2929,6 +2957,7 @@ function aboutOwner(value: unknown, variables: Record<string, Node>): boolean {
     aboutOwner(
       typeof node[key] === 'string' ? undefined : node[key],
       variables,
+      ofMember,
     ),
   )
 }
@@ -3259,10 +3288,22 @@ function condition(
         : unknown
     case 'own_weapon':
       return { type: node.type, who: 'unit' }
-    case 'consecutive_attacks':
-      return node.weapons
-        ? unknown
-        : { type: 'consecutive', negated: node.negated ?? false }
+    case 'consecutive_attacks': {
+      const consecutive: Condition = {
+        type: 'consecutive',
+        negated: node.negated ?? false,
+      }
+      const weapons: string[] | undefined = node.weapons
+      if (!weapons) return consecutive
+      if (node.negated || !weapons.every((w) => w in WEAPONS)) return unknown
+      return {
+        type: 'all',
+        items: [
+          consecutive,
+          { type: 'weapon', who: 'foe', weapons, negated: false },
+        ],
+      }
+    }
     case 'used_on_map':
       return { type: node.type, skillId: node.skillId }
     case 'survived_by_skill':

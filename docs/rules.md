@@ -94,7 +94,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
 7. − fixed reductions, added up then rounded down. At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special and without the effects which depend on the Special
-being ready.
+being ready. The game shows at most 99 and counts the strike of Potent Follow in "×3" (seen in game): here `damage` is
+the real number, and `potent` is apart from `strikes`.
 
 ## Skills of other units
 
@@ -142,7 +143,7 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
 - [Warps](https://feheroes.fandom.com/wiki/Warp) ignore costs, Gravity and Obstruct. Only effects against warps stop
   them, unless the unit has Pass. The space must be free and one the unit can stand on. Charge is a warp in a line, which
   foes, blocking terrain and Obstruct stop.
-- Defensive terrain adds 30% of the Def or Res which is attacked, during combat.
+- Defensive terrain adds 30% of the Def or Res which is attacked, rounded down (seen in game).
 
 ### Canto
 
@@ -205,7 +206,8 @@ definition in the descriptions.
 
 ## Before the strikes
 
-1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats. It triggers or not with the
+1. Area-of-effect Special: stats shown on the map, no weapon triangle, never defeats. Defensive terrain counts, and the
+   lower of Def and Res only when the skill does not say "excluding area-of-effect Specials" (both seen in game). It triggers or not with the
    target of the attack; the other foes in its area then take the damage computed with their own stats and skills, all at
    the same time. The areas come from the
    [wiki](https://feheroes.fandom.com/wiki/Area-of-effect_Special), and the game files tell which one each Special has.
@@ -259,6 +261,7 @@ Sources: [Cadenza](https://feheroes.fandom.com/wiki/Cadenza), and the text of th
   the area, or gives it up; nothing else can be done in between.
 - The unit attacks from where it is, whatever its Range. The foe counterattacks when it does so regardless of the range,
   when it has the same Range as the unit, or when its Range is the distance. Skills read the Range of the weapon.
+- "Special cooldown count-1 before Special triggers before combat" still counts (seen in game).
 - No area-of-effect Special, no Style, no structure, no movement after combat. The spaces moved, and what is left for
   Canto, are those from before the first combat.
 - One Cadenza uses every effect whose area contains the foe. It does not enable another one, unless the skill says "after
@@ -310,6 +313,16 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   after combat, and its movement left is 0 for Canto.
 - "Cannot be used on the first turn": from the turn 2.
 - A unit with a Style can only use its Duo or Harmonized Skill after its action.
+
+## Reinforcements
+
+They come at the start of the player phase of their turn, before the skills "at start of turn", which already see them
+(seen in game).
+
+## Tested in the game
+
+`test/in-game.test.ts` replays a whole map played in the game (Skill Studies 338): the stats of every unit at the start
+of three turns, and the nine forecasts of the player.
 
 ## To confirm in the game
 
@@ -379,9 +392,12 @@ The sources above do not settle these points:
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
 - the direction of a line of spaces when the foe is diagonal (across the vertical here);
-- the rounding of the 30% of defensive terrain (rounded down here);
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
-- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials (all of them here);
+- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials, when their text does not tell (all of
+  them here);
+- how the fractions of several "deals damage = X% of a stat" are rounded: the wiki adds them up before rounding (as here),
+  but the game showed 89 where this gives 90, with 25% of 83 Def and 10% of 94 Atk (see `test/in-game.test.ts`);
+- what reinforcements do when their space is taken (they wait for the next turn here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - whether a skill "after unit acts" also triggers before another action (it does here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);

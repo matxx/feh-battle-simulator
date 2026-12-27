@@ -333,8 +333,9 @@ class Combat {
     this.computeTriangle()
     this.silenceOtherFoes()
     const before = { a: a.hp, d: d.hp }
-    const cooldowns = { a: a.cooldown, d: d.cooldown }
+    // the forecast of the game shows the cooldown after this change, also for Cadenza
     this.moveCooldowns(a, 'area')
+    const cooldowns = { a: a.cooldown, d: d.cooldown }
 
     const aoe = this.area && this.afterArea(this.area)
     for (const f of [a, d]) f.startHp = f.hp
@@ -368,12 +369,17 @@ class Combat {
       }
     }
     for (const f of [a, d]) {
+      const { hp: maxHp } = f.unit.stats
+      const hurt = f.startHp - f.hp
       const amounts = this.effects(f, 'heal_before_combat').map(({ effect }) =>
-        this.whole(effect.value, f),
+        Math.min(
+          this.whole(effect.value, f),
+          percentOf(maxHp, effect.maxPercent ?? 100) + hurt,
+        ),
       )
       if (amounts.length === 0) continue
       const heal = percentOf(Math.max(...amounts), this.healRate(f))
-      f.hp = Math.min(f.unit.stats.hp, f.hp + heal)
+      f.hp = Math.min(maxHp, f.hp + heal)
     }
 
     this.fight(order)
@@ -1016,14 +1022,14 @@ class Combat {
       ? stats.res
       : stats[this.targetedStat(by)]
     const lower =
-      this.has(by, 'lower_def_res') ||
+      this.effects(by, 'lower_def_res').some(
+        // the area-of-effect Special comes before the stats of the combat
+        ({ effect }) => to.stats || !effect.notArea,
+      ) ||
       (special && this.has(by, 'lower_def_res', 'on_special'))
     if (lower && !this.has(to, 'disable_lower_def_res'))
       stat = Math.min(stats.def, stats.res)
-    // the area-of-effect Special comes before the combat
-    return to.stats
-      ? stat + percentOf(stat, this.world.terrainDefense(to.unit))
-      : stat
+    return stat + percentOf(stat, this.world.terrainDefense(to.unit))
   }
 
   /** Atk after effectiveness and weapon triangle, minus Def or Res. May be negative. */
