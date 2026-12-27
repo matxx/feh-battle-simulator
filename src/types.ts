@@ -192,6 +192,8 @@ export interface UnitState {
   cadenzaActive: boolean
   /** Canto triggers once per phase. */
   cantoUsed: boolean
+  /** Its Special triggered in a combat of this turn. */
+  specialThisTurn?: boolean
   /** Assists of the turn, used by the unit and used on it. */
   assists: { used: number; received: number }
   /** Effects "once per turn" which already triggered. */
@@ -269,6 +271,8 @@ export interface BattleState {
   reinforcements?: { turn: number; unit: UnitState }[]
   /** The teams which lost a unit during this phase. */
   defeats?: Team[]
+  /** The combats of this phase. */
+  combats?: number
 }
 
 export type Action =

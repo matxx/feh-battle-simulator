@@ -162,12 +162,12 @@ const CONDITIONS: Record<string, Text> = {
   deals_damage: (n) => `${who(n.who)} deals damage`,
   distance: (n) => `${who(n.who)} is ${n.spaces} spaces away`,
   first_combat_of_turn: (n) =>
-    `it is ${own(n.who)} first combat of the turn${n.by ? ` initiated by ${who(n.by)}` : ''}`,
+    `it is ${n.negated ? 'not ' : ''}${own(n.who)} first combat of the turn${n.by ? ` initiated by ${who(n.by)}` : ''}`,
   foe_attacks_ally: (n) =>
     `foe attacks an ally within ${n.within} spaces of unit`,
   foe_kind: (n) => `foe is a ${n.kinds.map(words).join(' or ')} foe`,
   foe_stat_adjacent_foe: (n) =>
-    `foe's ${statName(n.stat)} ${n.op} the ${statName(n.stat)}${plus(n)} of another foe adjacent to it`,
+    `foe's ${statName(n.stat)} ${n.op} unit's ${statName(n.stat)}${plus(n)} and foe is adjacent to another foe`,
   has_bonuses: (n) => `${who(n.who)} has Bonuses active`,
   hp_full: (n) => `${own(n.who)} HP is ${n.full ? '' : 'not '}full`,
   hp_percent: (n) => `${own(n.who)} HP ${n.op} ${n.value}%`,

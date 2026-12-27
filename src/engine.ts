@@ -306,6 +306,7 @@ export function createEngine(db: Database): Engine {
   function startPhase(state: BattleState, events: BattleEvent[]) {
     events.push({ type: 'phase_started', turn: state.turn, phase: state.phase })
     state.defeats = []
+    state.combats = 0
     if (state.phase === 'player') {
       delete state.usedByTeam
       reinforce(state, events)
@@ -319,6 +320,7 @@ export function createEngine(db: Database): Engine {
         unit.actedThisTurn = false
         unit.timesActed = 0
         unit.hitByArea = false
+        unit.specialThisTurn = false
       }
       unit.usedThisTurn = unit.usedThisTurn.filter(
         (key) => !key.endsWith(PER_PHASE),
@@ -436,13 +438,14 @@ export function createEngine(db: Database): Engine {
       ]
     })
     for (const { unit, when, foe, rules } of turns) {
-      if (unit.hp <= 0) continue
+      if (unit.hp <= 0 && !rules.some((r) => r.evenDefeated)) continue
       let transforms: boolean | undefined
       const spent = new Set<string>()
       const late =
         when === 'after_combat' && unit === rewarded ? actionRules(rules) : []
       for (const rule of rules) {
         if (rule.when !== when || rule.charged || late.includes(rule)) continue
+        if (unit.hp <= 0 && !rule.evenDefeated) continue
         const { effect, skillId } = rule
         const once = onceKey(rule)
         const applies =
@@ -636,6 +639,11 @@ export function createEngine(db: Database): Engine {
               break
             }
             case 'end_action':
+              if (
+                w.keepsAction(target) &&
+                (target.team !== unit.team || db.status(skillId))
+              )
+                break
               apply.push(() => {
                 if (target.acted) return
                 finishAction(target)
@@ -697,7 +705,9 @@ export function createEngine(db: Database): Engine {
               const from =
                 effect.from === 'unit'
                   ? [unit]
-                  : w.living.filter((u) => u !== target)
+                  : effect.from === 'map'
+                    ? w.living.filter((u) => u !== target)
+                    : w.targets({ who: 'foes', most_bonus_effects: true }, unit)
               const copied = new Set(from.flatMap((u) => u.positiveStatuses))
               apply.push(() => {
                 for (const status of copied) {
@@ -709,6 +719,44 @@ export function createEngine(db: Database): Engine {
                     ...source,
                     status,
                     positive: true,
+                  })
+                }
+              })
+              break
+            }
+            case 'copy_penalties': {
+              const { penalties, negativeStatuses } = structuredClone(unit)
+              apply.push(() => {
+                const changed: Partial<CombatStats> = {}
+                for (const stat of COMBAT_STATS) {
+                  const value = penalties[stat]
+                  if (value <= target.penalties[stat]) continue
+                  if (resisted.get(target)?.has(stat)) continue
+                  target.penalties[stat] = value
+                  changed[stat] = value
+                }
+                if (Object.keys(changed).length > 0)
+                  events.push({
+                    type: 'stats_changed',
+                    unit: target.id,
+                    ...source,
+                    kind: 'penalty',
+                    stats: changed,
+                  })
+                for (const status of negativeStatuses) {
+                  if (
+                    resisted.get(target)?.has(status) ||
+                    w.isImmune(target, status) ||
+                    target.negativeStatuses.includes(status)
+                  )
+                    continue
+                  target.negativeStatuses.push(status)
+                  events.push({
+                    type: 'status',
+                    unit: target.id,
+                    ...source,
+                    status,
+                    positive: false,
                   })
                 }
               })
@@ -1618,6 +1666,35 @@ export function createEngine(db: Database): Engine {
       unit.readyAt = { ...unit.readyAt, [skillId]: state.turn + restTurns }
   }
 
+  /** Canto Control from a foe around, as Canto triggers. */
+  function curbCanto(
+    state: BattleState,
+    unit: UnitState,
+    made: MoveMade,
+    events: BattleEvent[],
+  ) {
+    const status = 'Canto Control'
+    const w = world(state)
+    if (unit.negativeStatuses.includes(status) || w.isImmune(unit, status))
+      return
+    if ((movement(state).canto(unit, made)?.length ?? 0) <= 1) return
+    for (const foe of w.foes(unit))
+      for (const { effect, skillId } of w.rules(foe)) {
+        if (effect.type !== 'curb_canto') continue
+        if (distance(foe.position, unit.position) > effect.within) continue
+        unit.negativeStatuses.push(status)
+        events.push({
+          type: 'status',
+          unit: unit.id,
+          by: foe.id,
+          skillId,
+          status,
+          positive: false,
+        })
+        return
+      }
+  }
+
   /** After an attack, an Assist or a hit on a structure: Canto if the unit has it, else the end of its action. */
   function endAction(
     state: BattleState,
@@ -1626,6 +1703,8 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
   ) {
     endStyle(state, unit, events)
+    if (unit.hp > 0 && unit.acted && !unit.cantoUsed)
+      curbCanto(state, unit, made, events)
     const to =
       // with another action, Canto waits for its end
       unit.hp > 0 && unit.acted && !unit.cantoUsed
@@ -1955,6 +2034,9 @@ export function createEngine(db: Database): Engine {
         unit.combats.own++
         target.combats.foe++
         unit.fought = target.fought = true
+        state.combats = (state.combats ?? 0) + 1
+        for (const u of [unit, target])
+          u.specialThisTurn ||= view.triggered(u.id)
         for (const [u, foe] of [
           [unit, target],
           [target, unit],

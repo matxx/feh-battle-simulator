@@ -64,6 +64,8 @@ interface Fighter {
   uses: Map<Rule, number>
   /** Damage reduced from the foe's attacks since the last attack of the unit. */
   reducedDamage: { first: number; all: number }
+  /** By its Special, from the attacks which triggered it since the last attack of the unit. */
+  reducedBySpecial: number
   /** The same attacks, before any reduction. */
   fullDamage: { first: number; all: number }
 }
@@ -148,6 +150,7 @@ class Combat {
   /** Who makes the attack under way, and who made the one before it. */
   private striking: Fighter | null = null
   private lastStriker: Fighter | null = null
+  private strikeKind: StrikeKind | null = null
   private a: Fighter
   private d: Fighter
   private view: CombatView
@@ -178,6 +181,10 @@ class Combat {
           ? this.liveHp
             ? get(id).hp
             : get(id).startHp
+          : (world.units.find((u) => u.id === id)?.hp ?? 0),
+      startHp: (id) =>
+        id === attacker.id || id === defender.id
+          ? get(id).startHp
           : (world.units.find((u) => u.id === id)?.hp ?? 0),
       currentHp: (id) => get(id).hp,
       cooldown: (id) => get(id).cooldown,
@@ -213,6 +220,8 @@ class Combat {
       savior: savior && defender.id,
       areaHits: (id) =>
         area && id === attacker.id ? 1 + area.splash.length : 0,
+      damageReduced: (id) => get(id).reducedBySpecial,
+      inFollowUp: () => this.strikeKind === 'follow_up',
       feud: (id) => this.feud.has(get(id)),
       consecutive: (id) =>
         this.striking !== null &&
@@ -253,6 +262,7 @@ class Combat {
       defended: false,
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
+      reducedBySpecial: 0,
       fullDamage: { first: 0, all: 0 },
     }
   }
@@ -270,9 +280,11 @@ class Combat {
     f: Fighter,
     type: T,
     when: Rule['when'] = 'combat',
+    /** "HP ≤ 75%": now, or at the start of the combat. */
+    liveHp = when !== 'combat',
   ): { rule: Rule; effect: EffectOf<T> }[] {
     const foe = this.foeOf(f)
-    this.liveHp = when !== 'combat'
+    this.liveHp = liveHp
     const found = (f.index.get(`${when} ${type}`) ?? []).flatMap((rule) =>
       !isUsedUp(rule, f.unit) &&
       this.world.applies(rule, f.unit, foe.unit, this.view) === true
@@ -327,7 +339,12 @@ class Combat {
       a.special !== 'aoe' ||
       a.cooldown !== 0 ||
       this.suffers(a, 'prevent_special') ||
-      this.has(a, 'prevent_area_special')
+      this.effects(a, 'prevent_area_special').some(
+        ({ effect }) => effect.who === 'unit',
+      ) ||
+      this.effects(this.d, 'prevent_area_special').some(
+        ({ effect }) => effect.who === 'foe',
+      )
     )
       return null
     return this.areaDamage()
@@ -546,7 +563,7 @@ class Combat {
       0,
     )
     const percents = [
-      ...this.dodges(d),
+      ...this.dodges(d).map(({ percent }) => percent),
       ...reductions.flatMap(({ percent: p }) => (p ? [this.whole(p, d)] : [])),
     ]
     return Math.max(
@@ -651,7 +668,9 @@ class Combat {
     for (const f of fighters) {
       const bonuses = view.counted(f.unit.id, 'bonuses')
       const penalties = view.counted(f.unit.id, 'penalties')
-      const support = world.supportStats(f.unit)
+      const support = this.either('disable_support')
+        ? zero()
+        : world.supportStats(f.unit)
       const stats = zero()
       for (const stat of COMBAT_STATS) {
         stats[stat] = Math.max(
@@ -665,6 +684,11 @@ class Combat {
       }
       f.stats = stats
     }
+  }
+
+  /** An effect about both units, whoever has it. */
+  private either(type: Effect['type']): boolean {
+    return this.has(this.a, type) || this.has(this.d, type)
   }
 
   private neutralizes(f: Fighter, ...what: string[]): boolean {
@@ -694,7 +718,15 @@ class Combat {
       this.neutralizes(f, 'follow_up_guarantees')
     )
       guaranteed = 0
-    if (this.neutralizes(f, 'follow_up_blockers', 'unit_follow_up_prevention'))
+    if (
+      this.neutralizes(
+        f,
+        'follow_up_blockers',
+        'unit_follow_up_prevention',
+        'follow_up_preventions',
+      ) ||
+      this.neutralizes(foe, 'follow_up_preventions')
+    )
       prevented = 0
     if (guaranteed !== prevented) return guaranteed > prevented
     return this.spdMargin(f) >= 0
@@ -732,7 +764,8 @@ class Combat {
       return false
     return (
       !this.suffers(d, 'prevent_counter') ||
-      this.neutralizes(d, 'unit_counter_prevention')
+      this.neutralizes(d, 'unit_counter_prevention', 'counter_preventions') ||
+      this.neutralizes(a, 'counter_preventions')
     )
   }
 
@@ -823,6 +856,7 @@ class Combat {
 
   private strike(by: Fighter, to: Fighter, kind: StrikeKind, potent?: number) {
     this.striking = by
+    this.strikeKind = kind
     const special =
       by.special === 'offensive' &&
       by.cooldown === 0 &&
@@ -870,6 +904,8 @@ class Combat {
       if (left === 1) kept = Math.max(0, before - 1)
     }
     by.reducedDamage = { first: 0, all: 0 }
+    by.reducedBySpecial = 0
+    if (shield) to.reducedBySpecial += kept
     by.fullDamage = { first: 0, all: 0 }
     to.reducedDamage.all += kept
     to.fullDamage.all += before
@@ -910,12 +946,15 @@ class Combat {
       to.special === 'none' && to.survived && to.cooldown === to.maxCooldown
     this.charge(by, special, true)
     if (!reset) this.charge(to, shield, false)
+    const first = [special && by, shield && to].filter((f) => f && !f.triggered)
     by.triggered ||= special
     to.triggered ||= shield
     by.defended = false
     to.defended ||= shield
     by.strikes++
+    for (const f of first) if (f) this.chargeAfterSpecial(f)
     this.striking = null
+    this.strikeKind = null
     this.lastStriker = by
     this.sequence.push({
       by: by.unit.id,
@@ -926,6 +965,15 @@ class Combat {
       hpLeft: to.hp,
       healed,
     })
+  }
+
+  private chargeAfterSpecial(f: Fighter) {
+    for (const { effect } of this.effects(f, 'cooldown_after_special'))
+      f.cooldown = clamp(
+        f.cooldown! + this.whole(effect.value, f),
+        0,
+        f.maxCooldown,
+      )
   }
 
   /** `withoutSpecial`: the foe prevents it. */
@@ -1018,13 +1066,16 @@ class Combat {
     )
   }
 
-  private dodges(f: Fighter): number[] {
+  private dodges(f: Fighter): { percent: number; ofSpecial: boolean }[] {
     const foe = this.foeOf(f)
-    return this.effects(f, 'dodge').map(({ effect }) => {
+    return this.effects(f, 'dodge').map(({ rule, effect }) => {
       const read = (x: Fighter) =>
         (x.stats ?? x.visible)[effect.stat] + x.phantom[effect.stat]
       const multiplier = Math.max(0, this.whole(effect.multiplier, f))
-      return clamp((read(f) - read(foe)) * multiplier, 0, multiplier * 10)
+      return {
+        percent: clamp((read(f) - read(foe)) * multiplier, 0, multiplier * 10),
+        ofSpecial: rule.skillId === f.unit.skills.special,
+      }
     })
   }
 
@@ -1062,6 +1113,8 @@ class Combat {
       (special && this.has(by, 'lower_def_res', 'on_special'))
     if (lower && !this.has(to, 'disable_lower_def_res'))
       stat = Math.min(stats.def, stats.res)
+    // "during combat": not for the area-of-effect Special
+    if (to.stats && this.either('disable_defensive_terrain')) return stat
     return stat + percentOf(stat, this.world.terrainDefense(to.unit))
   }
 
@@ -1087,7 +1140,9 @@ class Combat {
   }
 
   private staff(by: Fighter, damage: number): number {
-    return by.hero.weapon === 'Staff' && !this.has(by, 'staff_full_damage')
+    return by.hero.weapon === 'Staff' &&
+      (!this.has(by, 'staff_full_damage') ||
+        this.has(this.foeOf(by), 'disable_staff_full_damage'))
       ? percentOf(damage, 50)
       : damage
   }
@@ -1165,8 +1220,12 @@ class Combat {
     for (const { effect } of this.effects(by, 'damage')) {
       if (effect.firstFollowUp && !firstFollowUp) continue
       if (effect.areaOnly || (effect.potentFollow && !potent)) continue
-      if (special || !effect.specialOnly) fixed += this.whole(effect.value, by)
+      if (!effect.specialOnly) fixed += this.whole(effect.value, by)
     }
+    // Wrath: "the HP threshold is checked at the point of Special activation"
+    if (special)
+      for (const { effect } of this.effects(by, 'damage', 'combat', true))
+        if (effect.specialOnly) fixed += this.whole(effect.value, by)
     if (by.defended)
       for (const { effect } of this.effects(by, 'next_attack_damage'))
         fixed += this.whole(effect.value, by)
@@ -1202,16 +1261,19 @@ class Combat {
     const percents: number[][] = []
     const ignores =
       this.neutralizes(to, 'unit_non_special_damage_reduction') ||
-      this.has(by, 'ignore_reduction') ||
+      this.effects(by, 'ignore_reduction').some(
+        ({ effect }) => !effect.strikes || effect.strikes === kind,
+      ) ||
       (by.defended &&
         this.effects(by, 'next_attack_damage').some(
           ({ effect }) => effect.ignoresReduction,
         )) ||
       (special && this.has(by, 'ignore_reduction', 'on_special'))
     const pierces = [
-      ...this.effects(by, 'pierce_reduction').map(({ effect }) =>
-        clamp(this.whole(effect.percent, by), 0, 100),
-      ),
+      ...[
+        ...this.effects(by, 'pierce_reduction'),
+        ...(special ? this.effects(by, 'pierce_reduction', 'on_special') : []),
+      ].map(({ effect }) => clamp(this.whole(effect.percent, by), 0, 100)),
       ...this.effects(to, 'weaken_own_reduction').map((e) => e.effect.percent),
     ].map((percent) => 100 - percent)
     const extra = this.effects(to, 'special_reduction_twice')
@@ -1251,7 +1313,8 @@ class Combat {
         )
       if (effect.flat) flat += this.whole(effect.flat, to)
     }
-    for (const percent of this.dodges(to)) add(percent, false)
+    for (const { percent, ofSpecial } of this.dodges(to))
+      add(percent, ofSpecial)
     if (shield) {
       percents.push([this.shieldPercent(to)])
       for (const { effect } of this.effects(to, 'special_twice')) {

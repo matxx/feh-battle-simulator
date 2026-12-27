@@ -115,6 +115,9 @@ the real number, and `potent` is apart from `strikes`.
 
 - An effect granted in quotes ("foe cannot make a follow-up attack") is a status too, named by its text.
 - Panic neutralized (Null Panic): the bonuses count again, the status stays.
+- "Grants the Bonus effects active on the foe with the most", "inflicts Penalty effects active on unit on foes": the
+  statuses are copied as they were before the skills of this moment.
+- "Prevents 'action ends immediately'": the status is not given, and the skills of the foe do not end the action.
 - Deep Wounds: no healing, unless a skill reduces its effect; then that percentage is healed.
 
 ## Start of turn
@@ -155,6 +158,8 @@ unit acts" wait for its end.
   "prior to taking action": what moves it afterwards, such as Pivot or Hit and Run, does not count.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
 - Canto Control: 1 space with Range 1, no Canto with Range 2.
+- "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
+  already limited.
 
 ## Assists
 
@@ -246,6 +251,11 @@ say ＨＰ減少量, the amount of HP lost.
 - [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
   Pavise: "if foe's attack can trigger unit's Special" is true for both.
 - "Unit's next attack" after such a Special: the first strike of the unit after the one it reduced.
+- [Wrath](https://feheroes.fandom.com/wiki/Template:Wrath) and the other effects on the damage of a Special read the HP of
+  the unit when the Special triggers, not at the start of combat.
+- "Grants Special cooldown count-X after the first time this Special triggers each combat": right after the reset, once.
+- A Special which reduces damage "by percentage = 4 - cooldown, × difference between stats" is a reduction of a Special:
+  what neutralizes or pierces the non-Special ones does not change it.
 - "Special triggers twice, then reduces damage by X": its percentage applies twice, then X is a fixed reduction.
 - "Sets damage before damage reduction as foe's HP - 1" is a minimum, read before the reductions of the foe.
 
@@ -258,6 +268,12 @@ Bonuses last until the next phase of their team, penalties until the unit has ac
 
 "Converts bonuses into penalties": each bonus ends, and becomes a penalty of the same value if it is greater than the
 current one. Bonuses already reversed by Panic stay as they are.
+
+An HP condition "at start of combat" keeps the HP of that moment for the effects after combat. The Specials which act on
+unit and all allies after combat, such as Fire Emblem, do it only when they triggered.
+"HP restored to allies even if unit's HP reaches 0": the only effects which a defeated unit still has.
+
+"Number of combat instances on current turn × 4": the combats of all units in this phase, without the current one.
 
 ### Movement after combat
 
@@ -401,6 +417,12 @@ The sources above do not settle these points:
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - the order of the last two attacks when Vantage triggers and both units follow up;
 - the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
+- "the foe with the most Bonus effects": when several foes have as many, all of them count here;
+- whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
+  area (it does here), or only for the nearest one;
+- whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
+  Japanese text covers both);
+- whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);
 - whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);

@@ -16,7 +16,7 @@ export interface Value {
 
 type Formula =
   | number
-  | { type: 'sum' | 'product' | 'greatest'; items: Formula[] }
+  | { type: 'sum' | 'product' | 'greatest' | 'least'; items: Formula[] }
   | { type: 'percent'; percent: Formula; of: Formula }
   | {
       type: 'stat'
@@ -79,6 +79,10 @@ type Formula =
   | { type: 'ally_advantage'; among: Target }
   /** By the team of the unit, during this phase. */
   | { type: 'foes_defeated' }
+  /** Combats before this one, of anybody during this phase. */
+  | { type: 'combats' }
+  /** From the attacks of the foe which triggered the Special of the unit, since its last attack. */
+  | { type: 'damage_reduced' }
   /** By the Assist just used. */
   | { type: 'hp_restored' }
   /** Read by the owner of a skill which concerns another unit: see `bind` in world.ts. */
@@ -157,7 +161,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   const among = () =>
     node.among ? reader.target(node.among as Raw) : undefined
 
-  for (const type of ['sum', 'product', 'greatest'] as const) {
+  for (const type of ['sum', 'product', 'greatest', 'least'] as const) {
     if (!(type in node)) continue
     const items = (node[type] as unknown[]).map((n) => parseFormula(n, reader))
     return items.some((i) => i === null)
@@ -208,6 +212,8 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       : null
   }
   if ('foes_defeated' in node) return { type: 'foes_defeated' }
+  if ('combats' in node) return { type: 'combats' }
+  if ('damage_reduced' in node) return { type: 'damage_reduced' }
   if ('distance' in node) return { type: 'distance' }
   if ('hp_restored' in node) return { type: 'hp_restored' }
   if ('status_types' in node) return { type: 'status_types' }
@@ -387,6 +393,8 @@ export interface ValueContext {
   damageTaken(who: Side, start?: boolean): number
   allyAdvantage(among: Target): number
   foesDefeated(): number
+  combats(): number
+  damageReduced(): number
   /** Attacks made so far in the combat. */
   strikes(who: Side): number
   dragonflowers(who: Side): number
@@ -409,6 +417,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return node.items.reduce<number>((sum, item) => sum + run(item, ctx), 0)
     case 'greatest':
       return Math.max(...node.items.map((item) => run(item, ctx)))
+    case 'least':
+      return Math.min(...node.items.map((item) => run(item, ctx)))
     case 'product':
       return node.items.reduce<number>(
         (product, item) => Math.trunc((product * whole(item, ctx)) / 100),
@@ -496,6 +506,10 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.allyAdvantage(node.among) * 100
     case 'foes_defeated':
       return ctx.foesDefeated() * 100
+    case 'combats':
+      return ctx.combats() * 100
+    case 'damage_reduced':
+      return ctx.damageReduced() * 100
     case 'strikes':
       return ctx.strikes(node.who) * 100
     case 'dragonflowers':
