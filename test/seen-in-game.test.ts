@@ -232,3 +232,58 @@ it('rounds each fixed damage before adding them', () => {
   // 7 + 7, not 7.5 + 7.5 = 15
   expect(forecast.attacker.damage).toBe(34)
 })
+
+it('rounds each fixed reduction before adding them', () => {
+  const quarter = (slot: string) =>
+    combat(
+      `g quarter less ${slot}`,
+      {
+        effects: [
+          {
+            type: 'damage_reduction',
+            strikes: 'all',
+            value: {
+              formula: { percent: 25, term: { stat: 'spd', of: 'unit' } },
+            },
+          },
+        ],
+      },
+      slot,
+    )
+  const { forecast } = duel(
+    { skills: { weapon: sword }, stats: { ...stats, spd: 30 } },
+    {
+      skills: {
+        weapon: sword,
+        passivea: quarter('passivea'),
+        passiveb: quarter('passiveb'),
+      },
+      stats: { ...stats, spd: 30 },
+    },
+  )
+  // 20 - 7 - 7, not 20 - (7.5 + 7.5)
+  expect(forecast.sequence[0]!.damage).toBe(6)
+})
+
+it('counts no Spd difference for a slower unit when the skill says so', () => {
+  const harrow = combat('g harrow', {
+    effects: [
+      {
+        type: 'damage',
+        value: {
+          formula: { sum: [{ difference: 'spd', min: 0 }, 5] },
+          max: 15,
+        },
+      },
+    ],
+  })
+  const damage = (spd: number) =>
+    duel(
+      {
+        skills: { weapon: sword, passiveb: harrow },
+        stats: { ...stats, spd },
+      },
+      { skills: { weapon: sword }, stats },
+    ).forecast.attacker.damage
+  expect([10, 20, 24, 40].map(damage)).toEqual([25, 25, 29, 35])
+})

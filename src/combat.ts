@@ -287,7 +287,7 @@ class Combat {
     return this.world.hundredths(value, f.unit, this.foeOf(f).unit, this.view)
   }
 
-  /** What an effect deals is rounded before it is added to the others. */
+  /** What an effect deals or reduces is rounded before it is added to the others. */
   private whole(value: Value, f: Fighter): number {
     return Math.trunc(this.hundredths(value, f) / 100)
   }
@@ -521,7 +521,7 @@ class Combat {
       .map(({ effect }) => effect)
       .filter((effect) => effect.aoe)
     const flat = reductions.reduce(
-      (sum, { flat }) => sum + (flat ? this.hundredths(flat, d) : 0),
+      (sum, { flat }) => sum + (flat ? this.whole(flat, d) : 0),
       0,
     )
     const percents = [
@@ -533,7 +533,7 @@ class Combat {
       reduceByPercents(
         percentOf(base, percent) + fixed,
         percents.map((p) => [p]),
-      ) - Math.trunc(flat / 100),
+      ) - flat,
     )
   }
 
@@ -1202,7 +1202,7 @@ class Combat {
           this.whole(effect.percent, to),
           effect.asSpecial || rule.skillId === to.unit.skills.special,
         )
-      if (effect.flat) flat += this.hundredths(effect.flat, to)
+      if (effect.flat) flat += this.whole(effect.flat, to)
     }
     for (const percent of this.dodges(to)) add(percent, false)
     if (shield) percents.push([this.shieldPercent(to)])
@@ -1218,7 +1218,7 @@ class Combat {
       })
     return Math.min(
       ...caps,
-      Math.max(0, reduceByPercents(damage, percents) - Math.trunc(flat / 100)),
+      Math.max(0, reduceByPercents(damage, percents) - flat),
     )
   }
 }

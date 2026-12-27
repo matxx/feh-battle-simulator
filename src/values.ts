@@ -27,7 +27,13 @@ type Formula =
     }
   /** Spaces between the two units. */
   | { type: 'distance' }
-  | { type: 'difference'; stat: CombatStat; start: boolean }
+  | {
+      type: 'difference'
+      stat: CombatStat
+      start: boolean
+      /** 0 when the foe has more. */
+      positive: boolean
+    }
   /** Rounded down. */
   | { type: 'quotient'; of: Formula; by: number }
   /** The number of the turn. */
@@ -175,6 +181,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       type: 'difference',
       stat: stat as CombatStat,
       start: node.at === 'start_of_combat',
+      positive: node.min === 0,
     }
   }
   if ('by_giver' in node) {
@@ -404,8 +411,12 @@ function run(node: Formula, ctx: ValueContext): number {
     }
     case 'stat':
       return ctx.stat(node.who, node.stat, node.at) * 100
-    case 'difference':
-      return Math.abs(ctx.difference(node.stat, node.start)) * 100
+    case 'difference': {
+      const difference = ctx.difference(node.stat, node.start)
+      return (
+        (node.positive ? Math.max(0, difference) : Math.abs(difference)) * 100
+      )
+    }
     case 'distance':
       return ctx.distance() * 100
     case 'count':

@@ -92,7 +92,7 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
 5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
    X%" changes each percentage, except those of a Special skill.
-7. − fixed reductions, added up then rounded down. At least 0.
+7. − fixed reductions, each rounded down as in step 4 (seen in game; the wiki says otherwise too). At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special and without the effects which depend on the Special
 being ready. The game shows at most 99 and counts the strike of Potent Follow in "×3" (seen in game): here `damage` is
@@ -325,8 +325,8 @@ They come at the start of the player phase of their turn, before the skills "at 
 `test/in-game.test.ts` replays a whole map played in the game (Skill Studies 338): the stats of every unit at the start
 of three turns, and the nine forecasts of the player.
 
-`test/in-game-rounding.test.ts` replays two forecasts chosen to settle the rounding of fixed damage: the same attack with
-one then two effects "deals damage = X% of unit's Spd".
+`test/in-game-rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
+reductions: the same attack with one then two effects "X% of unit's Spd".
 
 ## To confirm in the game
 
@@ -399,8 +399,8 @@ The sources above do not settle these points:
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials, when their text does not tell (all of
   them here);
-- whether several fixed damage reductions are also rounded down one by one, as fixed damage is: here they are added up
-  first, as the wiki says;
+- whether "deals damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted
+  +7" of the same skill (it does here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - whether a skill "after unit acts" also triggers before another action (it does here);
