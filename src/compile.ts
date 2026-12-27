@@ -267,7 +267,13 @@ export type Condition =
   | { type: 'move'; who: Side; move: string }
   | { type: 'foe_kind'; kinds: string[] }
   | { type: 'color'; who: Side; color: string }
-  | { type: 'assist_equipped'; who: Side; kind: AssistKind; negated: boolean }
+  | {
+      type: 'assist_equipped'
+      who: Side
+      /** Sing or Dance, or one which only its hero can learn. */
+      kind: 'refresh' | 'exclusive'
+      negated: boolean
+    }
   | { type: 'acted_this_turn'; who: Side }
   | { type: 'triangle'; who: Side; value: 1 | -1 }
   /** `period`: the turn 1, then every so many turns. */
@@ -356,6 +362,8 @@ export type Condition =
       who: Side
       by?: Side
       count: number
+      /** Among those against a foe at most this many spaces away. */
+      within?: number
       negated: boolean
     }
   /** Some units are in this area. */
@@ -534,7 +542,7 @@ export type MapEffect =
   /** To the nearest spaces `at` this distance of each foe around. */
   | {
       type: 'warp_to_foe'
-      at: number
+      at: number | 'unit_range'
       foeWithin?: number
       /** Only the foes which were in a combat of this battle. */
       fought?: boolean
@@ -723,6 +731,8 @@ export type Effect =
   | { type: 'triangle_stage'; moves: string[] }
   // for the attacks made with a Style
   | { type: 'counts_as_color'; color: string }
+  /** Only in the weapon triangle, for a unit `of` this color against a foe which counts as `against`. */
+  | { type: 'triangle_color'; color: string; of: string; against: string }
   /** The armored foes with this Range counterattack. */
   | { type: 'style_counter'; armored: number | 'any' | 'unit' }
   | { type: 'prevent_area_special'; who: Side }
@@ -767,6 +777,10 @@ export type Effect =
   | { type: 'prevent_bonus_theft' }
   /** Perform: not for the units with Sing or Dance. */
   | { type: 'not_on_refreshers' }
+  /** The unit counts as one with Sing or Dance. */
+  | { type: 'refresher' }
+  /** The other skills of the unit do not give it another action after its combats, or once it has acted. */
+  | { type: 'no_other_action' }
   /** Foresight Snare, before the combat; Null Foresight Snare. */
   | { type: 'cancel_attack' }
   | { type: 'ignore_foresight_snare' }
@@ -1145,6 +1159,12 @@ function aboutAlly(conditions: Node[], effect: Node): Node[] {
   ]
 }
 
+/** Rules of the game about the unit or the status, whatever happens. */
+const MAP_RULES: Record<string, 'not_on_refreshers' | 'refresher'> = {
+  not_on_refreshers: 'not_on_refreshers',
+  counts_as_refresh_skill: 'refresher',
+}
+
 const SAVIOR = new Map<string, 'foes' | 'by_unit' | 'for_unit'>([
   ['disable_foe_savior', 'foes'],
   ['disable_savior', 'by_unit'],
@@ -1167,6 +1187,10 @@ const ASSIST_CONDITIONS: Record<string, AssistKind[]> = {
   refresh_used: ['refresh'],
   staff_heal: ['heal'],
   ally_assist_used: [],
+}
+const ASSISTS_EQUIPPED: Record<string, 'refresh' | 'exclusive'> = {
+  'Sing,Dance': 'refresh',
+  exclusive: 'exclusive',
 }
 const HEALS = new Set(['staff_heal'])
 const ASSIST_CONDITION_TYPES = new Set(Object.keys(ASSIST_CONDITIONS))
@@ -1928,12 +1952,13 @@ class Compiler {
   /** A sentence known by a name: how a skill works, rather than an effect. */
   private rule(node: Node, ctx: Context) {
     if (node.rule === 'text') this.note(node)
-    if (node.rule === 'not_on_refreshers')
+    const known = MAP_RULES[node.rule]
+    if (known)
       this.skill.rules.push({
         skillId: this.skill.id,
         when: 'map',
         if: [],
-        effect: { type: node.rule },
+        effect: { type: known },
       })
     if (node.rule !== 'staff_full_damage') return
     if (ctx.conditions.length > 0 || ctx.group) this.ignore({ text: node.rule })
@@ -2130,6 +2155,8 @@ class Compiler {
         )
       return
     }
+    // Pair Up is not simulated
+    if (who.who === 'pair_up_cohort' && !who.include) return
     // how to read the amount of the previous sentence
     if (INDEPENDENT.includes(node.type)) return
     if (SAVIOR.has(node.type) || node.keyword === 'Savior') {
@@ -2441,6 +2468,7 @@ class Compiler {
         'survive',
         'miracle',
         'no_damage',
+        'triangle_color',
       ].includes(node.type) &&
         node.after !== 'first_special') ||
         !(oncePerTurn || ctx.uses.per === 'combat'))
@@ -2739,6 +2767,8 @@ class Compiler {
         return this.charge(node)
 
       case 'neutralize':
+        if (node.what === 'other_another_actions')
+          return one({ type: 'no_other_action' }, 'map')
         // Null Panic: the bonuses count again, in and out of combat
         if (node.what === 'panic' && ctx.when === 'combat')
           return one({ type: 'neutralize', what: 'panic' }, 'passive')
@@ -2969,6 +2999,12 @@ class Compiler {
         })
       case 'triangle_stage':
         return one({ type: node.type, moves: node.moves })
+      case 'triangle_color': {
+        const { color, of, against } = node
+        return one(
+          of && against ? { type: node.type, color, of, against } : null,
+        )
+      }
       case 'counts_as_color':
         return one({ type: node.type, color: node.color })
       case 'style_counter':
@@ -3711,6 +3747,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'no_damage_outside_combat':
     case 'ignore_foresight_snare':
     case 'silence_self':
+    case 'no_other_action':
     case 'extended_status':
       return when === 'map'
     case 'cooldown_frozen':
@@ -4275,11 +4312,11 @@ function condition(
     case 'color':
       return { type: node.type, who: node.who, color: node.color }
     case 'assist_equipped':
-      return isSide(who) && String(node.kinds) === 'Sing,Dance'
+      return isSide(who) && ASSISTS_EQUIPPED[String(node.kinds)]
         ? {
             type: node.type,
             who,
-            kind: 'refresh',
+            kind: ASSISTS_EQUIPPED[String(node.kinds)]!,
             negated: node.negated ?? false,
           }
         : unknown
@@ -4328,6 +4365,7 @@ function condition(
             who,
             by: node.by,
             count: node.count ?? 1,
+            ...(node.within && { within: node.within }),
             negated: node.negated ?? false,
           }
         : unknown

@@ -46,6 +46,14 @@ Then, for every stat unless written otherwise:
 - [Engage](https://feheroes.fandom.com/wiki/Engage): one Emblem Hero for a hero, and one hero for an Emblem Hero. Each merge
   of the Emblem Hero gives +1 to one stat, in the order of the Dragonflowers. It also enhances the Special of the hero:
   its effect is one more skill, here only when the hero has a Special.
+- Emblem Edelgard: the other skills of the unit no longer give it another action after its combats or once it has acted,
+  nor what comes with it (Gravity, Isolation, Canto again). Galeforce, the statuses, and the skills which only ask for
+  an Assist still work (description of the skill).
+- Emblem Leif: the color of the unit changes against one color of foe, only for the weapon triangle. Up to 3 spaces
+  away, only the combats where it changes something use its limit of one per turn.
+- Emblem Byleth, like the skills which "count as Sing or Dance", makes its unit an ally which Sing and Dance cannot target.
+- "First combat this turn initiated by foe where the number of spaces ≤ 3": the combats against farther foes do not count
+  (Japanese text of Emblem Hector).
 
 ## Chosen Heroes
 
@@ -460,6 +468,9 @@ The sources above do not settle these points:
 - whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
+- whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
+  such as Time and Light (it does here; only those like Galeforce still work);
+- whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
 - whether an Emblem Hero has its own effect without engaging (it does not here), and whether a hero without a Special
   gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);

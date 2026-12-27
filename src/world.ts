@@ -37,6 +37,15 @@ import {
   type Value,
 } from './values.js'
 
+/** The moments after the combats of a unit, or once it has acted. */
+const OWN_ACTION_OVER = new Set<Rule['when']>([
+  'after_combat',
+  'before_canto',
+  'after_canto',
+  'after_action',
+  'without_combat',
+])
+
 /** What the conditions and values read of a combat under way. */
 export interface CombatView {
   attackerId: string
@@ -249,10 +258,43 @@ export class World {
   rules(unit: UnitState): Rule[] {
     let rules = this.rulesById.get(unit.id)
     if (!rules) {
-      rules = this.sources(unit).flatMap((s) => s.rules)
+      rules = this.withoutOtherActions(
+        this.sources(unit).flatMap((s) => s.rules),
+      )
       this.rulesById.set(unit.id, rules)
     }
     return rules
+  }
+
+  /**
+   * Emblem Edelgard: her other skills do not give her another action after her combats, or once she has acted, nor do
+   * what comes with it. Galeforce, the statuses and the skills which only ask for an Assist still work.
+   */
+  private withoutOtherActions(rules: Rule[]): Rule[] {
+    const stop = rules.find(({ effect }) => effect.type === 'no_other_action')
+    if (!stop) return rules
+    const actions = rules.filter(
+      ({ skillId, when, effect, charged, if: conditions }) =>
+        OWN_ACTION_OVER.has(when) &&
+        effect.type === 'another_action' &&
+        effect.target.who === 'unit' &&
+        !charged &&
+        skillId !== stop.skillId &&
+        !this.db.status(skillId) &&
+        !conditions.some((c) => c.type === 'assist_used_this_turn'),
+    )
+    const comesWith = (rule: Rule, action: Rule) =>
+      rule.skillId === action.skillId &&
+      rule.when === action.when &&
+      (rule.effect.type === 're_enable_canto' ||
+        (rule.effect.type === 'status' && !rule.effect.positive)) &&
+      action.if.every((a) =>
+        rule.if.some((b) => JSON.stringify(a) === JSON.stringify(b)),
+      )
+    return rules.filter(
+      (rule) =>
+        !actions.some((action) => rule === action || comesWith(rule, action)),
+    )
   }
 
   /** The skills and the statuses of a unit. */
@@ -564,6 +606,14 @@ export class World {
     return skills.assist ? this.db.skill(skills.assist).assist!.kinds : []
   }
 
+  /** Equipped with Sing or Dance, or with a skill which counts as one. */
+  isRefresher(unit: UnitState): boolean {
+    return (
+      this.assistKinds(unit).includes('refresh') ||
+      this.rules(unit).some(({ effect }) => effect.type === 'refresher')
+    )
+  }
+
   /** The support partner, while it is on the map. */
   partner(unit: UnitState): UnitState | undefined {
     return this.allies(unit).find((u) => u.id === unit.partner)
@@ -802,7 +852,7 @@ export class World {
         (!target.acted_this_turn || u.actedThisTurn) &&
         !(
           target.notTargetNorRefreshers &&
-          (u === foe || this.assistKinds(u).includes('refresh'))
+          (u === foe || this.isRefresher(u))
         ) &&
         (!target.same_title ||
           this.hero(u).titles.some((t) => titles.includes(t)) ||
@@ -975,7 +1025,7 @@ export class World {
   /** With `Penalty`: to all the negative statuses and to the penalties of the stats. */
   isImmune(unit: UnitState, status: string, positive = false): boolean {
     if (
-      this.assistKinds(unit).includes('refresh') &&
+      this.isRefresher(unit) &&
       this.db
         .status(status)
         ?.rules.some(({ effect }) => effect.type === 'not_on_refreshers')
@@ -1194,8 +1244,11 @@ export class World {
         return this.hero(subject).color.toLowerCase() === condition.color
       case 'assist_equipped': {
         const { assist } = subject.skills
-        const kinds = assist ? this.db.skill(assist).assist?.kinds : undefined
-        return (kinds?.includes(condition.kind) ?? false) !== condition.negated
+        const equipped =
+          condition.kind === 'refresh'
+            ? this.isRefresher(subject)
+            : !!assist && this.db.skills.get(assist)?.is_prf === true
+        return equipped !== condition.negated
       }
       case 'acted_this_turn':
         return subject.actedThisTurn
@@ -1309,9 +1362,13 @@ export class World {
       case 'first_combat': {
         if (!combat) return undefined
         const own = combat.attackerId === subject.id
+        const { within = Infinity } = condition
+        const before = (subject.foesFought ?? []).filter(
+          (fought) => fought.own === own && (fought.spaces ?? 0) <= within,
+        )
         const first =
           (!condition.by || (condition.by === condition.who) === own) &&
-          subject.combats[own ? 'own' : 'foe'] < condition.count
+          before.length < condition.count
         return first !== condition.negated
       }
       case 'target_exists':

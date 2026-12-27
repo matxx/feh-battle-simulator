@@ -1796,12 +1796,7 @@ export function createEngine(db: Database): Engine {
         r.if.length === 0 &&
         r.effect.target.who === 'foe',
     )
-    if (
-      usage.notOnRefreshers &&
-      target.skills.assist &&
-      db.skill(target.skills.assist).assist!.kinds.includes('refresh')
-    )
-      return null
+    if (usage.notOnRefreshers && w.isRefresher(target)) return null
     const heals = usage.kinds.includes('heal')
     const others = skill.rules.some(
       ({ when, effect }) =>
@@ -2703,6 +2698,7 @@ export function createEngine(db: Database): Engine {
         const { unit, target, made, spaces, savior, forecast, view, used } =
           fight(state, aimed, events)
         const at = { unit: unit.position, target: target.position }
+        const apart = distance(at.unit, at.target)
         const again = state.cadenza
           ? useCadenza(state, unit, action.target)
           : null
@@ -2772,7 +2768,7 @@ export function createEngine(db: Database): Engine {
         ] as const)
           u.foesFought = [
             ...(u.foesFought ?? []),
-            { foe: foe.id, own: u === unit },
+            { foe: foe.id, own: u === unit, spaces: apart },
           ]
         const effects = again ?? cadenzas(state, unit, target, view)
         unit.cadenzaActive = false

@@ -227,8 +227,8 @@ export interface UnitState {
   timesActed?: number
   /** Combats of the turn, by who started them. */
   combats: { own: number; foe: number }
-  /** The same combats, with their foes. */
-  foesFought?: { foe: string; own: boolean }[]
+  /** The same combats, with their foes and how far these were. */
+  foesFought?: { foe: string; own: boolean; spaces?: number }[]
   /** It was in a combat of this battle. */
   fought: boolean
   /** An area-of-effect Special hit it this turn. */

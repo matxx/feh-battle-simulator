@@ -562,7 +562,11 @@ export class Movement {
         if (distance(position, unit.position) > (e.foeWithin ?? Infinity))
           continue
         ;(this.unstoppable(unit, skillId) ? sure : usual).push(
-          ...this.nearestAround(unit, position, e.at),
+          ...this.nearestAround(
+            unit,
+            position,
+            e.at === 'unit_range' ? this.world.range(unit) : e.at,
+          ),
         )
       }
     // Inevitable Death: "not affected by movement obstruction effects from skills"

@@ -149,4 +149,3 @@ every hero. The last two are skipped when the data is not there.
 - What the structures of Aether Raids do by themselves (towers, Safety Fence...); Rival Domains.
 - The remaining activations of the Light Eternal Style.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.
-- Parts of the Engage effects of Byleth, Celica, Edelgard, Leif and Micaiah.

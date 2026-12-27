@@ -524,6 +524,7 @@ class Combat {
 
   private computeTriangle() {
     const { a, d } = this
+    const capital = (name: string) => name[0]!.toUpperCase() + name.slice(1)
     const beats: Record<string, string> = {
       Red: 'Green',
       Green: 'Blue',
@@ -532,11 +533,25 @@ class Combat {
     // a Style may change it, but not for the skills which read the color
     const color = (f: Fighter) => {
       const counted = this.effects(f, 'counts_as_color')[0]?.effect.color
-      return counted
-        ? counted[0]!.toUpperCase() + counted.slice(1)
-        : f.hero.color
+      return counted ? capital(counted) : f.hero.color
     }
-    const wins = (f: Fighter, foe: Fighter) => beats[color(f)] === color(foe)
+    // Emblem Leif: one color against another
+    const against = (f: Fighter, foe: Fighter) => {
+      const found = this.effects(f, 'triangle_color').find(
+        ({ effect }) =>
+          capital(effect.of) === f.hero.color &&
+          capital(effect.against) === color(foe),
+      )
+      if (!found) return color(f)
+      this.use(f, found.rule)
+      return capital(found.effect.color)
+    }
+    const colors = new Map([
+      [a, against(a, d)],
+      [d, against(d, a)],
+    ])
+    const wins = (f: Fighter, foe: Fighter) =>
+      beats[colors.get(f)!] === colors.get(foe)
     const given = (f: Fighter, foe: Fighter) =>
       this.effects(f, 'triangle_advantage').some(({ effect }) =>
         effect.moves

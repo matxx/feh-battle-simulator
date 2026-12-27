@@ -1248,6 +1248,7 @@ export const VOCABULARY: Vocabulary = {
     negated: ['boolean'],
     type: ['=first_combat_of_turn'],
     who: ['=foe', '=unit', '=unit_or_ally'],
+    within: ['number'],
   },
   first_special: {
     negated: ['boolean'],
@@ -2167,7 +2168,9 @@ export const VOCABULARY: Vocabulary = {
     who: ['=unit', '=unit_or_ally'],
   },
   triangle_color: {
+    against: ['@color'],
     color: ['@color'],
+    of: ['@color'],
     type: ['=triangle_color'],
     who: ['=unit'],
   },
