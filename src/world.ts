@@ -834,7 +834,9 @@ export class World {
           compare(u.hp * 100, target.hp.op, target.hp.value * u.stats.hp)) &&
         (!target.weapons ||
           target.weapons.some((name) => isOfClass(this.hero(u), name)) ||
-          (!!target.or_effective && this.slays(u, target.or_effective))) &&
+          (!!target.or_effective && this.slays(u, target.or_effective)) ||
+          (!!target.or_partner && u === this.partner(owner))) &&
+        (!target.refresher || this.canRefresh(u)) &&
         !(target.without_target && u.id === foe?.id) &&
         !(target.without && this.hasStatus(u, target.without)) &&
         !(
@@ -896,6 +898,12 @@ export class World {
     )
   }
 
+  /** Sing and Dance cannot be inherited: only the heroes who learn them can equip them. */
+  private canRefresh({ heroId }: UnitState): boolean {
+    const { assist } = this.db.kit(heroId, 'base')
+    return !!assist && !!this.db.skill(assist).assist?.kinds.includes('refresh')
+  }
+
   /** A Special which triggers when it attacks, before the combat or during it. */
   private hasAttackSpecial({ skills }: UnitState): boolean {
     return (
@@ -950,7 +958,8 @@ export class World {
     )
   }
 
-  isImmune(unit: UnitState, status: string): boolean {
+  /** With `Penalty`: to all the negative statuses and to the penalties of the stats. */
+  isImmune(unit: UnitState, status: string, positive = false): boolean {
     if (
       this.assistKinds(unit).includes('refresh') &&
       this.db
@@ -964,7 +973,8 @@ export class World {
       this.rules(owner).some(
         ({ effect }) =>
           effect.type === 'immune' &&
-          effect.statuses.includes(status) &&
+          (effect.statuses.includes(status) ||
+            (!positive && effect.statuses.includes('Penalty'))) &&
           this.targets(effect.target, owner).includes(unit),
       ),
     )
@@ -1627,6 +1637,15 @@ export class World {
         const shown = (u: UnitState) => this.visibleStats(u)[changed]
         return Math.max(...units.map(shown)) - shown(owner)
       },
+      allyStat: (among) =>
+        changed
+          ? Math.max(
+              0,
+              ...this.targets(among, owner, foe).map(
+                (u) => this.visibleStats(u)[changed],
+              ),
+            )
+          : 0,
       foesDefeated: () =>
         (this.history.defeats ?? []).filter((team) => team !== owner.team)
           .length,

@@ -535,4 +535,11 @@ The sources above do not settle these points:
 - "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;
 - another action given after the combat of an ally: it comes after Galeforce and before Canto here;
 - "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
-  phases of the turn count here.
+  phases of the turn count here;
+- "cannot be inflicted with any Penalty" (Dew Dragonstone): the penalties of the stats are refused too,
+  as in the Japanese text; a skill which turns its bonuses into penalties still removes the bonuses here;
+- "a beast ally that can equip Sing or Dance": a hero who learns one here, even without it equipped;
+- "nearest ally's stat values" (Þjálfi): the stats shown on the map, bonuses and penalties included, here;
+- "foes who have yet to finish their actions" (Mirage Axe): the foe which attacks is one of them here;
+- "the number of allies in the area is treated as 3" (Charging Horn): at least 3, as in the Japanese text;
+- False Start inflicted while the start-of-turn effects of the opponent trigger: not handled apart here.

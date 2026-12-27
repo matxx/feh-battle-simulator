@@ -77,9 +77,13 @@ export interface Target {
   special_area?: boolean
   /** Within a square of this size. */
   square?: number
-  /** Within this many rows, or columns, across the whole map. */
+  /** Within this many rows, or columns, across the whole map; both: a rectangle. */
   band?: { rows?: number; columns?: number }
   weapons?: string[]
+  /** Of one of these weapons, or the support partner. */
+  or_partner?: boolean
+  /** That can equip Sing or Dance. */
+  refresher?: boolean
   /** Only the units which have already acted, or not yet. */
   acted?: boolean
   yet_to_act?: boolean
@@ -1018,6 +1022,7 @@ const TIMINGS: Record<string, { when: When[]; if?: Condition }> = {
   after_action_or_raid_defense: { when: ['after_action'] },
   after_action_and_canto: { when: ['before_canto', 'after_action'] },
   start_of_phase: { when: ['phase_start'] },
+  start_of_phase_and_after_action: { when: ['phase_start', 'after_action'] },
   start_of_phase_and_after_combat: { when: ['phase_start', 'after_combat'] },
   start_of_turn_3_onward: {
     when: ['turn_start'],
@@ -1155,6 +1160,14 @@ const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
   /^also activates if conditions are met due to effects after combat$/,
   /^Skill cannot be inherited$/i,
+  // the in-combat stat is read, which a Special does not change
+  /^Ignores reductions to (Def|Res) from Special skills( like .+)?$/i,
+  // the maximum cooldown is 0 without a Special
+  /^minimum penalty of 1; if unit does not have a Special skill, penalty = 1$/,
+  /^if unit does not have a Special skill, penalty = 1$/,
+  /^minimum penalty of 1$/,
+  // the nearest allies: the highest value of each stat
+  /^if multiple allies meet the above conditions, only highest value applied$/,
   /^stacks with other damage reduction effects, like that from ?【Deep Star】$/,
   // Aether Raids and Rival Domains are not simulated
   /^or if it is turns \d through \d and unit is defending in Aether Raids during \w+ season$/,
@@ -1232,7 +1245,7 @@ const HARMLESS_NOTES = [
   /^does not stack with other similar effects$/,
   /^when this effect triggers, other similar effects granted to unit are considered triggered and vice-versa$/,
   /^including unit and (target|that ally)$/,
-  /^Excludes unit$/,
+  /^Excludes unit$/i,
   /^Using this skill has no effect on Special cooldown charge/,
   // movement: see movement.ts
   /^(in either case, )?[dD]oes not affect foes with Pass skills( or warp effects from structures, like camps and fortresses in Rival Domains)?$/,
@@ -1301,7 +1314,7 @@ const HARMLESS_NOTES = [
   /^Even though the effect is neutralized, the Panic status remains/,
   /^calculates each stat (bonus|penalty) independently$/,
   /^excluding effects from ?【Phantom】$/,
-  /^does not apply to impassable terrain$/,
+  /^does not apply to impassable terrain$/i,
   /^including (from )?area-of-effect Specials$/,
   /^triggers after effects that deal damage as combat begins$/,
   /^cannot exceed the unit's maximum Special cooldown$/,
@@ -3360,6 +3373,9 @@ const TARGET_KEYS = new Set([
   'special_area',
   'square',
   'weapons',
+  'rectangle',
+  'or_partner',
+  'refresher',
   'closest_to_foes',
   'acted_this_turn',
   'hp',
@@ -3454,6 +3470,7 @@ function target(node: Node): Target | null {
     only_one: onlyOne,
     partner_or_status: partnerOrStatus,
     splash_savior_skill: splashSavior,
+    rectangle,
     ...rest
   } = {
     ...node,
@@ -3485,6 +3502,7 @@ function target(node: Node): Target | null {
   if (partnerOrStatus) rest.partnerOrStatus = partnerOrStatus
   const weapons = rest.weapons as string[] | undefined
   if (weapons?.some((name) => !(name in WEAPONS))) return null
+  if (rectangle) rest.band = rectangle
   // "within 3 rows or 3 columns" is a cross; "within 3 rows" only, a band
   if ((rest.rows === undefined) === (node.columns === undefined))
     return rest as Target

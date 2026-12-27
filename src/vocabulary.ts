@@ -39,6 +39,9 @@ export const VOCABULARY: Vocabulary = {
     op: ['=≤', '=≥'],
     value: ['number'],
   },
+  '.ally_stat': {
+    who: ['=nearest_ally'],
+  },
   '.also': {
     also: ['[]', 'object'],
     effects: ['[]', 'object'],
@@ -196,6 +199,7 @@ export const VOCABULARY: Vocabulary = {
       '=start_of_every_third_turn',
       '=start_of_odd_turn',
       '=start_of_phase',
+      '=start_of_phase_and_after_action',
       '=start_of_phase_and_after_combat',
       '=start_of_player_phase_or_raid_defense',
       '=start_of_turn',
@@ -246,6 +250,7 @@ export const VOCABULARY: Vocabulary = {
     who: ['=allies', '=foes', '=text'],
     within: ['number'],
     without_target: ['boolean'],
+    yet_to_act: ['boolean'],
   },
   '.filter': {
     max_hp: ['boolean'],
@@ -265,6 +270,7 @@ export const VOCABULARY: Vocabulary = {
     move: ['@move', '[]'],
     mythic: ['boolean'],
     or: ['object'],
+    or_effective: ['=dragon'],
     otherwise: ['object'],
     partner_or_status: ['*'],
     rows: ['number'],
@@ -272,6 +278,7 @@ export const VOCABULARY: Vocabulary = {
     square: ['number'],
     status: ['*', '[]'],
     text: ['*'],
+    weapons: ['=dragon', '[]'],
     who: [
       '=allies',
       '=foes',
@@ -288,6 +295,7 @@ export const VOCABULARY: Vocabulary = {
     among: ['object'],
     at: ['=start_of_combat'],
     combats: ['=phase'],
+    cooldown: ['=unit'],
     count: ['object'],
     damage_reduced: ['=special'],
     damage_taken: ['=foe', '=unit'],
@@ -424,6 +432,7 @@ export const VOCABULARY: Vocabulary = {
     plus: ['number'],
     spaces_moved: ['=initiator'],
     stat: ['=hp', '@stat'],
+    stats: ['@stat', '[]'],
     stats_reached: ['=hp', '@stat', '[]'],
     statuses: ['*'],
     strikes: ['=foe'],
@@ -438,6 +447,10 @@ export const VOCABULARY: Vocabulary = {
     among: ['object'],
     total: ['=bonus'],
     variable: ['=X'],
+  },
+  '.rectangle': {
+    columns: ['number'],
+    rows: ['number'],
   },
   '.skill': {
     effects: ['[]', 'object'],
@@ -501,11 +514,14 @@ export const VOCABULARY: Vocabulary = {
     of: ['=another_foe', '=foe', '=target', '=unit_and_target'],
     only_one: ['boolean'],
     or: ['object'],
+    or_partner: ['boolean'],
     or_status: ['*'],
     or_unit: ['boolean'],
     other_than: ['=beast', '=dragon', '[]'],
     otherwise: ['object'],
     range: ['number'],
+    rectangle: ['object'],
+    refresher: ['boolean'],
     rows: ['number'],
     same_title: ['boolean'],
     savior_skill: ['boolean'],
@@ -561,6 +577,7 @@ export const VOCABULARY: Vocabulary = {
     yet_to_act: ['boolean'],
   },
   '.term': {
+    ally_stat: ['object'],
     among: ['object'],
     at: ['=start_of_combat'],
     damage_taken: ['=unit'],
@@ -634,7 +651,7 @@ export const VOCABULARY: Vocabulary = {
     value: ['number'],
   },
   adjacent_allies: {
-    op: ['=≤'],
+    op: ['==', '=≤'],
     other_than: ['=beast', '=dragon', '[]'],
     type: ['=adjacent_allies'],
     value: ['number'],
@@ -1257,7 +1274,7 @@ export const VOCABULARY: Vocabulary = {
   follow_up: {
     scope: ['=combat'],
     type: ['=follow_up'],
-    who: ['=ally', '=unit'],
+    who: ['=ally', '=unit', '=unit_or_ally'],
   },
   follow_up_threshold: {
     negative: ['boolean'],
@@ -1811,8 +1828,9 @@ export const VOCABULARY: Vocabulary = {
     who: ['=initiator', '=unit'],
   },
   special_accelerated: {
+    notes: ['*', '[]'],
     type: ['=special_accelerated'],
-    who: ['=unit'],
+    who: ['=foe', '=unit'],
   },
   special_aoe: {
     percent: ['number'],
@@ -2045,6 +2063,7 @@ export const VOCABULARY: Vocabulary = {
   },
   target_exists: {
     negated: ['boolean'],
+    notes: ['*', '[]'],
     target: ['object'],
     type: ['=target_exists'],
   },

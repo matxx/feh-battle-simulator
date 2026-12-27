@@ -83,6 +83,26 @@ describe.skipIf(!available)('real data', () => {
     expect(statuses.size).toBeGreaterThan(50)
   })
 
+  it('handles every sentence of the PRF skills, once refined', () => {
+    const skills = new Set(
+      [...db.heroes.keys()].flatMap((id) => Object.values(db.kit(id, 'prfs'))),
+    )
+    const missing = [...skills].flatMap((id) =>
+      db
+        .skill(id)
+        .ignored.filter(
+          ({ kind, text }) =>
+            !/^If False Start is inflicted at the same time/.test(text) &&
+            (kind !== 'map' ||
+              !/Aether Raids|Turn Limit|structure|defeated in combat$/.test(
+                text,
+              )),
+        ),
+    )
+    expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
+    expect(skills.size).toBeGreaterThan(900)
+  })
+
   it('computes the neutral stats of every hero', () => {
     const rows = JSON.parse(
       readFileSync(join(paths.fehData, 'units-stats.json'), 'utf8'),

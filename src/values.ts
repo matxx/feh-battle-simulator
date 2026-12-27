@@ -83,6 +83,8 @@ export type Formula =
     }
   /** The highest value of the stat being changed in an area, minus the one of the unit. */
   | { type: 'ally_advantage'; among: Target }
+  /** The stat being changed, the highest one of an area, at the start of the combat. */
+  | { type: 'ally_stat'; among: Target }
   /** By the team of the unit, during this phase. */
   | { type: 'foes_defeated' }
   /** Combats before this one, of anybody during this phase. */
@@ -237,6 +239,12 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     const target = reader.target(node.ally_advantage as Raw)
     return target && reader.changed
       ? { type: 'ally_advantage', among: target }
+      : null
+  }
+  if ('ally_stat' in node) {
+    const target = reader.target(node.ally_stat as Raw)
+    return target && reader.changed
+      ? { type: 'ally_stat', among: target }
       : null
   }
   if ('foes_defeated' in node) return { type: 'foes_defeated' }
@@ -430,6 +438,7 @@ export interface ValueContext {
   /** What is missing from its HP. */
   damageTaken(who: Side, start?: boolean): number
   allyAdvantage(among: Target): number
+  allyStat(among: Target): number
   foesDefeated(): number
   combats(): number
   damageReduced(): number
@@ -556,6 +565,8 @@ function run(node: Formula, ctx: ValueContext): number {
       return ctx.cooldown(node.who, node.start) * 100
     case 'damage_taken':
       return ctx.damageTaken(node.who, node.start) * 100
+    case 'ally_stat':
+      return ctx.allyStat(node.among) * 100
     case 'ally_advantage':
       return ctx.allyAdvantage(node.among) * 100
     case 'foes_defeated':

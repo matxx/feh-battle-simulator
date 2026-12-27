@@ -645,7 +645,11 @@ export function createEngine(db: Database): Engine {
                   target[kind === 'bonus' ? 'bonuses' : 'penalties']
                 const changed: Partial<CombatStats> = {}
                 for (const stat of effect.stats) {
-                  if (kind === 'penalty' && resisted.get(target)?.has(stat))
+                  if (
+                    kind === 'penalty' &&
+                    (resisted.get(target)?.has(stat) ||
+                      w.isImmune(target, 'Penalty'))
+                  )
                     continue
                   // only the highest value counts
                   if (value <= current[stat]) continue
@@ -746,7 +750,11 @@ export function createEngine(db: Database): Engine {
               apply.push(() => {
                 const changed: Partial<CombatStats> = {}
                 for (const stat of COMBAT_STATS) {
-                  if (read(stat) < least || resisted.get(target)?.has(stat))
+                  if (
+                    read(stat) < least ||
+                    resisted.get(target)?.has(stat) ||
+                    w.isImmune(target, 'Penalty')
+                  )
                     continue
                   if (effect.value <= target.penalties[stat]) continue
                   target.penalties[stat] = effect.value
@@ -858,7 +866,11 @@ export function createEngine(db: Database): Engine {
                   if (!bonuses[stat] || target.bonuses[stat] !== bonuses[stat])
                     continue
                   target.bonuses[stat] = 0
-                  if (bonuses[stat] <= target.penalties[stat]) continue
+                  if (
+                    bonuses[stat] <= target.penalties[stat] ||
+                    w.isImmune(target, 'Penalty')
+                  )
+                    continue
                   target.penalties[stat] = bonuses[stat]
                   changed[stat] = bonuses[stat]
                 }
@@ -932,7 +944,11 @@ export function createEngine(db: Database): Engine {
                 for (const stat of COMBAT_STATS) {
                   const value = penalties[stat]
                   if (value <= target.penalties[stat]) continue
-                  if (resisted.get(target)?.has(stat)) continue
+                  if (
+                    resisted.get(target)?.has(stat) ||
+                    w.isImmune(target, 'Penalty')
+                  )
+                    continue
                   target.penalties[stat] = value
                   changed[stat] = value
                 }
@@ -1043,7 +1059,7 @@ export function createEngine(db: Database): Engine {
                 if (
                   (!effect.positive &&
                     resisted.get(target)?.has(effect.status)) ||
-                  w.isImmune(target, effect.status)
+                  w.isImmune(target, effect.status, effect.positive)
                 )
                   return
                 const list = effect.positive
@@ -2079,7 +2095,8 @@ export function createEngine(db: Database): Engine {
     for (const { target, effect } of statuses) {
       const { status, positive } = effect
       const list = positive ? target.positiveStatuses : target.negativeStatuses
-      if (list.includes(status) || w.isImmune(target, status)) continue
+      if (list.includes(status) || w.isImmune(target, status, positive))
+        continue
       list.push(status)
       events.push({
         type: 'status',
