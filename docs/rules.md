@@ -189,6 +189,8 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
   action.
 - [Galeforce](https://feheroes.fandom.com/wiki/Galeforce) and Njörun's Zeal need a Special which is ready once the other
   effects after combat are over, and reset it. When something else already granted another action, they are kept.
+- Requiem Dance does the same for the ally with the highest HP which has already acted: without such an ally, or when
+  several are equal, the Special is kept. The movement limit only comes with the action.
 - [Share Spoils](https://feheroes.fandom.com/wiki/Share_Spoils) comes before the skills of the unit which defeats the
   foe: those which would grant another action after this combat do not trigger, and are kept.
 - "After Canto" effects also trigger when Canto Control ends the action.
@@ -469,4 +471,9 @@ The sources above do not settle these points:
 - "≤ 2 foes on the enemy team" (Regal Sunshade): the defeated ones do not count here;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
-- "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here.
+- "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;
+- Petrify, "the foe with the lowest HP" (or another stat): when several are equal, all of them are inflicted here;
+- "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
+- "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
+- Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
+- whether Absorb is limited by the HP the foe had left (not limited here, like "X% of damage dealt").

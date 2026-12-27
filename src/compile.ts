@@ -121,8 +121,12 @@ export interface Target {
   /** The ones of the area with the lowest total of these stats; `by_range`: among those with the same Range. */
   lowest?: Stat[]
   by_range?: boolean
+  /** With `lowest`: only among the ones with this status, when there are some. */
+  first_with?: string
   /** Not of these classes. */
   other_than?: string[]
+  /** Only Mythic Heroes. */
+  mythic?: boolean
   /** With at least this much in bonuses. */
   total_bonuses?: number
   special_ready?: boolean
@@ -342,6 +346,8 @@ export type Condition =
       within: number
       terrain: TerrainKind[]
     }
+  /** A space which can be broken around the unit. */
+  | { type: 'near_structure'; who: Side; within: number }
   | { type: 'entered_combat'; who: Side; negated: boolean }
   | { type: 'entered_combat_this_phase'; who: Side; negated: boolean }
   /** The unit is in this combat in the place of an ally. */
@@ -1009,7 +1015,7 @@ const NOT_ON_CAVALRY =
   /(?:excluding|no effect on) cavalry allies with Range = 2/
 
 const EVEN_DEFEATED =
-  /^(HP restored|Bonus granted) to allies even if unit's HP reaches 0$/i
+  /^((HP restored|Bonus granted) to allies|Granted) even if unit's HP reaches 0$/i
 
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
@@ -1121,7 +1127,11 @@ const HARMLESS_NOTES = [
   /^If unit is 5★(, | and )level 40\b.* treats unit's stats as \d+ in modes like Arena$/,
   // the effects of a moment are all decided on the same state
   /^If False Start is inflicted at the same time that start-of-turn effects trigger for the opponent\b/,
-  /^"?first attack"? normally means/,
+  /^"?first attack"? normally means/i,
+  // the "difference" of values.ts counts them
+  /^Combos with Phantom (Spd|Res)$/,
+  // Petrify: read as data
+  /^Specified stats: Turn 1 = HP, /,
   /^from skills like Fortify, Rally, etc\.?$/,
   /^otherwise, unit reverts$/,
   /^excluding unit$/,
@@ -1230,6 +1240,7 @@ const HARMLESS_NOTES = [
 
 /** What the engine does not do, without effect on the numbers of a combat: mostly structures of Aether Raids. */
 const MAP_NOTES = [
+  /^While unit lives, all .+ allies on team get 2x EXP$/,
   /^Destroyed defensive structures are not counted$/i,
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
   /^can be triggered by any Canto effect other than the Canto effect from this Special$/i,
@@ -1293,6 +1304,10 @@ export function compileSkill(
   if (skill.special === 'none' && skill.slot === 'special') {
     skill.special = specialKind(skill.rules)
   }
+  // Galeforce, Requiem Dance: what comes with the action also waits for the Special
+  if (skill.rules.some((r) => r.charged))
+    for (const rule of skill.rules)
+      if (rule.when === 'after_combat') rule.charged = true
   return skill
 }
 
@@ -1547,7 +1562,7 @@ class Compiler {
   private inGroup = false
   /** A sentence of its own may tell it of the ones before. */
   private get evenDefeated(): boolean {
-    return /to allies even if unit's HP reaches 0/.test(
+    return /(to allies|"granted) even if unit's HP reaches 0/i.test(
       JSON.stringify(this.input.body),
     )
   }
@@ -1800,6 +1815,10 @@ class Compiler {
   ) {
     // what the target clause also tells: a condition, a moment
     const { when: given, scope: moment, ...who } = raw.target ?? {}
+    // Damiell Bow: for the target of an Assist, a condition
+    const notOnCavalry =
+      assist !== null && who.who === 'foe' && who.without_ranged_cavalry
+    if (notOnCavalry) delete who.without_ranged_cavalry
     const node: Node = raw.target ? { ...raw, target: who } : raw
     if (moment !== undefined) node.scope ??= moment
     const ctx: Context = {
@@ -1870,6 +1889,17 @@ class Compiler {
     ) {
       // "at start of turn, unit can move 1 extra space": a status
       const kind = node.type === 'gravity' ? 'inflict' : 'grant'
+      // Njörun's Zeal: with the other action it grants
+      if (ctx.timing === 'special_triggers') {
+        if (this.skill.slot !== 'special' || kind !== 'inflict')
+          return ignore('map')
+        this.compile(
+          { ...asStatus(node, kind), timing: 'after_combat' },
+          parent,
+          assist,
+        )
+        return
+      }
       this.compile(asStatus(node, kind), parent, assist)
       return
     }
@@ -1985,9 +2015,10 @@ class Compiler {
       )
     if (
       assist &&
-      [...ctx.notes, ...(node.notes ?? [])].some((n: Node) =>
-        NOT_ON_CAVALRY.test(n.text ?? ''),
-      )
+      (notOnCavalry ||
+        [...ctx.notes, ...(node.notes ?? [])].some((n: Node) =>
+          NOT_ON_CAVALRY.test(n.text ?? ''),
+        ))
     )
       conditions.push({
         type: 'any',
@@ -2118,7 +2149,18 @@ class Compiler {
     const evenDefeated =
       this.evenDefeated &&
       timing.when[0] === 'after_combat' &&
-      node.target?.who === 'unit_and_allies'
+      (node.target?.who === 'unit_and_allies' ||
+        (node.target?.who === 'allies' && node.target.include === 'unit'))
+    // Galeforce, Njörun's Zeal: it triggers after the combat, when it is ready
+    const galeforce =
+      this.skill.slot === 'special' &&
+      node.type === 'another_action' &&
+      timing.when[0] === 'after_combat' &&
+      (!conditions.some((c) => AFTER_SPECIAL.includes(c.type)) ||
+        notes.some((n: Node) => TRIGGERS_AFTER.test(n.text ?? '')))
+    const checked = galeforce
+      ? conditions.filter((c) => c.type !== 'special_triggered')
+      : conditions
     for (const { effect, when } of effects) {
       for (const moment of when ? [when] : timing.when) {
         if (!allowed(effect, moment)) {
@@ -2128,7 +2170,7 @@ class Compiler {
         this.skill.rules.push({
           skillId: this.skill.id,
           when: moment,
-          if: conditions,
+          if: checked,
           effect,
           ...(ctx.group && { group: ctx.group }),
           ...(oncePerTurn && { oncePerTurn }),
@@ -2136,12 +2178,7 @@ class Compiler {
           ...(perPhase && { perPhase }),
           ...(perTeam && { perTeam }),
           ...(evenDefeated && { evenDefeated }),
-          ...(this.skill.slot === 'special' &&
-            effect.type === 'another_action' &&
-            moment === 'after_combat' &&
-            !conditions.some((c) => AFTER_SPECIAL.includes(c.type)) && {
-              charged: true,
-            }),
+          ...(galeforce && { charged: true }),
           ...(rests === 'map' && { oncePerMap: true }),
           ...(rests === 'three_turns' && { restTurns: 3 }),
         })
@@ -2718,6 +2755,13 @@ class Compiler {
       case 'special_defense_percent':
       case 'special_damage_percent':
       case 'special_drain':
+        // Absorb: at each attack
+        if (
+          node.type === 'special_drain' &&
+          this.skill.slot === 'weapon' &&
+          !ctx.timing
+        )
+          return one({ type: 'special_drain', percent: node.percent }, 'on_hit')
         return isSpecial ||
           (node.type === 'special_drain' && ctx.when === 'on_special')
           ? one({ type: node.type, percent: node.percent }, 'on_special')
@@ -2994,6 +3038,8 @@ const TARGET_KEYS = new Set([
   'range',
   'cooldown_from_max',
   'lowest',
+  'first_with',
+  'mythic',
   'by_range',
   'other_than',
   'total_bonuses',
@@ -3006,6 +3052,10 @@ const TARGET_KEYS = new Set([
   'attack_special',
   'cooldown_up_to',
 ])
+
+/** A Special which does not trigger during the combat. */
+const TRIGGERS_AFTER =
+  /(^|; )activates after combat where Special is triggered(;|$)/
 
 /** Conditions which tell that the Special of the unit triggered. */
 const AFTER_SPECIAL = ['special_triggered', 'survived', 'special_hits']
@@ -3246,8 +3296,12 @@ function allowed(effect: Effect, when: When): boolean {
       return when === 'would_die'
     case 'special_defense_percent':
     case 'special_damage_percent':
-    case 'special_drain':
       return when === 'on_special'
+    case 'special_drain':
+      return when === 'on_special' || when === 'on_hit'
+    // Life Unending: for its own healing after combat
+    case 'resist_wounds':
+      return when === 'combat' || when === 'after_combat'
     default:
       return when === 'combat'
   }
@@ -4061,6 +4115,10 @@ function condition(
         within: node.within,
         terrain: node.terrain,
       }
+    case 'near_structure':
+      return isSide(who)
+        ? { type: node.type, who, within: node.within }
+        : unknown
     case 'savior':
       return { type: 'savior', who, negated: node.negated ?? false }
     case 'cadenza':

@@ -597,8 +597,10 @@ export class World {
       )
     }
     if (target.lowest) {
-      const { lowest, splash, ...area } = target
-      const pool = this.targets(area, owner, foe)
+      const { lowest, splash, first_with: first, ...area } = target
+      const all = this.targets(area, owner, foe)
+      const some = first ? all.filter((u) => this.hasStatus(u, first)) : []
+      const pool = some.length > 0 ? some : all
       const total = (u: UnitState) =>
         lowest.reduce(
           (sum, stat) =>
@@ -711,6 +713,7 @@ export class World {
         (!target.acted || u.acted) &&
         (!target.yet_to_act || !u.acted) &&
         (!target.engaged || u.emblemSkill !== null) &&
+        (!target.mythic || this.hero(u).kind === 'mythic') &&
         (!target.partnerOrStatus ||
           u === this.partner(owner) ||
           this.hasStatus(u, target.partnerOrStatus)) &&
@@ -1277,6 +1280,18 @@ export class World {
             (p) =>
               units.some((u) => distance(u!.position, p) <= condition.within) &&
               condition.terrain.some((kind) => this.isTerrain(p, kind)),
+          ).length > 0
+        )
+      }
+      case 'near_structure': {
+        const { map } = this
+        if (!map) return undefined
+        return (
+          spacesOf(
+            map,
+            (p) =>
+              distance(subject.position, p) <= condition.within &&
+              terrainAt(map, p).broken !== undefined,
           ).length > 0
         )
       }

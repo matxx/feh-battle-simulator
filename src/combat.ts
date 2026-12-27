@@ -932,14 +932,9 @@ class Combat {
           if (targets.includes(by.unit)) heal += this.whole(effect.value, by)
         }
       }
-      if (special) {
-        for (const { effect } of this.effects(
-          by,
-          'special_drain',
-          'on_special',
-        ))
+      for (const when of sources)
+        for (const { effect } of this.effects(by, 'special_drain', when))
           heal += percentOf(damage, effect.percent)
-      }
       const hp = Math.min(by.unit.stats.hp, by.hp + percentOf(heal, rate))
       healed = hp - by.hp
       by.hp = hp

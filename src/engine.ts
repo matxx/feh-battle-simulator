@@ -978,10 +978,21 @@ export function createEngine(db: Database): Engine {
                   ? effect.min + Math.max(0, target.stats.hp - 2 * target.hp)
                   : w.value(effect.value, unit, foe, combat)
               const entry = hp.get(target) ?? { delta: 0, ...source }
+              // Life Unending: the Deep Wounds do not count for its own healing
               const rate = () =>
-                target === unit || target === foe
-                  ? (combat?.healRate(target.id) ?? w.healRate(target))
-                  : w.healRate(target)
+                target === unit &&
+                rules.some(
+                  (r) =>
+                    r.when === when &&
+                    r.skillId === skillId &&
+                    r.effect.type === 'resist_wounds' &&
+                    r.effect.percent === 100 &&
+                    w.applies(r, unit, foe, combat) === true,
+                )
+                  ? 100
+                  : target === unit || target === foe
+                    ? (combat?.healRate(target.id) ?? w.healRate(target))
+                    : w.healRate(target)
               entry.delta +=
                 effect.type === 'hurt' ? -value : percentOf(value, rate())
               hp.set(target, entry)
@@ -1701,32 +1712,63 @@ export function createEngine(db: Database): Engine {
     view: CombatView,
     events: BattleEvent[],
   ) {
-    if (unit.hp <= 0 || !unit.acted || unit.cooldown !== 0) return
+    if (unit.hp <= 0 || unit.cooldown !== 0) return
     const w = world(state)
-    const rule = w
-      .combatRules(unit, foe)
-      .find(
-        (r) =>
-          r.charged &&
-          !isUsedUp(r, unit) &&
-          w.applies(r, unit, foe, view) === true,
-      )
-    if (!rule) return
-    const { skillId } = rule
-    if (rule.oncePerTurn) unit.usedThisTurn.push(onceKey(rule))
-    unit.acted = false
-    unit.cooldown = w.maxCooldown(unit)
-    events.push(
-      {
-        type: 'cooldown_changed',
-        unit: unit.id,
-        by: unit.id,
-        skillId,
-        from: 0,
-        to: unit.cooldown,
-      },
-      { type: 'another_action', unit: unit.id, by: unit.id, skillId },
+    const rules = w.combatRules(unit, foe).filter((r) => r.charged)
+    /** Requiem Dance gives the action to an ally. */
+    const targets = ({ effect }: Rule) =>
+      effect.type === 'another_action' || effect.type === 'status'
+        ? w.targets(effect.target, unit, foe).filter((u) => u.hp > 0)
+        : []
+    const applies = (r: Rule) =>
+      !isUsedUp(r, unit) && w.applies(r, unit, foe, view) === true
+    const action = rules.find(
+      (r) =>
+        r.effect.type === 'another_action' &&
+        applies(r) &&
+        targets(r).some((u) => u.acted),
     )
+    if (!action) return
+    const { skillId } = action
+    // all chosen before anything changes
+    const helped = targets(action).filter((u) => u.acted)
+    const statuses = rules
+      .filter((r) => r.skillId === skillId && applies(r))
+      .flatMap((r) => {
+        const { effect } = r
+        if (effect.type !== 'status') return []
+        return targets(r).map((target) => ({ target, effect }))
+      })
+    if (action.oncePerTurn) unit.usedThisTurn.push(onceKey(action))
+    unit.cooldown = w.maxCooldown(unit)
+    const by = unit.id
+    events.push({
+      type: 'cooldown_changed',
+      unit: unit.id,
+      by,
+      skillId,
+      from: 0,
+      to: unit.cooldown,
+    })
+    for (const target of helped) {
+      target.acted = false
+      events.push({ type: 'another_action', unit: target.id, by, skillId })
+    }
+    // Njörun's Zeal: what comes with it
+    for (const { target, effect } of statuses) {
+      const { status, positive } = effect
+      const list = positive ? target.positiveStatuses : target.negativeStatuses
+      if (list.includes(status) || w.isImmune(target, status)) continue
+      list.push(status)
+      events.push({
+        type: 'status',
+        unit: target.id,
+        by,
+        skillId,
+        status,
+        positive,
+      })
+    }
   }
 
   /** What kept a unit at 1 HP, and cannot do it again before some turns or on this map. */

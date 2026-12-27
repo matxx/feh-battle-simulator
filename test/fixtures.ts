@@ -47,6 +47,7 @@ const HEROES: [string, string, string][] = [
   ['chosen_wind', 'Blue Lance', 'Infantry'],
   ['legend_fire', 'Red Sword', 'Infantry'],
   ['legend_wind', 'Red Sword', 'Infantry'],
+  ['mythic_fire', 'Red Sword', 'Infantry'],
 ]
 
 export function engineWith(owned: [string, string][] = []) {
@@ -60,6 +61,7 @@ export function engineWith(owned: [string, string][] = []) {
       games: GAMES[id] ?? ['Fire Emblem Heroes'],
       ...(id.startsWith('chosen') && { is_chosen: true }),
       ...(id.startsWith('legend') && { is_legendary: true }),
+      ...(id.startsWith('mythic') && { is_mythic: true }),
       ...(id.endsWith('_fire') && { element: 'Fire' }),
       ...(id.endsWith('_wind') && { element: 'Wind' }),
     })),
