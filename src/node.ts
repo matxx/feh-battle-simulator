@@ -1,6 +1,6 @@
 /** Read the data files from disk (CLI, server). A browser fetches them and calls `createDatabase`. */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   createDatabase,
   expandSkillEffects,
@@ -13,7 +13,7 @@ import {
 export interface DataPaths {
   /** The `data` folder of feh-data. */
   fehData: string
-  /** `skill-effects.min.json` of feh-skill-effects, or `skill-effects.json`. */
+  /** `skill-effects.min.json` of feh-data-builder, or `skill-effects.json`. */
   skillEffects: string
 }
 
@@ -24,7 +24,7 @@ export function defaultPaths(): DataPaths {
     fehData: process.env.FEH_DATA ?? join(root, 'feh-data', 'data'),
     skillEffects:
       process.env.FEH_SKILL_EFFECTS ??
-      join(root, 'feh-skill-effects', 'out', 'skill-effects.min.json'),
+      join(root, 'feh-data-builder', 'out', 'skill-effects.min.json'),
   }
 }
 
@@ -34,6 +34,11 @@ export function loadDatabase(paths: DataPaths = defaultPaths()): Database {
   const effects = JSON.parse(readFileSync(paths.skillEffects, 'utf8')) as
     CompactSkillEffects | RawSkillEffects[]
   const file = (name: string) => join(paths.fehData, name)
+  // both come from feh-data-builder
+  const enemies = [
+    join(dirname(paths.skillEffects), 'enemies.json'),
+    file('enemies.json'),
+  ].find(existsSync)
   return createDatabase({
     units: read<'units'>(file('units.json')),
     unitsStats: read<'unitsStats'>(file('units-stats.json')),
@@ -42,5 +47,6 @@ export function loadDatabase(paths: DataPaths = defaultPaths()): Database {
     skillEffects: Array.isArray(effects)
       ? effects
       : expandSkillEffects(effects),
+    ...(enemies && { enemies: read<'enemies'>(enemies) }),
   })
 }

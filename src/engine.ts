@@ -135,7 +135,13 @@ export interface Engine {
   /** Never changes the given state. */
   apply(state: BattleState, action: Action): ActionResult
   /** The stats of a hero with these skills, as on its status page; throws on a build the game does not allow. */
-  stats(heroId: string, skills: SkillSet, build?: Build): Stats
+  stats(
+    heroId: string,
+    skills: SkillSet,
+    build?: Build,
+    /** Those of a unit of a map, instead of the ones which come from its build. */
+    baseStats?: Stats,
+  ): Stats
   /** What a hero gets besides from the Legendary and Mythic Heroes of its team; `allies`: without itself. */
   allyBoosts(
     unit: Pick<UnitSetup, 'heroId' | 'build'>,
@@ -169,11 +175,20 @@ export function createEngine(db: Database): Engine {
     return db.hero(engage.hero).emblemSkill ?? null
   }
 
-  function stats(heroId: string, skills: SkillSet, build: Build = {}): Stats {
+  function stats(
+    heroId: string,
+    skills: SkillSet,
+    build: Build = {},
+    baseStats?: Stats,
+  ): Stats {
     const hero = db.hero(heroId)
     const error = buildError(hero, build, db.heroes)
     if (error) throw new IllegalActionError(error)
-    const result = add(grow(hero, build), ownBoosts(hero, build))
+    if (hero.isEnemy && !baseStats)
+      throw new IllegalActionError(`${hero.name} has no stats of its own`)
+    const result = baseStats
+      ? { ...baseStats }
+      : add(grow(hero, build), ownBoosts(hero, build))
     const emblem = emblemSkill(skills, build)
     for (const id of [...Object.values(skills), ...(emblem ? [emblem] : [])]) {
       const skill = db.skill(id)
@@ -366,7 +381,11 @@ export function createEngine(db: Database): Engine {
       skills,
       position: { ...setup.position },
       stats: {
-        ...add(stats(setup.heroId, skills, setup.build), boosts, others),
+        ...add(
+          stats(setup.heroId, skills, setup.build, setup.baseStats),
+          boosts,
+          others,
+        ),
         ...setup.stats,
       },
       level: setup.build?.level ?? 40,

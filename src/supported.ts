@@ -1,5 +1,5 @@
 /**
- * What feh-skill-effects may write that this version of the engine knows. The two projects are published in any order:
+ * What feh-data-builder may write that this version of the engine knows. The two projects are published in any order:
  * a sentence with anything else is replaced by a text, which the engine never executes and always reports.
  */
 import { VOCABULARY } from './vocabulary.js'

@@ -90,6 +90,8 @@ export interface UnitSetup {
   position: Position
   /** Default: neutral, without merges nor Dragonflowers. */
   build?: Build
+  /** Those of a unit of a map of the game: without its skills, instead of the ones which come from its build. */
+  baseStats?: Stats
   /** Final stats as shown on the unit's page, instead of the ones which come from its build and skills. */
   stats?: Partial<Stats>
   hp?: number

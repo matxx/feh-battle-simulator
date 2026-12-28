@@ -41,6 +41,10 @@ export interface RawUnit {
   is_emblem?: boolean
   is_harmonized?: boolean
 }
+export interface RawEnemies {
+  units: Pick<RawUnit, 'id' | 'full_name' | 'move_type' | 'weapon_type'>[]
+  skills: RawSkill[]
+}
 export type RawUnitStats = { id: string } & Record<string, unknown>
 export interface RawSkill {
   id: string
@@ -54,13 +58,15 @@ export interface RawSkill {
   might?: number
   range?: number
   refine_kind?: string
+  /** Of the enemies: what a refine gives, which its description does not tell. */
+  stats?: Partial<Stats>
   downgrade_ids?: string[]
 }
 export interface RawSkillUnit {
   unit_id: string
   skill_id: string
 }
-/** `skill-effects.json` of feh-skill-effects. A skill without any effect has an empty `body`. */
+/** `skill-effects.json` of feh-data-builder. A skill without any effect has an empty `body`. */
 export interface RawSkillEffects {
   id: string
   effects: { body: unknown[]; glossary?: Record<string, unknown[]> }
@@ -96,6 +102,8 @@ export interface RawData {
   skills: RawSkill[]
   skillsUnits: RawSkillUnit[]
   skillEffects: RawSkillEffects[]
+  /** `enemies.json`: what the maps of the game have and no hero has. */
+  enemies?: RawEnemies
 }
 
 export interface Hero {
@@ -132,6 +140,8 @@ export interface Hero {
   emblemSkill?: string
   /** Its Duo or Harmonized Skill, which the player triggers. */
   duoSkill?: string
+  /** Not a hero: a unit of the maps, without stats of its own. Its setup needs `baseStats`. */
+  isEnemy?: boolean
 }
 
 export interface Database {
@@ -180,7 +190,11 @@ export class UnknownIdError extends Error {}
 export function createDatabase(raw: RawData): Database {
   const statsById = new Map(raw.unitsStats.map((s) => [s.id, s]))
   const heroes = new Map<string, Hero>()
-  const skills = new Map(raw.skills.map((s) => [s.id, s]))
+  const { enemies = { units: [], skills: [] } } = raw
+  // those of the heroes have more fields
+  const skills = new Map(
+    [...enemies.skills, ...raw.skills].map((s) => [s.id, s]),
+  )
   // skills with the same description may share the same object
   const distinct = new Map(
     [...new Set(raw.skillEffects.map((entry) => entry.effects))].map(
@@ -253,6 +267,30 @@ export function createDatabase(raw: RawData): Database {
       // a second one two versions later
       maxVignettes:
         (versionOf(unit) + 200 <= latest ? 2 : 1) - (unit.is_vista ? 1 : 0),
+    })
+  }
+
+  const none: Stats = { hp: 0, atk: 0, spd: 0, def: 0, res: 0 }
+  for (const unit of enemies.units) {
+    if (heroes.has(unit.id)) continue
+    const [color = '', weapon = ''] = unit.weapon_type.split(' ')
+    heroes.set(unit.id, {
+      id: unit.id,
+      name: unit.full_name,
+      moveType: unit.move_type,
+      color,
+      weapon,
+      games: [],
+      titles: [],
+      stats: none,
+      level1: none,
+      growthRates: none,
+      maxDragonflowers: 0,
+      hasResplendent: false,
+      isAided: false,
+      isVista: false,
+      maxVignettes: 0,
+      isEnemy: true,
     })
   }
 
@@ -378,6 +416,7 @@ export function createDatabase(raw: RawData): Database {
   function search(query: string): Hero[] {
     const words = normalize(query).split(' ').filter(Boolean)
     return [...heroes.values()].filter((h) => {
+      if (h.isEnemy) return false
       const name = ` ${normalize(h.name)}`
       return words.every((word) => name.includes(` ${word}`))
     })

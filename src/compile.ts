@@ -1,5 +1,5 @@
 /**
- * Translate the parsed descriptions of feh-skill-effects into rules the engine executes.
+ * Translate the parsed descriptions of feh-data-builder into rules the engine executes.
  *
  * Nothing is guessed: a part without an exact translation goes to `ignored`, with its text.
  */
@@ -1527,6 +1527,14 @@ export function compileSkill(
       when: 'passive',
       if: [],
       effect: { type: 'permanent_stats', stats: { hp: 3 } },
+    })
+  }
+  if (raw.stats) {
+    skill.rules.push({
+      skillId: raw.id,
+      when: 'passive',
+      if: [],
+      effect: { type: 'permanent_stats', stats: raw.stats },
     })
   }
   const input = (entry?.effects ?? { body: [] }) as CompilerInput

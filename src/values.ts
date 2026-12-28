@@ -1,4 +1,4 @@
-/** Computed amounts: the `formula` trees of feh-skill-effects, described in its docs/design.md. */
+/** Computed amounts: the `formula` trees of feh-data-builder, described in its docs/design.md. */
 import type { Condition, Op, Target } from './compile.js'
 import type { CombatStat, Stat } from './types.js'
 

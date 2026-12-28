@@ -5,7 +5,7 @@ state, with everything that happened. Pure functions over plain JSON, no depende
 server or in a terminal.
 
 - Heroes, stats and kits come from [feh-data](https://github.com/matxx/feh-data).
-- Skill effects come from the `skill-effects.json` of feh-skill-effects. In a browser, load `skill-effects.min.json` (390 KB
+- Skill effects come from the `skill-effects.json` of feh-data-builder. In a browser, load `skill-effects.min.json` (390 KB
   once compressed) and give it to `expandSkillEffects`.
 - The rules of the game are written down, with their sources, in [docs/rules.md](docs/rules.md).
 
@@ -96,6 +96,10 @@ side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids
   `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
 - `style: true` on an `attack`, `assist` or `break` action uses the Style of the unit. `reach(state, unit).style` is null
   without one; else it has its `name`, whether it is `ready`, and the `moves`, `attacks`, `assists` and `breaks` it allows.
+- `readGameMap(maps[id])` reads a map of the game, from the `maps.json` of feh-data: its terrain, the spaces of the
+  player's team, and the units it places, ready for the setup of a battle. Give `enemies.json` to `createDatabase` too
+  (`enemies`): these maps have generic enemies and skills no hero has. `leftOut` counts the units the engine cannot place:
+  those which come when other units are defeated, or several times.
 - In Node, `loadDatabase()` of `feh-battle-simulator/node` reads the files.
 
 ## Command line
@@ -112,7 +116,7 @@ node dist/cli.js apply request.json
 `apply` reads `{ "setup" }` or `{ "state", "action" }` and prints the new state and its events.
 
 The data is read from `FEH_DATA` (the `data` folder of feh-data) and `FEH_SKILL_EFFECTS` (`skill-effects.min.json`) if
-set, else from `feh-data` and `feh-skill-effects` checked out next to this repo.
+set, else from `feh-data` and `feh-data-builder` checked out next to this repo.
 
 ## Versions
 
@@ -124,7 +128,7 @@ The effects of the skills, feh-data and this engine are published separately, in
   `body`.
 - **Engine newer than the effects:** it still reads what it knew before.
 
-After a change of feh-skill-effects, handle what is new, run `npm run vocabulary` and read the diff: each new line is
+After a change of feh-data-builder, handle what is new, run `npm run vocabulary` and read the diff: each new line is
 something the engine executes from then on. Never add a line the engine does not handle.
 
 ## Development
