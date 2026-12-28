@@ -122,6 +122,8 @@ export interface Hero {
   /** Of the heroes which have an element, and cannot receive a blessing. */
   kind?: 'legendary' | 'mythic' | 'chosen'
   element?: Element
+  /** A Mythic Hero which calls a reinforcement in Aether Raids: from version 9.0.0. */
+  callsReinforcements?: boolean
   /** They have the stats of an Aide's Essence, or of a Vignette, without using one. */
   isAided: boolean
   isVista: boolean
@@ -242,6 +244,8 @@ export function createDatabase(raw: RawData): Database {
       maxDragonflowers: unit.max_df ?? 0,
       hasResplendent: unit.has_respl ?? false,
       ...(kind && { kind, element: unit.element as Element }),
+      ...(kind === 'mythic' &&
+        versionOf(unit) >= 900 && { callsReinforcements: true }),
       ...(emblemSkills.has(emblemSkill) && { emblemSkill }),
       ...(duoSkill && { duoSkill }),
       isAided: unit.is_aided ?? false,

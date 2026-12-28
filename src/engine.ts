@@ -50,6 +50,7 @@ import {
   type CombatStats,
   type Options,
   type Position,
+  type RaidStructure,
   type Reach,
   type BattleMap,
   type SkillSet,
@@ -62,8 +63,27 @@ import {
 } from './types.js'
 import { percentOf } from './values.js'
 import { Movement, type MoveMade } from './movement.js'
-import { createRaid, razed, TRAP_REACH, trapLevel, trapPower } from './raid.js'
+import {
+  canBeDestroyed,
+  createRaid,
+  razed,
+  TRAP_REACH,
+  trapLevel,
+  trapPower,
+} from './raid.js'
 import { findSavior, type SaviorUse } from './savior.js'
+import {
+  arrival,
+  called,
+  CALL_TURN,
+  catapultTargets,
+  closedFence,
+  fortressStats,
+  isHindered,
+  isIndulged,
+  recordDuo,
+  structureMoments,
+} from './structures.js'
 import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type AssistUse, type CombatView } from './world.js'
 
@@ -73,6 +93,14 @@ interface Hurt {
   value: number
   by: string
   skillId: string
+}
+
+interface Moment {
+  unit: UnitState
+  when: When
+  foe?: UnitState
+  /** Instead of those of the unit: what a structure does. */
+  rules?: Rule[]
 }
 
 interface MomentOptions {
@@ -193,10 +221,46 @@ export function createEngine(db: Database): Engine {
       const allies = setups.filter((other) => other !== unit)
       const hero = db.hero(unit.heroId)
       return {
-        ...createUnit(unit, team, i, allyBoosts(unit, allies, seasons, arena)),
+        ...createUnit(
+          unit,
+          team,
+          i,
+          allyBoosts(unit, allies, seasons, arena),
+          fortressStats(setup.aetherRaids, team),
+        ),
         chosenPower: hasChosenPower(hero, chosenBy(unit.build), team, setup),
       }
     })
+  }
+
+  /** The hero which comes on the Calling Circle of a team. */
+  function calledUnit(
+    setup: BattleSetup,
+    team: Team,
+  ): NonNullable<BattleState['reinforcements']> {
+    const found = called(setup, team, db)
+    if (!found) return []
+    if (typeof found === 'string') throw new IllegalActionError(found)
+    const { unit, stats: more, by } = found
+    const { seasons = [] } = setup
+    const { kind, element } = db.hero(unit.heroId)
+    // in this slot, a Mythic Hero also gets what the others give
+    const build =
+      kind === 'mythic' ? { ...unit.build, blessing: element } : unit.build
+    const boosts = allyBoosts(
+      { heroId: unit.heroId, build },
+      setup[team],
+      seasons,
+    )
+    const id = unit.id ?? `${team}-called`
+    const others = add(more, fortressStats(setup.aetherRaids, team))
+    return [
+      {
+        turn: CALL_TURN,
+        unit: createUnit({ ...unit, id }, team, 0, boosts, others),
+        calledBy: by,
+      },
+    ]
   }
 
   function pair(units: UnitState[], { units: ids, rank }: AllySupport) {
@@ -213,6 +277,8 @@ export function createEngine(db: Database): Engine {
     team: Team,
     index: number,
     boosts: Stats,
+    /** Of the structures. */
+    others: Partial<Stats> = {},
   ): UnitState {
     const skills: SkillSet = {}
     for (const slot of SLOTS) {
@@ -231,7 +297,7 @@ export function createEngine(db: Database): Engine {
       skills,
       position: { ...setup.position },
       stats: {
-        ...add(stats(setup.heroId, skills, setup.build), boosts),
+        ...add(stats(setup.heroId, skills, setup.build), boosts, others),
         ...setup.stats,
       },
       level: setup.build?.level ?? 40,
@@ -310,6 +376,13 @@ export function createEngine(db: Database): Engine {
           setup.reinforcements![i]!
         return { turn, unit: { ...unit, id } }
       })
+    }
+    const summoned = (['player', 'enemy'] as const).flatMap((team) =>
+      calledUnit(setup, team),
+    )
+    if (summoned.length > 0)
+      state.reinforcements = [...(state.reinforcements ?? []), ...summoned]
+    if (state.reinforcements) {
       const ids = [
         ...state.units,
         ...state.reinforcements.map(({ unit }) => unit),
@@ -486,6 +559,7 @@ export function createEngine(db: Database): Engine {
       delete state.usedByTeam
       reinforce(state, events)
     }
+    callUnits(state, events)
     for (const unit of state.units) {
       if (state.phase === 'player') {
         unit.combats = { own: 0, foe: 0 }
@@ -500,7 +574,10 @@ export function createEngine(db: Database): Engine {
       unit.usedThisTurn = unit.usedThisTurn.filter(
         (key) => !key.endsWith(PER_PHASE),
       )
-      if (unit.team !== state.phase) continue
+      if (unit.team !== state.phase) {
+        delete unit.extraAction
+        continue
+      }
       unit.acted = false
       unit.cantoUsed = false
       unit.bonuses = zero()
@@ -508,16 +585,24 @@ export function createEngine(db: Database): Engine {
     }
     for (const vein of state.veins) if (vein.team === state.phase) vein.turns--
     state.veins = state.veins.filter((v) => v.turns > 0)
-    const run = (own: When[], foe: When[], hurt?: Hurt[]) =>
+    const run = (
+      own: When[],
+      foe: When[],
+      hurt?: Hurt[],
+      others: Moment[] = [],
+    ) =>
       runMoment(
         state,
         events,
-        state.units.flatMap((unit) =>
-          (unit.team === state.phase ? own : foe).map((when) => ({
-            unit,
-            when,
-          })),
-        ),
+        [
+          ...state.units.flatMap((unit) =>
+            (unit.team === state.phase ? own : foe).map((when) => ({
+              unit,
+              when,
+            })),
+          ),
+          ...others,
+        ],
         { hurt },
       )
     const stopped = state.units.filter(
@@ -529,7 +614,10 @@ export function createEngine(db: Database): Engine {
       ['turn_start', 'phase_start'],
       ['phase_start', 'foe_phase_start'],
       veinDamage(state),
+      structureMoments(state, world(state)),
     )
+    const shot = catapultTargets(state, canBeDestroyed)
+    if (shot) removeStructures(state, shot.gone, shot.by, shot.by, events)
     run(
       ['turn_start_late', 'phase_start_late'],
       ['phase_start_late', 'foe_phase_start_late'],
@@ -545,22 +633,86 @@ export function createEngine(db: Database): Engine {
         freed.map((unit) => ({ unit, when: 'turn_start' })),
         { only: ['heal', 'hurt'] },
       )
+    closeFence(state, events)
+  }
+
+  /** Safety Fence: the turn of the defenders is over before they act, whatever protects their actions. */
+  function closeFence(state: BattleState, events: BattleEvent[]) {
+    if (!state.raid) return
+    const w = world(state)
+    const m = movement(state)
+    const fence = closedFence(state, (raider) =>
+      w
+        .foes(raider)
+        .some((foe) =>
+          m
+            .destinations(foe)
+            .some(({ to }) => w.canHit(foe, to, raider.position)),
+        ),
+    )
+    if (!fence) return
+    for (const unit of w.living) {
+      if (unit.team !== 'enemy' || unit.acted) continue
+      finishAction(unit)
+      unit.timesActed!--
+      events.push({
+        type: 'action_ended',
+        unit: unit.id,
+        skillId: fence.name,
+      })
+    }
+  }
+
+  /** The heroes of the Calling Circles, on the circle or on the nearest free space; without any, they never come. */
+  function callUnits(state: BattleState, events: BattleEvent[]) {
+    const { phase, turn } = state
+    const isDue = (r: { turn: number; unit: UnitState; calledBy?: string }) =>
+      r.calledBy !== undefined && r.unit.team === phase && r.turn <= turn
+    const due = state.reinforcements?.filter(isDue) ?? []
+    if (due.length === 0) return
+    state.reinforcements = state.reinforcements!.filter((r) => !isDue(r))
+    if (state.reinforcements.length === 0) delete state.reinforcements
+    for (const { unit, calledBy } of due) {
+      // its team already lost
+      if (!state.units.some((u) => u.team === phase && u.hp > 0)) continue
+      const m = movement(state)
+      const free = spacesOf(state.map, (p) => m.canStay(unit, p))
+      const at = arrival(state, unit.position, free)
+      if (!at) continue
+      unit.position = { ...at }
+      if (phase === 'player') unit.extraAction = calledBy!
+      state.units.push(unit)
+      events.push({ type: 'reinforcement', unit: unit.id, at: { ...at } })
+    }
+  }
+
+  /** The other action of a unit which came on a Calling Circle, unless its skills already gave one. */
+  function useExtraAction(unit: UnitState, events: BattleEvent[]) {
+    const skillId = unit.extraAction
+    if (!skillId || !unit.acted || unit.hp <= 0) return
+    delete unit.extraAction
+    unit.acted = false
+    const by = unit.id
+    events.push({ type: 'another_action', unit: unit.id, by, skillId })
   }
 
   /** The enemies which come on this turn, or could not come before. */
   function reinforce(state: BattleState, events: BattleEvent[]) {
     const isFree = ({ position }: UnitState) =>
       state.units.every((u) => u.hp <= 0 || distance(u.position, position) > 0)
-    state.reinforcements = state.reinforcements?.filter(({ turn, unit }) => {
-      if (turn > state.turn || !isFree(unit)) return true
-      state.units.push(unit)
-      events.push({
-        type: 'reinforcement',
-        unit: unit.id,
-        at: { ...unit.position },
-      })
-      return false
-    })
+    state.reinforcements = state.reinforcements?.filter(
+      ({ turn, unit, calledBy }) => {
+        if (calledBy) return true
+        if (turn > state.turn || !isFree(unit)) return true
+        state.units.push(unit)
+        events.push({
+          type: 'reinforcement',
+          unit: unit.id,
+          at: { ...unit.position },
+        })
+        return false
+      },
+    )
     if (!state.reinforcements?.length) delete state.reinforcements
   }
 
@@ -602,7 +754,7 @@ export function createEngine(db: Database): Engine {
   function runMoment(
     state: BattleState,
     events: BattleEvent[],
-    moments: { unit: UnitState; when: When; foe?: UnitState }[],
+    moments: Moment[],
     {
       combat,
       hurt = [],
@@ -637,7 +789,8 @@ export function createEngine(db: Database): Engine {
       hp.set(unit, { delta: -value, by, skillId })
 
     type Turn = { unit: UnitState; when: When; foe?: UnitState; rules: Rule[] }
-    const turns = moments.flatMap(({ unit, when, foe }): Turn[] => {
+    const turns = moments.flatMap(({ unit, when, foe, rules: own }): Turn[] => {
+      if (own) return [{ unit, foe, when, rules: own }]
       if (foe && when === 'after_combat')
         return [{ unit, foe, when, rules: w.combatRules(unit, foe) }]
       const rules = w
@@ -2138,14 +2291,25 @@ export function createEngine(db: Database): Engine {
     skillId: string,
     events: BattleEvent[],
   ) {
-    const { raid, map } = state
-    if (!raid) return
-    const gone = razed(raid, which, unit.position)
+    if (!state.raid) return
+    const gone = razed(state.raid, which, unit.position)
+    removeStructures(state, gone, unit.id, skillId, events)
+  }
+
+  function removeStructures(
+    state: BattleState,
+    gone: RaidStructure[],
+    by: string,
+    skillId: string,
+    events: BattleEvent[],
+  ) {
+    const { map } = state
+    const raid = state.raid!
     raid.structures = raid.structures.filter((s) => !gone.includes(s))
     for (const { name, at } of gone) {
       map.terrain[at.y]![at.x] = 'plain'
       const type = 'structure_destroyed'
-      events.push({ type, by: unit.id, skillId, name, at: { ...at } })
+      events.push({ type, by, skillId, name, at: { ...at } })
     }
   }
 
@@ -2367,6 +2531,7 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
   ) {
     endStyle(state, unit, events)
+    useExtraAction(unit, events)
     if (unit.hp > 0 && unit.acted && !unit.cantoUsed)
       curbCanto(state, unit, made, events)
     const to =
@@ -2603,7 +2768,10 @@ export function createEngine(db: Database): Engine {
     if (state.canto) return `${state.canto.unit} has to end its Canto`
     if (state.cadenza)
       return `${state.cadenza.unit} has to use its Cadenza, or give it up`
-    if (unit.duoUsed) return `${id} has already used its Duo Skill`
+    if (unit.duoUsed && !isIndulged(state, unit))
+      return `${id} has already used its Duo Skill`
+    if (isHindered(state, unit))
+      return `Duo's Hindrance stops the Duo Skill of ${id}`
     const w = world(state)
     // "those skills can be used after unit has acted"
     if (!unit.acted && w.style(unit))
@@ -2810,6 +2978,7 @@ export function createEngine(db: Database): Engine {
         const error = duoError(state, unit)
         if (error) throw new IllegalActionError(error)
         const skillId = unit.duoSkill!
+        recordDuo(state, unit, unit.duoUsed)
         unit.duoUsed = true
         events.push({ type: 'duo', unit: unit.id, skillId })
         const before = positionsOf(state)
@@ -2835,6 +3004,9 @@ export function createEngine(db: Database): Engine {
           `unknown action: ${JSON.stringify(action satisfies never)}`,
         )
     }
+    // the actions which end without Canto: a move, a cancelled attack, a trap
+    if (!state.canto && !state.cadenza)
+      for (const unit of state.units) useExtraAction(unit, events)
     return { state, events }
   }
 

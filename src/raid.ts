@@ -1,4 +1,5 @@
-/** Aether Raids: the structures and the traps, as far as the skills are about them. */
+/** Aether Raids: the structures and the traps of the map. What the structures do is in structures.ts. */
+import { baseName, CIRCLE, hasLevel } from './structures.js'
 import type {
   BattleMap,
   BattleSetup,
@@ -31,7 +32,7 @@ export const trapPower = (trap: RaidTrap): number =>
   TRAP_POWER[trap.kind][trapLevel(trap) - 1]!
 
 export const canBeDestroyed = ({ name }: RaidStructure): boolean =>
-  !/^(Fortress|Escape Ladder)\b/.test(name)
+  !/^(Fortress|Escape Ladder|Calling Circle)\b/.test(name)
 
 /** Why these structures and traps cannot be on the map. */
 function raidError(raid: RaidState, map: BattleMap): string | null {
@@ -44,6 +45,8 @@ function raidError(raid: RaidState, map: BattleMap): string | null {
     return 'two structures or traps are on the same space'
   if (raid.traps.some((trap) => trapPower(trap) === undefined))
     return 'a trap has no such level'
+  const wrong = raid.structures.find((s) => !hasLevel(s))
+  if (wrong) return `${wrong.name} has no level ${wrong.level}`
   return null
 }
 
@@ -63,6 +66,8 @@ export function createRaid(
   const error = raidError(raid, map)
   if (error) return { error }
   for (const structure of structures) {
+    // the units can stand on it
+    if (baseName(structure) === CIRCLE) continue
     const { x, y } = structure.at
     map.terrain[y]![x] = canBeDestroyed(structure) ? 'breakable' : 'wall'
   }

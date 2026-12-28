@@ -397,8 +397,7 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 - "Enemy phase" and "enemy turn 1", in the skills of a defender, are those of the raiders (敵軍１ターン目): a beast which
   meets its conditions transforms before the raiders play.
 - The structures stop the units, and one hit of the other team breaks them, except the Fortress and the Escape Ladder
-  (game files). A skill about "defensive structures" does not count the ones which are destroyed. Their own effects are
-  not simulated.
+  (game files). A skill about "defensive structures" does not count the ones which are destroyed.
 - A [trap](https://feheroes.fandom.com/wiki/Traps) triggers when a raider ends a movement on it: its own, or the one an
   Assist, a combat or a skill makes it do, once all the movements are over. A defender never triggers it.
   - Its action ends, without attack, Assist, Canto or "after unit acts" effect. A trap works once.
@@ -408,6 +407,33 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
 - The effects "after combat for unit or allies" which destroy the Safety Fence (O) trigger after any combat, since the
   team is always in it, even when the owner is defeated.
 - The turn limit is only shown: the engine does not end the battle.
+
+### What the structures do
+
+Sources: the texts and the values by level of the game files, the pages of the
+[structures](https://feheroes.fandom.com/wiki/Category:Aether_Raids_structures) and the
+[notice](<https://feheroes.fandom.com/wiki/Feh_Channel_Supplement:_About_the_New_Aether_Raids_Structure_-_Calling_Circle_(Notification)>)
+about the Calling Circle. (O) structures act at the start of the turn of the raiders, (D) ones at the start of the turn
+of the defenders, together with the skills "at start of turn". Skills which stop damage outside combat, penalties or
+healing work on them too.
+
+- Fortress: +4 to Atk/Spd/Def/Res for each level above the Fortress of the other team.
+- Bolt Tower: damage on turn 3, 1 HP is left. Panic Manor: Panic on foes with few enough HP. Both on 3 columns, and only
+  3 rows away for (D).
+- Tactics Room: Gravity on foes with a bow, dagger, magic or staff and few enough HP. (O): its column; (D): as above.
+- Healing Tower: (O) 5 columns and 3 rows, from its own row up; (D) 5×5 around it.
+- Schools: penalty on the foes of a movement type in 3 columns. Bright and Dark Shrine: penalty on the foe with the
+  highest total of Atk + Spd, or Def + Res.
+- Catapult: destroys the structures of the other team in its column, when their level is not higher than its own.
+- Safety Fence (O): until turn 1 or 2, once the skills "at start of turn" of the defenders are over, their turn ends if
+  all the raiders are outside their danger area or in the 7×2 area above the fence. What protects an action does not
+  prevent it.
+- Duo's Hindrance: until turn 3 to 7, the raiders cannot use Duo or Harmonized Skills while a Duo or Harmonized Hero of
+  the defense is alive.
+- Duo's Indulgence: until turn 3 to 7, the first Duo or Harmonized Skill used can be used again, on a later turn.
+- Calling Circle: a hero comes on it on turn 3, or on a free space nearby without a trap. It has the effect of two
+  Dragonflowers for each merge of a Mythic Hero in season which calls it (version 9.0.0 or later; Light or Astra for the
+  raiders, Dark or Anima for the defenders). The one of the raiders has another action on this turn. Not in Chaos season.
 
 ## Reinforcements
 
@@ -450,6 +476,14 @@ The sources above do not settle these points:
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
   (around the space of the combat here);
+- Safety Fence (O): whether the raiders can be some outside the danger area, the others in the area of the fence (they can
+  here);
+- whether a Shrine lowers the stats of all the foes with the same highest total (it does here), and whether this total
+  has the bonuses and penalties shown on the map (it does here);
+- whether the other action of a hero called by a Calling Circle comes before Canto (it does here), and whether a trap
+  leaves it (it does here);
+- which free space a called hero takes when several are as near of the Calling Circle;
+- whether a Fortress gives stats when the other team has none (it does not here);
 - whether Share Spoils+ is counted for each team (it is here), and whether the effects written in the same sentence as
   another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
 - whether the Style of Light Eternal takes its use of the other action before Canto (it does here: after two of them,

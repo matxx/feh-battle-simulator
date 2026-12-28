@@ -121,13 +121,15 @@ export interface BattleMap {
 export type RaidSeason = Element | 'Chaos'
 
 export interface RaidStructure {
-  /** Its name in the game: `Safety Fence (O)`. Nothing destroys a `Fortress` or an `Escape Ladder`. */
+  /** Its name in the game: `Safety Fence (O)`. Nothing destroys a `Fortress`, an `Escape Ladder` or a `Calling Circle`. */
   name: string
   /** `offense`: of the raiders. */
   side: 'offense' | 'defense'
   at: Position
   /** Only a `structure` counts for the skills which count them. Default: `structure`. */
   kind?: 'structure' | 'resource' | 'ornament'
+  /** Default: the highest one. */
+  level?: number
 }
 
 export type TrapKind = 'Bolt' | 'Heavy' | 'Hex'
@@ -147,6 +149,10 @@ export interface RaidSetup {
   chaos?: boolean
   structures?: RaidStructure[]
   traps?: RaidTrap[]
+  /** The hero of the reinforcement slot of each side: it comes on turn 3, on the Calling Circle of its side. */
+  reinforcements?: Partial<
+    Record<RaidStructure['side'], Omit<UnitSetup, 'position'>>
+  >
 }
 
 export interface RaidState {
@@ -157,6 +163,8 @@ export interface RaidState {
   structures: RaidStructure[]
   /** `spent`: triggered, disarmed or found to be a decoy. */
   traps: (RaidTrap & { spent?: boolean })[]
+  /** The first Duo or Harmonized Skill of the raiders; `again`: used a second time with Duo's Indulgence. */
+  firstDuo?: { unit: string; turn: number; again?: boolean }
 }
 
 export interface BattleSetup {
@@ -169,7 +177,7 @@ export interface BattleSetup {
    * its own team only. Default: false.
    */
   arena?: boolean
-  /** Aether Raids: its structures stop the units, but do nothing else. */
+  /** Aether Raids, with its structures and its traps. */
   aetherRaids?: RaidSetup
   /** At most one for each unit. */
   supports?: AllySupport[]
@@ -245,6 +253,8 @@ export interface UnitState {
   usedThisTurn: string[]
   /** The first turn when a skill which has to rest works again, by skill. */
   readyAt?: Record<string, number>
+  /** A Calling Circle gives it another action on this turn. */
+  extraAction?: string
 }
 
 /** A Divine Vein on a space. */
@@ -312,8 +322,13 @@ export interface BattleState {
   usedOnMap?: Partial<Record<Team, string[]>>
   /** The effects limited to some uses per turn for a whole team, those of this turn. */
   usedByTeam?: Partial<Record<Team, string[]>>
-  /** The enemies still to come, once their space is free. */
-  reinforcements?: { turn: number; unit: UnitState }[]
+  /** The units still to come. The enemies wait until their space is free. */
+  reinforcements?: {
+    turn: number
+    unit: UnitState
+    /** The Calling Circle it comes on, for either team; otherwise it is an enemy. */
+    calledBy?: string
+  }[]
   /** The teams which lost a unit during this phase. */
   defeats?: Team[]
   /** The combats of this phase. */
@@ -539,7 +554,7 @@ export type BattleEvent =
       becomes: string | null
     }
   | { type: 'defeated'; unit: string }
-  /** By a skill; `broken` when a unit hits it. */
+  /** By a skill, or by the Catapult whose name is `by`; `broken` when a unit hits it. */
   | {
       type: 'structure_destroyed'
       by: string
