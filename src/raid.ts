@@ -19,6 +19,9 @@ const TRAP_POWER: Record<TrapKind, number[]> = {
   Heavy: [40, 45, 50, 55, 60],
   Hex: [40, 45, 50, 55, 60, 65],
 }
+export const TRAP_LEVELS = Object.fromEntries(
+  Object.entries(TRAP_POWER).map(([kind, levels]) => [kind, levels.length]),
+) as Record<TrapKind, number>
 /** Around the trap, for both teams. */
 export const TRAP_REACH: Record<TrapKind, number> = {
   Bolt: 3,

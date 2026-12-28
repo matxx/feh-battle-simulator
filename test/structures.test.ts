@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   createEngine,
+  RAID_STRUCTURES,
+  TRAP_LEVELS,
   type BattleSetup,
   type BattleState,
   type RaidSetup,
@@ -427,5 +429,25 @@ describe.skipIf(!available)('the structures of Aether Raids', () => {
     expect(() =>
       start([unit('a', 0, 0)], [far()], [structure('Fortress (D)', 0, 7, 6)]),
     ).toThrow('no level 6')
+  })
+
+  it('accepts every structure and trap of the lists, at their highest level only', () => {
+    const players = [unit('a', 0, 0)]
+    const foes = [unit('b', 5, 7)]
+    for (const { levels, ...listed } of RAID_STRUCTURES) {
+      const at = { x: 3, y: 3 }
+      const place = (level: number) =>
+        start(players, foes, [{ ...listed, at, level }])
+      expect(place(levels).raid!.structures).toHaveLength(1)
+      if (levels > 1) expect(() => place(levels + 1)).toThrow(listed.name)
+    }
+    for (const kind of ['Bolt', 'Heavy', 'Hex'] as const) {
+      const place = (level: number) =>
+        start(players, foes, [], {
+          traps: [{ kind, level, at: { x: 3, y: 3 } }],
+        })
+      expect(place(TRAP_LEVELS[kind]).raid!.traps).toHaveLength(1)
+      expect(() => place(TRAP_LEVELS[kind] + 1)).toThrow('level')
+    }
   })
 })

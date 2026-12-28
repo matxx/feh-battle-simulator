@@ -90,6 +90,7 @@ others are defeated.
 side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids, the team `enemy` defends. Without it,
   the effects about Aether Raids do nothing. The structures act on their own at the start of the turns; their `level` is
   the highest one by default. `reinforcements: { offense, defense }` holds the heroes the Calling Circles call.
+  `RAID_STRUCTURES` and `TRAP_LEVELS` list what can be placed, with the highest levels.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
 - `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
   `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.

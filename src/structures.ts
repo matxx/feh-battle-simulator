@@ -57,6 +57,36 @@ export const CIRCLE = 'Calling Circle'
 export const baseName = ({ name }: RaidStructure): string =>
   name.replace(/ \([OD]\)$/, '')
 
+/** Those a side can place, with their name in the game; `levels`: the highest one, 1 when the level changes nothing. */
+export const RAID_STRUCTURES: (Pick<RaidStructure, 'name' | 'side' | 'kind'> & {
+  levels: number
+})[] = (['offense', 'defense'] as const).flatMap((side) => {
+  const suffix = side === 'offense' ? '(O)' : '(D)'
+  const only =
+    side === 'offense'
+      ? ['Safety Fence (O)', "Duo's Indulgence", 'Escape Ladder (O)']
+      : ["Duo's Hindrance"]
+  const both = Object.keys(POWER).filter(
+    (name) => name !== 'Safety Fence' && !name.startsWith("Duo's"),
+  )
+  const names = [...both.map((name) => `${name} ${suffix}`), ...only]
+  return [
+    ...[...names, `${CIRCLE} ${suffix}`].map((name) => ({
+      name,
+      side,
+      levels: POWER[name.replace(/ \([OD]\)$/, '')]?.length ?? 1,
+    })),
+    ...(side === 'defense'
+      ? ['Aether Fountain', 'Aether Amphorae'].map((name) => ({
+          name,
+          side,
+          kind: 'resource' as const,
+          levels: 1,
+        }))
+      : []),
+  ]
+})
+
 export const teamOf = ({ side }: RaidStructure): Team =>
   side === 'offense' ? 'player' : 'enemy'
 
