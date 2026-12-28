@@ -1,4 +1,4 @@
-/** Checks on the real files; skipped where feh-data or feh-skill-effects is not checked out. */
+/** Checks on the real files; skipped where feh-data or feh-data-builder is not checked out. */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -9,7 +9,7 @@ import { defaultPaths, loadDatabase } from '../src/node.js'
 import { unsupportedPart } from '../src/supported.js'
 
 /**
- * In-combat stats typed as permanent by feh-skill-effects. When this list fails because a skill is fixed there,
+ * In-combat stats typed as permanent by feh-data-builder. When this list fails because a skill is fixed there,
  * remove it from here; never add a workaround in the engine.
  */
 const KNOWN_PARSER_ERRORS: string[] = []

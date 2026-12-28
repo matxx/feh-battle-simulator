@@ -1,4 +1,4 @@
-/** The effects of the Emblem Heroes, with those of the game; skipped where feh-data or feh-skill-effects is not checked out. */
+/** The effects of the Emblem Heroes, with those of the game; skipped where feh-data or feh-data-builder is not checked out. */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'

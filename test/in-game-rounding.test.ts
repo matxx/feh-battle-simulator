@@ -5,7 +5,7 @@
  * Played on 2026-12-27 on a test of Aether Raids defenses, with as few skills as possible. Every number expected here is
  * one read in the game. When this file fails, the simulator is wrong, not the numbers.
  *
- * Skipped where feh-data or feh-skill-effects is not checked out.
+ * Skipped where feh-data or feh-data-builder is not checked out.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

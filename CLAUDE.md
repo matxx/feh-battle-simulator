@@ -2,9 +2,9 @@
 
 ## Skill effects
 
-- Skill effects come from feh-skill-effects. Never write a workaround here for something it gets wrong, leaves as text
+- Skill effects come from feh-data-builder. Never write a workaround here for something it gets wrong, leaves as text
   or does not type: no parsing of descriptions or `text` nodes, no correction of its output, no guess from context.
-- Fix the problem in feh-skill-effects directly: the two repositories are worked on together. Its `grammar` skill
+- Fix the problem in feh-data-builder directly: the two repositories are worked on together. Its `grammar` skill
   describes the work loop, and its passive stats check must stay at 100%.
 - Until it is fixed, the part concerned goes to `ignored`: never execute an effect that is not fully understood.
 - The projects are published in any order. `src/vocabulary.ts` is what the engine knows: anything else goes to `ignored`.

@@ -1,4 +1,4 @@
-/** Divine Veins. The definitions are the ones feh-skill-effects gives. */
+/** Divine Veins. The definitions are the ones feh-data-builder gives. */
 import { describe, expect, it } from 'vitest'
 import type {
   BattleMap,

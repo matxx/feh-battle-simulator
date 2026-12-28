@@ -10,7 +10,7 @@
  * ones with Canto attacked. What is played here is one of the orders which give the HP and the cooldowns seen at the
  * start of the next turn.
  *
- * Skipped where feh-data or feh-skill-effects is not checked out.
+ * Skipped where feh-data or feh-data-builder is not checked out.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

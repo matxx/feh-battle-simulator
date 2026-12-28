@@ -1,5 +1,5 @@
 /**
- * Add what the export of feh-skill-effects contains to src/vocabulary.ts.
+ * Add what the export of feh-data-builder contains to src/vocabulary.ts.
  *
  * Read the diff before the commit: each new line is something the engine executes from now on, so it has to handle it.
  * Lines are never removed here: remove those the engine no longer handles by hand.

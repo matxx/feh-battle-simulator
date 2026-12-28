@@ -13,7 +13,7 @@ type Sentence = Record<string, any>
 export const skillsRaw: RawSkill[] = []
 const effectsRaw: any[] = []
 
-/** Register a skill; its effects are written as feh-skill-effects exports them. */
+/** Register a skill; its effects are written as feh-data-builder exports them. */
 export function skill(
   id: string,
   raw: Partial<RawSkill>,
