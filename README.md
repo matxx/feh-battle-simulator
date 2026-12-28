@@ -134,8 +134,8 @@ something the engine executes from then on. Never add a line the engine does not
 ## Development
 
 Node 22. `npm test`, `npm run typecheck`, `npm run prettier`. `test/wiki.test.ts` replays the worked examples of the
-wiki; `test/in-game.test.ts` replays a map played in the game and compares every number; `test/real-data.test.ts` runs
-every hero. The last two are skipped when the data is not there.
+wiki; `test/in-game/` replays maps and forecasts seen in the game and compares every number; `test/real-data.test.ts`
+runs every hero. The last two are skipped when the data is not there.
 
 | File                              | Content                            |
 | --------------------------------- | ---------------------------------- |

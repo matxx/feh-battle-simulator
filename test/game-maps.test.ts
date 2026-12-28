@@ -31,7 +31,7 @@ describe.skipIf(!available)('maps of the game', () => {
       .join(', '),
   ]
 
-  // the numbers and the names are those of in-game.test.ts, read in the game
+  // the numbers and the names are those of in-game/skill-studies/338.test.ts, read in the game
   it('gives the units of Skill Studies 338', () => {
     const { player, enemy, reinforcements, starts, leftOut } = readGameMap(
       maps.PB338!,

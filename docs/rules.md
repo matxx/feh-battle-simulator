@@ -466,10 +466,10 @@ Sources: the terrains and the help of the game files, [Rival Domains](https://fe
 
 ## Tested in the game
 
-`test/in-game.test.ts` replays a whole map played in the game (Skill Studies 338): the stats of every unit at the start
-of three turns, and the nine forecasts of the player.
+`test/in-game/skill-studies/338.test.ts` replays a whole map played in the game (Skill Studies 338): the stats of every
+unit at the start of three turns, and the nine forecasts of the player.
 
-`test/in-game-rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
+`test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
 ## To confirm in the game

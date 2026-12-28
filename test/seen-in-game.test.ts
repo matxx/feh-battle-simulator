@@ -1,4 +1,7 @@
-/** Rules found by comparing with the game, one by one. The whole map is replayed in `in-game.test.ts`. */
+/**
+ * Rules found by comparing with the game, one by one.
+ * The whole map is replayed in `in-game/skill-studies/338.test.ts`.
+ */
 import { describe, expect, it } from 'vitest'
 import type { BattleSetup, UnitSetup } from '../src/index.js'
 import { duel, engineWith, skill } from './fixtures.js'
@@ -201,7 +204,7 @@ describe('reinforcements', () => {
   })
 })
 
-// the wiki adds them up before rounding; the forecasts of the game are in `in-game-rounding.test.ts`
+// the wiki adds them up before rounding; the forecasts of the game are in `in-game/rounding.test.ts`
 it('rounds each fixed damage before adding them', () => {
   const quarter = (slot: string) =>
     combat(

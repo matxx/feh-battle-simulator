@@ -23,8 +23,8 @@ import {
   type CombatForecast,
   type SkillSet,
   type UnitSetup,
-} from '../src/index.js'
-import { defaultPaths, loadDatabase } from '../src/node.js'
+} from '../../../src/index.js'
+import { defaultPaths, loadDatabase } from '../../../src/node.js'
 
 const paths = defaultPaths()
 const available =

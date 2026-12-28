@@ -10,8 +10,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createEngine, type SkillSet } from '../src/index.js'
-import { defaultPaths, loadDatabase } from '../src/node.js'
+import { createEngine, type SkillSet } from '../../src/index.js'
+import { defaultPaths, loadDatabase } from '../../src/node.js'
 
 const paths = defaultPaths()
 const available =
