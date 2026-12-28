@@ -389,6 +389,9 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   after combat, and its movement left is 0 for Canto.
 - "Cannot be used on the first turn": from the turn 2.
 - A unit with a Style can only use its Duo or Harmonized Skill after its action.
+- The Style of Light Eternal takes one of the two uses of its other action as soon as it is used, before Canto
+  ([notes](https://feheroes.fandom.com/wiki/Light_Eternal)): after two of them, Canto does not give another action.
+  `reach` gives the number of `uses` left.
 
 ## Aether Raids
 
@@ -440,6 +443,27 @@ healing work on them too.
 They come at the start of the player phase of their turn, before the skills "at start of turn", which already see them
 (seen in game).
 
+Legendary and Mythic Heroes give them nothing ([source](https://feheroes.fandom.com/wiki/Reinforcements)).
+
+## Rival Domains
+
+Sources: the terrains and the help of the game files, [Rival Domains](https://feheroes.fandom.com/wiki/Rival_Domains),
+[Camp](https://feheroes.fandom.com/wiki/Camp), [Fortress](https://feheroes.fandom.com/wiki/Fortress),
+[Sigils](https://feheroes.fandom.com/wiki/Sigils) and
+[Reinforcements](https://feheroes.fandom.com/wiki/Reinforcements).
+
+- A map with fortresses or camps is enough. They are defensive terrain, only the units of their team can enter them, and
+  they restore 10 HP to the one inside at the start of its turn.
+- One hit removes 1 HP, when no unit is inside. A camp changes sides after two hits and has 2 HP again. A fortress falls
+  after three: `domains.winner` tells who won. As for the limit of 10 turns, the engine does not end the battle.
+- From a base (fortress or camp) of its team, or next to it, a unit can warp to another one or next to it. No skill
+  stops this warp.
+- `brigades`: when the turn of a team ends, its next heroes come on its fortress or next to it, on the free spaces, up to
+  as many units as at the start. The brigade goes round: a defeated hero comes back with all its HP, in its order.
+- These heroes get nothing from Legendary and Mythic Heroes.
+- The Divine Veins which exclude the "warp spaces in Rival Domains" are not applied on the bases, nor next to them.
+- The score, and Grand Conquests or Relay Defense, are not simulated.
+
 ## Tested in the game
 
 `test/in-game.test.ts` replays a whole map played in the game (Skill Studies 338): the stats of every unit at the start
@@ -476,6 +500,9 @@ The sources above do not settle these points:
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
   (around the space of the combat here);
+- Rival Domains: which of the free spaces around the fortress a hero takes (the fortress first here, then from the top
+  and from the right), how many enemies can be on the map (as many as at the start here), and whether a unit can warp
+  between two bases with Canto (it can here, within the distance of its Canto);
 - Safety Fence (O): whether the raiders can be some outside the danger area, the others in the area of the fence (they can
   here);
 - whether a Shrine lowers the stats of all the foes with the same highest total (it does here), and whether this total
@@ -486,8 +513,6 @@ The sources above do not settle these points:
 - whether a Fortress gives stats when the other team has none (it does not here);
 - whether Share Spoils+ is counted for each team (it is here), and whether the effects written in the same sentence as
   another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
-- whether the Style of Light Eternal takes its use of the other action before Canto (it does here: after two of them,
-  Canto does not give another action);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
 - whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);

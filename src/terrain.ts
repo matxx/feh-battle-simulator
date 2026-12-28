@@ -1,5 +1,5 @@
 /** The spaces of a map. Costs and defense are those of the game files (`SRPG/Move`, `SRPG/Terrain`). */
-import type { BattleMap, MoveType, Position, Terrain } from './types.js'
+import type { Base, BattleMap, MoveType, Position, Terrain } from './types.js'
 
 interface TerrainInfo {
   /** Movement spent to enter the space, null when the unit cannot. */
@@ -8,6 +8,8 @@ interface TerrainInfo {
   defense: number
   /** What is left after a hit, for the structures which break. */
   broken?: Terrain
+  /** Only the units of this team can enter it. */
+  base?: Pick<Base, 'kind' | 'team'>
 }
 
 const costs = (
@@ -22,6 +24,12 @@ const TRENCH = costs(1, 1, 3, 1)
 const FLYING = costs(null, null, null, 1)
 const NONE = costs(null, null, null, null)
 
+const base = (kind: Base['kind'], team: Base['team']): TerrainInfo => ({
+  cost: PLAIN,
+  defense: 30,
+  base: { kind, team },
+})
+
 export const TERRAINS: Record<Terrain, TerrainInfo> = {
   plain: { cost: PLAIN, defense: 0 },
   forest: { cost: FOREST, defense: 0 },
@@ -34,6 +42,10 @@ export const TERRAINS: Record<Terrain, TerrainInfo> = {
   defensive: { cost: PLAIN, defense: 30 },
   defensive_forest: { cost: FOREST, defense: 30 },
   defensive_trench: { cost: TRENCH, defense: 30 },
+  player_fortress: base('fortress', 'player'),
+  enemy_fortress: base('fortress', 'enemy'),
+  player_camp: base('camp', 'player'),
+  enemy_camp: base('camp', 'enemy'),
 }
 
 /** By `index` in the terrain file of the game. The others are only in modes which are not simulated. */
@@ -65,6 +77,10 @@ const GAME_TERRAINS: Record<number, Terrain> = {
   24: 'defensive_trench',
   25: 'defensive_trench',
   26: 'water',
+  27: 'player_fortress',
+  28: 'enemy_fortress',
+  29: 'player_camp',
+  30: 'enemy_camp',
   35: 'plain',
   36: 'plain',
   37: 'plain',

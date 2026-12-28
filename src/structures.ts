@@ -197,39 +197,52 @@ function effectsOf(w: World, s: RaidStructure): Effect[] {
   }
 }
 
-/** The structures of the team whose turn starts, as units with these rules, for `runMoment`. */
-export function structureMoments(
+/** What acts at a moment outside combat: `rules` instead of those of the unit. */
+export interface Moment {
+  unit: UnitState
+  when: When
+  foe?: UnitState
+  rules?: Rule[]
+}
+
+/** A structure as a unit with these effects, for `runMoment`. */
+export function standIn(
   state: BattleState,
-  w: World,
-): { unit: UnitState; when: When; rules: Rule[] }[] {
+  name: string,
+  at: Position,
+  effects: Effect[],
+): Moment[] {
   const model = state.units.find((u) => u.team === state.phase)
-  if (!state.raid || !model) return []
-  return state.raid.structures
-    .filter((s) => teamOf(s) === state.phase)
-    .map((s) => ({
+  if (!model) return []
+  const when = 'turn_start'
+  return [
+    {
       unit: {
         ...structuredClone(model),
-        id: s.name,
-        name: s.name,
+        id: name,
+        name,
         skills: {},
         emblemSkill: null,
         duoSkill: null,
         chosenPower: false,
         partner: null,
-        position: s.at,
+        position: at,
         hp: 1,
         positiveStatuses: [],
         negativeStatuses: [],
         usedThisTurn: [],
       },
-      when: 'turn_start' as const,
-      rules: effectsOf(w, s).map((effect) => ({
-        skillId: s.name,
-        when: 'turn_start' as const,
-        if: [],
-        effect,
-      })),
-    }))
+      when,
+      rules: effects.map((effect) => ({ skillId: name, when, if: [], effect })),
+    },
+  ]
+}
+
+/** What the structures of the team whose turn starts do. */
+export function structureMoments(state: BattleState, w: World): Moment[] {
+  return (state.raid?.structures ?? [])
+    .filter((s) => teamOf(s) === state.phase)
+    .flatMap((s) => standIn(state, s.name, s.at, effectsOf(w, s)))
 }
 
 /** What the Catapult of the team whose turn starts destroys. */

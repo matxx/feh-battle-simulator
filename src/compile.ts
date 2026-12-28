@@ -599,6 +599,8 @@ export type Effect =
       /** Not on the spaces of foes, or on structures which break. */
       notOnFoes: boolean
       notOnBreakable: boolean
+      /** Not on the fortresses and camps, nor next to them. */
+      notOnWarps?: boolean
       notOnVein?: string
     }
   | MapEffect
@@ -1226,7 +1228,7 @@ const HARMLESS_NOTES = [
   // the nearest allies: the highest value of each stat
   /^if multiple allies meet the above conditions, only highest value applied$/,
   /^stacks with other damage reduction effects, like that from ?【Deep Star】$/,
-  // Rival Domains are not simulated
+  // read as data by the parser
   /^excludes warp spaces in Rival Domains$/,
   // read as data, or always so here
   /^once per map$/,
@@ -2671,6 +2673,7 @@ class Compiler {
           turns: node.turns,
           notOnFoes: without('foes'),
           notOnBreakable: without('destructible'),
+          ...(without('warp_spaces') && { notOnWarps: true }),
           ...(node.exclude_vein && { notOnVein: node.exclude_vein }),
         })
       }

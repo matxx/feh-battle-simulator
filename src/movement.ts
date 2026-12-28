@@ -1,4 +1,5 @@
 /** Where a unit can go: its movement, the skills which change it, warps and Canto. */
+import { baseWarps } from './domains.js'
 import {
   isOfClass,
   type AssistUsage,
@@ -265,7 +266,8 @@ export class Movement {
     moveType = this.world.hero(unit).moveType,
   ): number | null {
     if (this.world.isIced(unit, p)) return null
-    return terrainAt(this.map, p).cost[moveType]
+    const { cost, base } = terrainAt(this.map, p)
+    return base && base.team !== unit.team ? null : cost[moveType]
   }
 
   /** Free, and a space the unit can stand on. */
@@ -500,7 +502,8 @@ export class Movement {
 
   private warps(unit: UnitState): Position[] {
     const usual: Position[] = []
-    const sure: Position[] = []
+    // "warp effects from structures" are not stopped either
+    const sure: Position[] = baseWarps(this.map, unit)
     for (const { effect: e, skillId } of this.found(unit, 'warp')) {
       const found = this.unstoppable(unit, skillId) ? sure : usual
       if (e.around) {

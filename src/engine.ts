@@ -71,6 +71,14 @@ import {
   trapLevel,
   trapPower,
 } from './raid.js'
+import {
+  baseMoments,
+  createDomains,
+  deploySpaces,
+  foeBase,
+  hitBase,
+  isWarpSpace,
+} from './domains.js'
 import { findSavior, type SaviorUse } from './savior.js'
 import {
   arrival,
@@ -83,6 +91,7 @@ import {
   isIndulged,
   recordDuo,
   structureMoments,
+  type Moment,
 } from './structures.js'
 import { isOnMap, spacesOf, TERRAINS, terrainAt } from './terrain.js'
 import { distance, World, type AssistUse, type CombatView } from './world.js'
@@ -93,14 +102,6 @@ interface Hurt {
   value: number
   by: string
   skillId: string
-}
-
-interface Moment {
-  unit: UnitState
-  when: When
-  foe?: UnitState
-  /** Instead of those of the unit: what a structure does. */
-  rules?: Rule[]
 }
 
 interface MomentOptions {
@@ -231,6 +232,74 @@ export function createEngine(db: Database): Engine {
         chosenPower: hasChosenPower(hero, chosenBy(unit.build), team, setup),
       }
     })
+  }
+
+  /** Rival Domains: the heroes as they come during the battle, those of the start included. */
+  function createBrigade(state: BattleState, setup: BattleSetup, team: Team) {
+    const brigade = setup.brigades?.[team]
+    const { supports = [] } = setup
+    const start = setup[team]
+    const names = [...start, ...(brigade?.units ?? [])].map(
+      (u, i) => u.id ?? `${team}-${i + 1}`,
+    )
+    const own = supports.filter(({ units }) => names.includes(units[0]))
+    if (!brigade) {
+      if (setup.brigades) for (const s of own) pair(state.units, s)
+      return
+    }
+    const { limit = start.length } = brigade
+    if (deploySpaces(state, team).length === 0)
+      throw new IllegalActionError('a brigade needs the fortress of its team')
+    const position = { x: 0, y: 0 }
+    const fresh = start.map(({ hp: _h, cooldown: _c, ...unit }) => unit)
+    const units = createTeam(
+      {
+        ...setup,
+        seasons: [],
+        [team]: [...fresh, ...brigade.units.map((u) => ({ ...u, position }))],
+      },
+      team,
+    )
+    const ids = [
+      ...units,
+      ...state.units.filter((u) => u.team !== team),
+      ...(state.reinforcements ?? []).map(({ unit }) => unit),
+    ].map((u) => u.id)
+    if (new Set(ids).size !== ids.length)
+      throw new IllegalActionError('two units have the same id')
+    for (const support of own) pair(units, support)
+    for (const unit of state.units) {
+      const same = units.find((u) => u.id === unit.id)
+      if (!same || unit.team !== team) continue
+      unit.partner = same.partner
+      unit.partnerRank = same.partnerRank
+    }
+    state.domains!.brigades = {
+      ...state.domains!.brigades,
+      [team]: { units, next: start.length % units.length, limit },
+    }
+  }
+
+  /** The heroes of a brigade which come at the end of the turn of their team, those defeated before included. */
+  function deploy(state: BattleState, team: Team, events: BattleEvent[]) {
+    const brigade = state.domains?.brigades?.[team]
+    if (!brigade) return
+    const { units, limit } = brigade
+    const spaces = deploySpaces(state, team)
+    for (let seen = 0; seen < units.length; seen++) {
+      const living = state.units.filter((u) => u.hp > 0)
+      if (living.filter((u) => u.team === team).length >= limit) return
+      const unit = structuredClone(units[brigade.next]!)
+      if (!living.some((u) => u.id === unit.id)) {
+        const m = movement(state)
+        const at = spaces.find((p) => m.canStay(unit, p))
+        if (!at) return
+        unit.position = { ...at }
+        state.units = [...state.units.filter((u) => u.id !== unit.id), unit]
+        events.push({ type: 'reinforcement', unit: unit.id, at: { ...at } })
+      }
+      brigade.next = (brigade.next + 1) % units.length
+    }
   }
 
   /** The hero which comes on the Calling Circle of a team. */
@@ -365,10 +434,12 @@ export function createEngine(db: Database): Engine {
     }
     if (new Set(state.units.map((u) => u.id)).size !== state.units.length)
       throw new IllegalActionError('two units have the same id')
-    for (const support of setup.supports ?? []) pair(state.units, support)
+    for (const support of setup.supports ?? [])
+      if (!setup.brigades) pair(state.units, support)
     if (setup.reinforcements?.length) {
       const later = createTeam(
-        { ...setup, enemy: setup.reinforcements },
+        // "reinforcements do not gain boosts from Legendary Effects"
+        { ...setup, seasons: [], enemy: setup.reinforcements },
         'enemy',
       )
       state.reinforcements = later.map((unit, i) => {
@@ -401,6 +472,18 @@ export function createEngine(db: Database): Engine {
         ),
       )
     }
+    const domains = createDomains(state.map)
+    if (domains) state.domains = domains
+    for (const team of ['player', 'enemy'] as const)
+      createBrigade(state, setup, team)
+    const everybody = [
+      ...state.units,
+      ...Object.values(domains?.brigades ?? {}).flatMap((b) => b.units),
+    ].map((u) => u.id)
+    if (setup.supports?.some((s) => !everybody.includes(s.units[0])))
+      throw new IllegalActionError(
+        'Ally Support is between two units of a team',
+      )
     for (const unit of state.units) checkSpace(state, unit, unit.position)
     const events: BattleEvent[] = []
     startPhase(state, events)
@@ -614,7 +697,7 @@ export function createEngine(db: Database): Engine {
       ['turn_start', 'phase_start'],
       ['phase_start', 'foe_phase_start'],
       veinDamage(state),
-      structureMoments(state, world(state)),
+      [...structureMoments(state, world(state)), ...baseMoments(state)],
     )
     const shot = catapultTargets(state, canBeDestroyed)
     if (shot) removeStructures(state, shot.gone, shot.by, shot.by, events)
@@ -880,6 +963,7 @@ export function createEngine(db: Database): Engine {
             return (
               state.map.terrain[p.y]![p.x] !== 'wall' &&
               !(effect.notOnBreakable && broken) &&
+              !(effect.notOnWarps && isWarpSpace(state.map, p)) &&
               !(effect.notOnFoes && there && there.team !== unit.team) &&
               !has(state.veins) &&
               !has(veins)
@@ -2667,9 +2751,20 @@ export function createEngine(db: Database): Engine {
       style: style && {
         name: style.name,
         ready,
+        ...usesLeft(unit, style),
         ...(ready ? styleOptions(state, unit, style) : none),
       },
     }
+  }
+
+  /** Light Eternal: the activations left, which its Style and its other action share. */
+  function usesLeft(unit: UnitState, style: CompiledStyle): { uses?: number } {
+    const left = style.if.flatMap((c) =>
+      c.type === 'uses_left'
+        ? [c.uses - unit.usedThisTurn.filter((k) => k === c.key).length]
+        : [],
+    )
+    return left.length > 0 ? { uses: Math.max(0, Math.min(...left)) } : {}
   }
 
   function styleOptions(
@@ -2726,7 +2821,9 @@ export function createEngine(db: Database): Engine {
       !state.raid?.structures.some(
         (s) => s.side === own && distance(s.at, at) === 0,
       ) &&
-      (terrainAt(state.map, at).broken !== undefined || w.isIced(unit, at))
+      (terrainAt(state.map, at).broken !== undefined ||
+        foeBase(state, unit.team, at) !== undefined ||
+        w.isIced(unit, at))
     )
   }
 
@@ -2737,6 +2834,21 @@ export function createEngine(db: Database): Engine {
     events: BattleEvent[],
   ) {
     const w = world(state)
+    const base = foeBase(state, unit.team, at)
+    if (base) {
+      const { kind, team } = base
+      hitBase(state, base, unit.team)
+      events.push({
+        type: 'base_hit',
+        by: unit.id,
+        at: { ...at },
+        kind,
+        team: base.team,
+        hp: base.hp,
+        captured: base.team !== team,
+      })
+      return
+    }
     if (!w.isIced(unit, at)) {
       const terrain = terrainAt(state.map, at).broken!
       state.map.terrain[at.y]![at.x] = terrain
@@ -2995,6 +3107,7 @@ export function createEngine(db: Database): Engine {
         for (const unit of state.units) {
           if (unit.team === state.phase && !unit.acted) finishAction(unit)
         }
+        deploy(state, state.phase, events)
         if (state.phase === 'enemy') state.turn++
         state.phase = other(state.phase)
         startPhase(state, events)

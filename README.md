@@ -58,13 +58,16 @@ const forecast = engine.preview(state, action) // the panel the game shows befor
 ;({ state, events } = engine.apply(state, { type: 'end_phase' }))
 ```
 
-`createBattle` also takes `reinforcements`: enemies with the `turn` at the start of which they come.
+`createBattle` also takes `reinforcements`: enemies with the `turn` at the start of which they come. On a map with a
+fortress, `brigades: { player: { units }, enemy: { units } }` holds the other heroes of Rival Domains: they come when
+others are defeated.
 
 - `db.kit(heroId, kit)`: `weapon` (the PRF weapon), `prfs` (every PRF skill) or `base` (the skills the hero comes
   with). A PRF weapon has its effect refine in `weapon` and `prfs`, not in `base`. Slots without a skill are absent.
 - `apply` and `preview` never change the state they receive. A forbidden action throws `IllegalActionError`.
 - The map is `{ width, height, terrain }`, `terrain[y][x]` being `plain`, `forest`, `trench`, `mountain`, `water`,
-  `wall`, `breakable`, `breakable_2`, `defensive`, `defensive_forest` or `defensive_trench`. Without `map`: 6×8 plains.
+  `wall`, `breakable`, `breakable_2`, `defensive`, `defensive_forest`, `defensive_trench`, and for Rival Domains
+  `player_fortress`, `enemy_fortress`, `player_camp` or `enemy_camp`. Without `map`: 6×8 plains.
   `gameMap(field)` reads a map of the game (`SRPGMap` of feh-assets-json).
 - `reach` also works for units which are not in their phase, to show what foes threaten.
 - `{ type: 'assist', unit, target, to }` uses the Assist of a unit on an ally, from `to`. `reach` lists the allies it can
@@ -140,6 +143,7 @@ every hero. The last two are skipped when the data is not there.
 | `src/supported.ts`                | What the engine knows how to read  |
 | `src/world.ts`                    | Areas, targets, conditions         |
 | `src/terrain.ts`                  | Kinds of spaces, maps of the game  |
+| `src/domains.ts`                  | Rival Domains                      |
 | `src/raid.ts`                     | Structures and traps of the raids  |
 | `src/structures.ts`               | What these structures do           |
 | `src/movement.ts`                 | Movement range, warps, Canto       |
@@ -148,6 +152,4 @@ every hero. The last two are skipped when the data is not there.
 
 ## Not done yet
 
-- Rival Domains.
-- The remaining activations of the Light Eternal Style.
 - Statuses whose definition is not fully read: they are recorded, and listed in `ignored` when their unit fights.

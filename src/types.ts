@@ -109,6 +109,11 @@ export type Terrain =
   | 'defensive'
   | 'defensive_forest'
   | 'defensive_trench'
+  /** Of Rival Domains. */
+  | 'player_fortress'
+  | 'enemy_fortress'
+  | 'player_camp'
+  | 'enemy_camp'
 
 export interface BattleMap {
   width: number
@@ -167,6 +172,34 @@ export interface RaidState {
   firstDuo?: { unit: string; turn: number; again?: boolean }
 }
 
+/** A fortress or a camp of Rival Domains. */
+export interface Base {
+  at: Position
+  kind: 'fortress' | 'camp'
+  team: Team
+  /** The hits left. */
+  hp: number
+}
+
+/** The rest of a brigade, after the units on the map: they come when others are defeated, again and again. */
+export interface BrigadeSetup {
+  units: Omit<UnitSetup, 'position'>[]
+  /** How many units of the team can be on the map. Default: as many as at the start. */
+  limit?: number
+}
+
+export interface DomainsState {
+  bases: Base[]
+  /** For display: the engine does not end the battle. */
+  turnLimit: number
+  /** The team which destroyed a fortress; the engine does not end the battle. */
+  winner?: Team
+  /** `units`: the whole brigade as it comes on the map, in its order; `next`: the first one to look at. */
+  brigades?: Partial<
+    Record<Team, { units: UnitState[]; next: number; limit: number }>
+  >
+}
+
 export interface BattleSetup {
   /** Default: 6×8, only plains. */
   map?: BattleMap
@@ -185,6 +218,8 @@ export interface BattleSetup {
   enemy: UnitSetup[]
   /** Enemies which come at the start of a turn, from the second one. */
   reinforcements?: (UnitSetup & { turn: number })[]
+  /** Rival Domains: on a map with the fortress of the team. */
+  brigades?: Partial<Record<Team, BrigadeSetup>>
 }
 
 export interface UnitState {
@@ -335,6 +370,8 @@ export interface BattleState {
   combats?: number
   /** Only in Aether Raids. */
   raid?: RaidState
+  /** Only on a map with fortresses or camps. */
+  domains?: DomainsState
 }
 
 export type Action =
@@ -378,7 +415,14 @@ export interface Reach extends Options {
   /** Whether it can use its Duo or Harmonized Skill now. */
   duo: boolean
   /** Its Style, and what it can do with it: nothing while it is not `ready`. */
-  style: (Options & { name: string; ready: boolean }) | null
+  style:
+    | (Options & {
+        name: string
+        ready: boolean
+        /** How many times it can still be used this turn, when the skill counts them. */
+        uses?: number
+      })
+    | null
 }
 
 export interface CantoState {
@@ -554,6 +598,16 @@ export type BattleEvent =
       becomes: string | null
     }
   | { type: 'defeated'; unit: string }
+  /** A hit on a fortress or a camp; `team`: whose it is now, `hp`: the hits left. */
+  | {
+      type: 'base_hit'
+      by: string
+      at: Position
+      kind: Base['kind']
+      team: Team
+      hp: number
+      captured: boolean
+    }
   /** By a skill, or by the Catapult whose name is `by`; `broken` when a unit hits it. */
   | {
       type: 'structure_destroyed'
