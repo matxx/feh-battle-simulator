@@ -149,6 +149,8 @@ export interface Target {
   special_ready?: boolean
   /** Equipped with a Savior skill. */
   savior_skill?: boolean
+  /** With `savior_skill`: or with a status which triggers Savior. */
+  savior_status?: boolean
   /** With this many positive statuses, or the most of them. */
   bonus_effects?: number
   most_bonus_effects?: boolean
@@ -975,6 +977,8 @@ export interface Rule {
   perPhase?: boolean
   /** One use for the whole team which benefits from it. */
   perTeam?: boolean
+  /** With `oncePerTurn`: a combat where its conditions are met uses it, even when it changes nothing. */
+  evenUnused?: boolean
   /** Even when the unit is defeated in the combat. */
   evenDefeated?: boolean
   /** After a combat, once the units have moved. */
@@ -1215,6 +1219,10 @@ const OTHER_CANTO =
   /^can be triggered by any Canto effect other than the Canto effect from this Special$/i
 const partsOf = (note: Node) => ((note.text ?? '') as string).split('; ')
 
+/** A limited effect which is used up by the combat itself. */
+const COUNTED_ANYWAY =
+  /^this effect is counted as having triggered even if foe does not perform a follow-up attack during combat$/
+
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
   /^also activates if conditions are met due to effects after combat$/,
@@ -1236,6 +1244,7 @@ const HARMLESS_NOTES = [
   /^((this effect|effects that can trigger on turn 2( onward)?) )?(will )?not (trigger )?again for 2 turns after triggering$/i,
   /^once per turn on player phase and enemy phase$/,
   /^once per turn for the entire map$/,
+  /^only twice per turn for player's whole team$/,
   /^activates after combat where Special is triggered$/,
   // a trap ends the action: nothing comes after
   /^does not trigger when affected by effects of traps in Aether Raids during Canto$/,
@@ -1397,7 +1406,7 @@ const HARMLESS_NOTES = [
   /^unit's Atk (minus|-) foe's Def or Res$/,
   /^Higher-scoring opponents will appear/,
   // Divine Veins: read as data, or always true here
-  /^exclud(es|ing) spaces (adjacent to or occupied by unit or target ally, spaces )?(occupied by a foe|with ?【Divine Vein)/,
+  /^exclud(es|ing) spaces (adjacent to or occupied by unit or target ally, spaces )?(occupied by a foe|(with|that have had) ?【Divine Vein)/,
   /^with 1 HP$/,
   /^activates only when unit can attack in combat$/,
   /^does not affect units with Pass skills or warp effects from structures like camps and fortresses in Rival Domains$/,
@@ -1472,6 +1481,10 @@ const HARMLESS_NOTES = [
   // Foresight Snare
   /^These effects? trigger after Aether Raids traps but before Savior$/,
   /^does not trigger in Pawns of Loki$/i,
+  // neither mode is simulated
+  /^except for in Summoner Duels and Pawns of Loki$/,
+  // see `evenUnused`
+  COUNTED_ANYWAY,
   // Feud
   /^excluding unit's$/i,
   /^excluding (bonuses granted|penalties inflicted) at the start of the same turn$/i,
@@ -2436,22 +2449,30 @@ class Compiler {
       CHANGING_NOTES.test(unreadNote(n.text ?? '', limited) ?? '')
     if (notes.some(changes)) return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
+    const capPerTeam =
+      node.type === 'damage_cap' && ctx.uses?.per === 'map_turn'
     const twicePerTurn =
-      (node.type === 'damage_cap' || isMapMoment(timing.when[0]!)) &&
-      ctx.uses?.per === 'turn' &&
-      ctx.uses.count === 2
+      (capPerTeam ||
+        ((node.type === 'damage_cap' || isMapMoment(timing.when[0]!)) &&
+          ctx.uses?.per === 'turn')) &&
+      ctx.uses?.count === 2
     const perPhase = ['phase', 'map_phase'].includes(ctx.uses?.per ?? '')
     const perTeam =
       ctx.uses?.per === 'map_phase' ||
+      capPerTeam ||
       (ctx.uses?.per === 'map_turn' && timing.when[0] === 'defeated')
     const oncePerTurn =
       (ctx.uses?.per === 'turn' && ctx.uses.count === 1) ||
       perPhase ||
+      capPerTeam ||
       twicePerTurn ||
       // "Additional action granted once per turn only"
       (assist === 'assist' &&
         node.type === 'another_action' &&
         node.target?.who !== 'foe')
+    const evenUnused = ctx.notes
+      .flatMap(partsOf)
+      .some((part) => COUNTED_ANYWAY.test(part))
     // what keeps a unit at 1 HP, and what follows
     const rests =
       ctx.uses?.count === 1 &&
@@ -2521,6 +2542,7 @@ class Compiler {
           ...(twicePerTurn && { timesPerTurn: 2 }),
           ...(perPhase && { perPhase }),
           ...(perTeam && { perTeam }),
+          ...(oncePerTurn && evenUnused && { evenUnused }),
           ...(evenDefeated && { evenDefeated }),
           ...(ctx.afterMoves &&
             moment === 'after_combat' && { afterMoves: true }),
@@ -3516,6 +3538,7 @@ const TARGET_KEYS = new Set([
   'total_bonuses',
   'special_ready',
   'savior_skill',
+  'savior_status',
   'bonus_effects',
   'most_bonus_effects',
   'most_damaged',

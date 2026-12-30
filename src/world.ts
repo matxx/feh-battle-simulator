@@ -744,8 +744,14 @@ export class World {
       )
     }
     if (target.savior_skill) {
-      const { savior_skill: _savior, ...area } = target
-      return this.targets(area, owner, foe).filter((u) => this.canSave(u))
+      const { savior_skill: _savior, savior_status: orStatus, ...area } = target
+      return this.targets(area, owner, foe).filter(
+        (u) =>
+          (target.include === 'unit' && u.id === owner.id) ||
+          this.canSave(u) ||
+          (!!orStatus &&
+            this.rules(u).some(({ effect }) => effect.type === 'savior')),
+      )
     }
     if (target.most_damaged) {
       const { most_damaged: _most, ...area } = target
@@ -1655,6 +1661,10 @@ export class World {
           this.targets(among, owner, foe).map((u) => this.hero(u).moveType),
         ).size,
       greatTalent: (who, stat) => pick(who)?.greatTalent[stat] ?? 0,
+      greatestTalent: (among, stats) =>
+        highest(this.targets(among, owner, foe), (u) =>
+          stats.reduce((sum, stat) => sum + u.greatTalent[stat], 0),
+        ),
       eachTalent: (who, among) => {
         const units = among
           ? this.targets(among, owner, foe)
