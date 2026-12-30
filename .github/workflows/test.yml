@@ -1,0 +1,49 @@
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  vitest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FEH_DATA: ${{ github.workspace }}/feh-data/data
+      FEH_SKILL_EFFECTS: ${{ github.workspace }}/feh-data/data/skills-effects.json
+    defaults:
+      run:
+        working-directory: feh-battle-simulator
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: feh-battle-simulator
+
+      - uses: actions/checkout@v7 # many tests use the real heroes and skills
+        with:
+          repository: matxx/feh-data
+          path: feh-data
+          sparse-checkout: data
+
+      - uses: actions/checkout@v7 # the default branch: it changes with each book
+        with:
+          repository: matxx/feh-assets-json
+          path: feh-assets-json # test/real-data.test.ts looks for it next to this repo
+          sparse-checkout: files/assets/Common/SRPG/Skill
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: feh-battle-simulator/.nvmrc
+          cache: npm
+          cache-dependency-path: feh-battle-simulator/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run vitest
+        run: npm test
