@@ -1,6 +1,5 @@
 /** Attire, items, Summoner Support and blessings; the sources are in docs/rules.md. */
 import { describe, expect, it } from 'vitest'
-import { ALLY_BOOSTS } from '../src/ally-boosts.js'
 import { allyBoost, buildError, ownBoosts } from '../src/boosts.js'
 import type { Hero } from '../src/data.js'
 import type { Element } from '../src/types.js'
@@ -44,12 +43,12 @@ describe('the hero alone', () => {
 
 describe('blessings', () => {
   const legendary = hero({
-    id: ALLY_BOOSTS.spd[0],
+    allyBoost: { hp: 3, spd: 3 },
     kind: 'legendary',
     element: 'Water',
   })
   const mythic = hero({
-    id: ALLY_BOOSTS.atk[0],
+    allyBoost: { hp: 5, atk: 3 },
     kind: 'mythic',
     element: 'Light',
   })

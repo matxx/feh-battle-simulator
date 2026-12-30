@@ -1855,7 +1855,7 @@ export function createEngine(db: Database): Engine {
         (foe) =>
           foe !== target &&
           inSpecialArea(
-            special,
+            db.skill(special).areaShape,
             target.position,
             unit.position,
             foe.position,
@@ -1960,7 +1960,7 @@ export function createEngine(db: Database): Engine {
     if (special)
       return (
         inSpecialArea(
-          unit.skills.special!,
+          db.skill(unit.skills.special!).areaShape,
           at.target,
           at.unit,
           foe.position,

@@ -6,12 +6,12 @@ import {
   type CompiledSkill,
   type CompiledVein,
 } from './compile.js'
-import { DUO_SKILLS } from './duo-skills.js'
 import { grow } from './growth.js'
 import { supportedBody, unsupported } from './supported.js'
 import {
   SLOTS,
   STATS,
+  type CombatStats,
   type Element,
   type KitName,
   type MoveType,
@@ -41,6 +41,11 @@ export interface RawUnit {
   is_vista?: boolean
   is_emblem?: boolean
   is_harmonized?: boolean
+  is_entwined?: boolean
+  duo_skill_id?: string
+  emblem_skill_id?: string
+  /** What a Legendary, Mythic or Entwined Hero gives. */
+  ally_boost?: Partial<Stats>
 }
 export interface RawEnemies {
   units: Pick<RawUnit, 'id' | 'full_name' | 'move_type' | 'weapon_type'>[]
@@ -58,6 +63,8 @@ export interface RawSkill {
   cd?: number
   might?: number
   range?: number
+  /** Of the area-of-effect Specials: the number of the area they hit; see `area.ts`. */
+  area_shape?: number
   refine_kind?: string
   /** Of the enemies: what a refine gives, which its description does not tell. */
   stats?: Partial<Stats>
@@ -129,6 +136,10 @@ export interface Hero {
   /** Of the heroes which have an element, and cannot receive a blessing. */
   kind?: 'legendary' | 'mythic' | 'chosen'
   element?: Element
+  /** What a Legendary or Mythic Hero gives to its blessed allies. */
+  allyBoost?: Partial<Stats>
+  /** What an Entwined Hero, or its Bouquet, adds to the Ally Support of both partners. */
+  entwinedBoost?: Partial<CombatStats>
   /** A Mythic Hero which calls a reinforcement in Aether Raids: from version 9.0.0. */
   callsReinforcements?: boolean
   /** They have the stats of an Aide's Essence, or of a Vignette, without using one. */
@@ -206,7 +217,7 @@ export function createDatabase(raw: RawData): Database {
       { id, effects: distinct.get(effects)! },
     ]),
   )
-  // they are not in feh-data: no hero can equip them
+  // feh-data has them without their effects, under other ids: no hero can equip them
   const duoSkills = new Map<string, RawSkill>()
   const emblemSkills = new Map<string, RawSkill>()
   const latest = Math.max(...raw.units.map(versionOf))
@@ -229,14 +240,17 @@ export function createDatabase(raw: RawData): Database {
       growthRates: read('growth_rate'),
       ...(typeof stats.bv_id === 'number' && { baseVector: stats.bv_id }),
     }
-    const emblemSkill = unit.id.replace(/^PID_/, 'SID_')
-    if (unit.is_emblem && effects.has(emblemSkill))
+    const {
+      emblem_skill_id: emblemSkill,
+      duo_skill_id: duoSkill,
+      ally_boost: boost,
+    } = unit
+    if (emblemSkill)
       emblemSkills.set(emblemSkill, {
         id: emblemSkill,
         name: `Engage: ${unit.full_name}`,
         category: 'emblem',
       })
-    const duoSkill = DUO_SKILLS[unit.id]
     if (duoSkill)
       duoSkills.set(duoSkill, {
         id: duoSkill,
@@ -256,9 +270,11 @@ export function createDatabase(raw: RawData): Database {
       maxDragonflowers: unit.max_df ?? 0,
       hasResplendent: unit.has_respl ?? false,
       ...(kind && { kind, element: unit.element as Element }),
+      ...(boost &&
+        (unit.is_entwined ? { entwinedBoost: boost } : { allyBoost: boost })),
       ...(kind === 'mythic' &&
         versionOf(unit) >= 900 && { callsReinforcements: true }),
-      ...(emblemSkills.has(emblemSkill) && { emblemSkill }),
+      ...(emblemSkill && { emblemSkill }),
       ...(duoSkill && { duoSkill }),
       isAided: unit.is_aided ?? false,
       isVista: unit.is_vista ?? false,

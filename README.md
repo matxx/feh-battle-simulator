@@ -76,15 +76,13 @@ others are defeated.
   to stay), or `end_phase`. With `state.canto.assist`, it can also be an `assist` on one of the allies of `reach`.
 - When a unit has Cadenza, `state.cadenza` holds the `targets` it can attack again: the next action is an `attack` on one
   of them, its `move` to its own space to give it up, or `end_phase`. `preview` and `reach` work as for other attacks.
-- `forecast.splash` lists the other foes an area-of-effect Special hits. Run `node scripts/area-specials.mjs` when a new
-  one is released.
+- `forecast.splash` lists the other foes an area-of-effect Special hits.
 - Units are 5★, level 40 by default. `build` in the setup holds their `rarity`, `level`, `merges`, `dragonflowers`,
   `boon`, `bane` and `ascended` boon, the rank of their Summoner `support`, `resplendent`, `vignettes`,
   `essence`, `blessing`, `bouquet` (an Entwined Hero), `engage` and `chosenBy` (an Emblem and a Chosen Hero, with their `merges`); without it they are neutral.
   `stats` overrides the final stats. `engine.stats(heroId, skills, build)` gives them.
 - `seasons` in the setup lists the elements whose blessings are active: Legendary and Mythic Heroes then raise the stats of
-  their team (`engine.allyBoosts`). Run `node scripts/ally-boosts.mjs` when a new one, or a new
-  Entwined Hero, is released.
+  their team (`engine.allyBoosts`).
 - `arena: true` in the setup turns on what the Chosen Heroes only grant in Arena, for the heroes of the team `player`.
 - `aetherRaids` in the setup lists the structures and the traps of a raid: `{ structures: [{ name: 'Safety Fence (O)',
 side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids, the team `enemy` defends. Without it,
@@ -92,8 +90,7 @@ side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids
   the highest one by default. `reinforcements: { offense, defense }` holds the heroes the Calling Circles call.
   `RAID_STRUCTURES` and `TRAP_LEVELS` list what can be placed, with the highest levels.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
-- `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can. Run
-  `node scripts/duo-skills.mjs` when a new Duo or Harmonized Hero is released.
+- `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can.
 - `style: true` on an `attack`, `assist` or `break` action uses the Style of the unit. `reach(state, unit).style` is null
   without one; else it has its `name`, whether it is `ready`, and the `moves`, `attacks`, `assists` and `breaks` it allows.
 - `readGameMap(maps[id])` reads a map of the game, from the `maps.json` of feh-data: its terrain, the spaces of the

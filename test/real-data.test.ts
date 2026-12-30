@@ -2,8 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AREA_SPECIALS } from '../src/area-specials.js'
-import { ENTWINED_BOOSTS } from '../src/entwined-boosts.js'
+import { isKnownArea } from '../src/area.js'
 import { createEngine, STATS, type CompactSkillEffects } from '../src/index.js'
 import { defaultPaths, loadDatabase } from '../src/node.js'
 import { unsupportedPart } from '../src/supported.js'
@@ -112,7 +111,6 @@ describe.skipIf(!available)('real data', () => {
     const givers = [...db.heroes.values()].filter((h) =>
       ['legendary', 'mythic'].includes(h.kind!),
     )
-    // when it fails: scripts/ally-boosts.mjs
     const missing = givers.filter(({ id, element }) => {
       const blessed = { heroId: ike, build: { blessing: element! } }
       return engine.allyBoosts(blessed, [{ heroId: id }], [element!]).hp === 0
@@ -125,8 +123,11 @@ describe.skipIf(!available)('real data', () => {
     const specials = [...db.skills.keys()].filter(
       (id) => db.skill(id).special === 'aoe',
     )
-    // when it fails: scripts/area-specials.mjs
-    expect(specials.filter((id) => !(id in AREA_SPECIALS))).toEqual([])
+    // when it fails: a new area, to add in src/area.ts
+    const unknown = specials.filter(
+      (id) => !isKnownArea(db.skill(id).areaShape),
+    )
+    expect(unknown).toEqual([])
     expect(specials.length).toBeGreaterThan(15)
   })
 
@@ -151,7 +152,6 @@ describe.skipIf(!available)('real data', () => {
     ) as { id: string; is_duo?: boolean; is_harmonized?: boolean }[]
     const pairs = units.filter((u) => u.is_duo || u.is_harmonized)
     expect(pairs.length).toBeGreaterThan(100)
-    // when it fails: scripts/duo-skills.mjs
     for (const { id } of pairs) {
       const { duoSkill, name } = db.hero(id)
       expect(duoSkill, name).toBeDefined()
@@ -170,10 +170,12 @@ describe.skipIf(!available)('real data', () => {
       const { emblemSkill } = db.hero(id as string)
       expect(db.skill(emblemSkill!).rules.length).toBeGreaterThan(0)
     }
-    // when it fails: scripts/ally-boosts.mjs
     const entwined = units.filter((u) => u.is_entwined)
-    const unknown = entwined.filter((u) => !ENTWINED_BOOSTS[u.id as string])
+    const unknown = entwined.filter(
+      (u) => !db.hero(u.id as string).entwinedBoost,
+    )
     expect(unknown.map((u) => u.full_name)).toEqual([])
+    expect(entwined.length).toBeGreaterThanOrEqual(5)
   })
 
   it('gives the stats of an Emblem Hero', () => {

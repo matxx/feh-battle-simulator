@@ -10,7 +10,6 @@ export {
   type RawData,
 } from './data.js'
 export { buildError, entwinedOf } from './boosts.js'
-export { ENTWINED_BOOSTS } from './entwined-boosts.js'
 export { MAX_LEVEL, MAX_MERGES, MAX_RARITY } from './growth.js'
 export { gameMap, TERRAINS } from './terrain.js'
 export { readGameMap, type GameMapRow, type ReadMap } from './game-maps.js'

@@ -1001,6 +1001,8 @@ export interface CompiledSkill {
   range: number
   cooldown: number | null
   special: SpecialKind
+  /** Of an area-of-effect Special: see `area.ts`. */
+  areaShape?: number
   assist: AssistUsage | null
   /** What a Duo or Harmonized Skill needs to be used. */
   usableIf: Condition[]
@@ -1527,6 +1529,7 @@ export function compileSkill(
     range: raw.range ?? 0,
     cooldown: raw.category === 'special' ? (raw.cd ?? null) : null,
     special: 'none',
+    ...(raw.area_shape !== undefined && { areaShape: raw.area_shape }),
     assist: null,
     usableIf: [],
     rules: [],

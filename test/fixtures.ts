@@ -31,6 +31,10 @@ const GAMES: Record<string, number[]> = {
   PID_双界ワユ: [9, 10],
   awakening: [10],
 }
+const DUO_SKILLS: Record<string, string> = {
+  PID_比翼ヘクトル: 'SID_比翼ヘクトル',
+  PID_双界ワユ: 'SID_双界・刃',
+}
 const HEROES: [string, string, string][] = [
   ['PID_比翼ヘクトル', 'Red Sword', 'Armored'],
   ['PID_双界ワユ', 'Colorless Dagger', 'Cavalry'],
@@ -49,6 +53,7 @@ const HEROES: [string, string, string][] = [
   ['legend_fire', 'Red Sword', 'Infantry'],
   ['legend_wind', 'Red Sword', 'Infantry'],
   ['mythic_fire', 'Red Sword', 'Infantry'],
+  ['entwined', 'Blue Breath', 'Infantry'],
 ]
 
 export function engineWith(owned: [string, string][] = []) {
@@ -60,9 +65,14 @@ export function engineWith(owned: [string, string][] = []) {
       move_type: move_type as any,
       max_df: 10,
       games: GAMES[id] ?? [0],
+      ...(DUO_SKILLS[id] && { duo_skill_id: DUO_SKILLS[id] }),
       ...(id.startsWith('chosen') && { is_chosen: true }),
       ...(id.startsWith('legend') && { is_legendary: true }),
       ...(id.startsWith('mythic') && { is_mythic: true }),
+      ...(id === 'entwined' && {
+        is_entwined: true,
+        ally_boost: { spd: 2, res: 2 },
+      }),
       ...(id.endsWith('_fire') && { element: 'Fire' }),
       ...(id.endsWith('_wind') && { element: 'Wind' }),
     })),

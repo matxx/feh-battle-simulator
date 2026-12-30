@@ -7,7 +7,7 @@ import type { BattleSetup, UnitSetup } from '../src/index.js'
 import { duel, engineWith, skill } from './fixtures.js'
 
 const sword = skill('g sword', { category: 'weapon', might: 10, range: 1 })
-const area = skill('SID_爆風', { category: 'special', cd: 3 }, [
+const area = skill('g area', { category: 'special', cd: 3, area_shape: 4 }, [
   {
     timing: 'before_combat',
     effects: [{ type: 'special_aoe', percent: 100 }],

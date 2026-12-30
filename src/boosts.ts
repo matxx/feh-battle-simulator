@@ -1,8 +1,6 @@
 /** The stats a hero gets from other things than its growth: attire, items, supports, blessings. */
-import { ALLY_BOOSTS } from './ally-boosts.js'
 import type { Hero } from './data.js'
 import type { CompiledSkill, Rule } from './compile.js'
-import { ENTWINED_BOOSTS } from './entwined-boosts.js'
 import { growthError, inFlowerOrder, MAX_MERGES } from './growth.js'
 import {
   COMBAT_STATS,
@@ -14,7 +12,6 @@ import {
   type CombatStat,
   type CombatStats,
   type Element,
-  type Stat,
   type Stats,
   type SupportRank,
   type Team,
@@ -31,15 +28,6 @@ const SUPPORT: Record<SupportRank, Stats> = {
   'S+': { hp: 7, atk: 2, spd: 2, def: 2, res: 2 },
 }
 
-/** What a Legendary or a Mythic Hero gives: HP, and one of the other stats. */
-const LEGENDARY: Stats = { hp: 3, atk: 2, spd: 3, def: 4, res: 4 }
-const MYTHIC: Stats = { hp: 5, atk: 3, spd: 4, def: 5, res: 5 }
-const GIVEN = new Map(
-  STATS.flatMap((stat) =>
-    ALLY_BOOSTS[stat].map((id): [string, Stat] => [id, stat]),
-  ),
-)
-
 export function add(...parts: Partial<Stats>[]): Stats {
   const result = all(0)
   for (const part of parts)
@@ -47,7 +35,7 @@ export function add(...parts: Partial<Stats>[]): Stats {
   return result
 }
 
-/** What the game does not allow in a build, or null; `heroes`: to find the Emblem Hero engaged. */
+/** What the game does not allow in a build, or null; `heroes`: to find those the build names. */
 export function buildError(
   hero: Hero,
   build: Build,
@@ -92,9 +80,9 @@ export function buildError(
     if (!Number.isInteger(merges) || merges < 0 || merges > MAX_MERGES)
       return `merges go from 0 to ${MAX_MERGES}, not ${merges}`
   }
-  if (bouquet !== undefined && !ENTWINED_BOOSTS[bouquet])
+  if (bouquet !== undefined && !heroes.get(bouquet)?.entwinedBoost)
     return `not an Entwined Hero: ${bouquet}`
-  if (bouquet !== undefined && ENTWINED_BOOSTS[hero.id])
+  if (bouquet !== undefined && hero.entwinedBoost)
     return `${hero.name} cannot receive a Bouquet`
   return null
 }
@@ -113,7 +101,7 @@ export function ownBoosts(hero: Hero, build: Build): Stats {
 
 /** The Entwined Hero whose stats come with the Ally Support of this hero. */
 export function entwinedOf(hero: Hero, build: Build): string | null {
-  return ENTWINED_BOOSTS[hero.id] ? hero.id : (build.bouquet ?? null)
+  return hero.entwinedBoost ? hero.id : (build.bouquet ?? null)
 }
 
 /** What the game does not allow for the Ally Support of two units, or null. */
@@ -143,15 +131,16 @@ const PARTNER_STATS: Record<SupportRank, CombatStat[]> = {
 export function partnerBoost(
   rank: SupportRank,
   spaces: number,
-  entwined: readonly (string | null)[],
+  /** Those of the Entwined Heroes, or of their Bouquets. */
+  entwined: readonly (Partial<CombatStats> | undefined)[],
 ): CombatStats {
   const result: CombatStats = { atk: 0, spd: 0, def: 0, res: 0 }
   // considered as adjacent when Savior puts them on the same space
   const value = rank === 'S+' || spaces <= 1 ? 2 : spaces === 2 ? 1 : 0
   if (value === 0) return result
   for (const stat of PARTNER_STATS[rank]) result[stat] += value
-  for (const id of entwined)
-    for (const [stat, more] of Object.entries(ENTWINED_BOOSTS[id ?? ''] ?? {}))
+  for (const boost of entwined)
+    for (const [stat, more] of Object.entries(boost ?? {}))
       result[stat as CombatStat] += more
   return result
 }
@@ -164,9 +153,8 @@ export function allyBoost(
   ally: Hero,
   seasons: readonly Element[],
 ): Partial<Stats> {
-  const { element, kind } = ally
-  const other = GIVEN.get(ally.id)
-  if (!other || !element || !seasons.includes(element)) return {}
+  const { element, kind, allyBoost: given } = ally
+  if (!given || !element || !seasons.includes(element)) return {}
   // Legendary, Mythic and Chosen Heroes get what the other kinds give
   const isOtherKind =
     hero.element !== undefined &&
@@ -174,8 +162,7 @@ export function allyBoost(
     hero.element !== element &&
     seasons.includes(hero.element)
   if (!isOtherKind && !blessings.includes(element)) return {}
-  const given = kind === 'mythic' ? MYTHIC : LEGENDARY
-  return { hp: given.hp, [other]: given[other] }
+  return given
 }
 
 /** Whether what a Chosen Hero only grants in its season concerns this hero. */

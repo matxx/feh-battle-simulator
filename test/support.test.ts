@@ -5,7 +5,8 @@ import type { Hero } from '../src/data.js'
 import type { AllySupport, UnitSetup } from '../src/types.js'
 import { engineWith, skill } from './fixtures.js'
 
-const NINIAN = 'PID_つながりニニアン'
+const ENTWINED = 'entwined'
+const given = { spd: 2, res: 2 }
 const every = (n: number) => ({ atk: n, spd: n, def: n, res: n })
 
 describe('the stats of Ally Support', () => {
@@ -19,12 +20,12 @@ describe('the stats of Ally Support', () => {
   })
 
   it('come with those of an Entwined Hero, when there are some', () => {
-    expect(partnerBoost('S+', 9, [NINIAN, null])).toEqual({
+    expect(partnerBoost('S+', 9, [given, undefined])).toEqual({
       ...every(2),
       spd: 4,
       res: 4,
     })
-    expect(partnerBoost('A', 3, [NINIAN, null])).toEqual(every(0))
+    expect(partnerBoost('A', 3, [given, undefined])).toEqual(every(0))
   })
 })
 
@@ -124,8 +125,16 @@ describe('partners in a battle', () => {
     )
     expect(error([{ units: ['a', 'foe'], rank: 'S' }])).toThrow('of a team')
     expect(error(pair('S+'))).toThrow('Bouquet')
-    units[1]!.build = { bouquet: NINIAN }
+    units[1]!.build = { bouquet: 'c' }
+    expect(error(pair('S+'))).toThrow('not an Entwined Hero')
+    units[1]!.build = { bouquet: ENTWINED }
     expect(error(pair('S+'))).not.toThrow()
+    const { engine, state } = battle(units, pair('S+'))
+    expect(engine.preview(state, attack).attacker.combatStats).toEqual({
+      ...every(32),
+      spd: 34,
+      res: 34,
+    })
   })
 
   it('knows the partner in the conditions of skills', () => {
