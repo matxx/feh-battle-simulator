@@ -275,6 +275,27 @@ describe('the life of a Divine Vein', () => {
     const state = start([unit('a', 0, 0, { passiveb: both })])
     expect(spaces(state)).toBe('Icicle 1,0 0,1 | Vert 0,0')
   })
+  it('surrounds the closest foes with the lowest Def with Ice and Water', () => {
+    const area = { of: 'nearest_foes', lowest: 'def' }
+    const both = passive(
+      [
+        vein('Ice', { ...area, at: 2 }),
+        vein('Water', { ...area, within: 2 }, { exclude_vein: 'Ice' }),
+      ],
+      { timing: 'start_of_turn' },
+    )
+    const state = start(
+      [unit('a', 0, 0, { passiveb: both })],
+      [unit('d', 0, 4), unit('far', 5, 7)],
+    )
+    const at = (name: string) =>
+      state.veins
+        .filter((v) => v.vein === name)
+        .map(({ at: { x, y } }) => [x, y])
+    const away = ([x, y]: number[]) => x! + Math.abs(y! - 4)
+    expect(new Set(at('Ice').map(away))).toEqual(new Set([2]))
+    expect(new Set(at('Water').map(away))).toEqual(new Set([0, 1]))
+  })
   it('is applied once when none is on the map', () => {
     const once = veins('Ice', undefined, {
       timing: 'after_action',

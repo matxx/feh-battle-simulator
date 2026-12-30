@@ -3015,7 +3015,7 @@ export function createEngine(db: Database): Engine {
             for (const other of state.units)
               if (
                 other === u ||
-                (other.team === u.team && key.includes(PER_TEAM + PER_PHASE))
+                (other.team === u.team && key.includes(PER_TEAM))
               )
                 other.usedThisTurn.push(key)
         // before the effects of this combat, which last through the next action; Cadenza is not another action

@@ -82,8 +82,7 @@ export const PER_TEAM = ' team'
 export function onceKey({ skillId, when, perPhase, perTeam }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
   const key = when === 'would_die' ? when : `${skillId} ${when}`
-  if (!perPhase) return key
-  return (perTeam ? key + PER_TEAM : key) + PER_PHASE
+  return key + (perTeam ? PER_TEAM : '') + (perPhase ? PER_PHASE : '')
 }
 
 export function isUsedUp(
@@ -425,6 +424,9 @@ class Combat {
       f.hp = Math.min(maxHp, f.hp + heal)
     }
 
+    for (const f of [a, d])
+      for (const { rule } of this.effects(f, 'damage_cap'))
+        if (rule.evenUnused) this.use(f, rule)
     this.fight(order)
     this.liveHp = true
 

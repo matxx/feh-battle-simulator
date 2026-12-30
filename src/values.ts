@@ -50,7 +50,8 @@ export type Formula =
   | { type: 'count' | 'titles' | 'total_damage_taken'; target: Target }
   /** Different statuses active on the map. */
   | { type: 'status_types' }
-  | { type: 'great_talent'; stats: CombatStat[]; of: Side }
+  /** `among`: the highest one of an area. */
+  | { type: 'great_talent'; stats: CombatStat[]; of?: Side; among?: Target }
   /** The Great Talent of the stat being changed, or the highest one of an area. */
   | { type: 'each_talent'; of?: Side; among?: Target }
   /** `among`: those of all the units of an area. */
@@ -278,14 +279,14 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
     return { type: 'each_talent', ...(area ? { among: area } : { of: of! }) }
   }
   if ('great_talent' in node) {
+    const area = among()
     const of = side(node.of)
-    return (
-      of && {
-        type: 'great_talent',
-        stats: node.great_talent as CombatStat[],
-        of,
-      }
-    )
+    if (area === null || (!area && !of)) return null
+    return {
+      type: 'great_talent',
+      stats: node.great_talent as CombatStat[],
+      ...(area ? { among: area } : { of: of! }),
+    }
   }
   if ('statuses' in node) {
     const of = ((node.of ?? []) as unknown[]).map(side)
@@ -421,6 +422,7 @@ export interface ValueContext {
   nthLowestHp(among: Target, nth: number): number
   moveTypes(among: Target): number
   greatTalent(who: Side, stat: CombatStat): number
+  greatestTalent(among: Target, stats: CombatStat[]): number
   eachTalent(who?: Side, among?: Target): number
   statuses(who: Side, positive: boolean): number
   /** Of all the units together. */
@@ -524,9 +526,10 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'total_damage_taken':
       return ctx.totalDamageTaken(node.target) * 100
     case 'great_talent':
+      if (node.among) return ctx.greatestTalent(node.among, node.stats) * 100
       return (
         node.stats.reduce(
-          (sum, stat) => sum + ctx.greatTalent(node.of, stat),
+          (sum, stat) => sum + ctx.greatTalent(node.of!, stat),
           0,
         ) * 100
       )

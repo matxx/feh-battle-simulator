@@ -83,6 +83,7 @@ export const DUO_SKILLS: Record<string, string> = {
   PID_比翼ヒルダ: 'SID_比翼ヒルダ',
   PID_比翼ピアニー: 'SID_比翼ピアニー',
   PID_比翼フィヨルム: 'SID_比翼フィヨルム',
+  PID_比翼フィンブル: 'SID_比翼フィンブル',
   PID_比翼フォトナ: 'SID_比翼フォトナ',
   PID_比翼フレイヤ: 'SID_比翼フレイヤ',
   PID_比翼ヘイズルーン: 'SID_比翼ヘイズルーン',

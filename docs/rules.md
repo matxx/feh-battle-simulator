@@ -355,6 +355,9 @@ Sources: [Savior](https://feheroes.fandom.com/wiki/Savior), and the text of the 
 - The unit fights from the space of the ally, and counts as adjacent to it. It has the after-combat effects; the ally has
   none.
 - An ally with the space taken counts as adjacent for Ally Support too.
+- Loving Nurturer: "only twice per turn for player's whole team" counts the combats of all the units it protects, even
+  those where the foe makes no follow-up attack. It protects the unit which fights: the one with Savior, when it takes
+  the place of an ally.
 - No movement after combat. "Excluding when unit's Savior effect triggers" stops the effect.
 
 ## Duo and Harmonized Skills
@@ -547,6 +550,8 @@ The sources above do not settle these points:
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
+- whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
+  one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
 - whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
   Japanese text covers both);
 - whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);

@@ -120,6 +120,9 @@ function target(node: Node | undefined, none = 'unit'): string {
     best,
     area(node),
     node.status ? ` with 【${node.status}】` : '',
+    node.savior_skill
+      ? ` with a Savior skill${node.savior_status ? ' or status' : ''}`
+      : '',
     node.hp ? ` with HP ${node.hp.op} ${node.hp.value}%` : '',
   ].join('')
 }
