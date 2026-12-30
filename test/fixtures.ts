@@ -26,10 +26,10 @@ export function skill(
   return id
 }
 
-/** Those of the games other than Fire Emblem Heroes. */
-const GAMES: Record<string, string[]> = {
-  PID_双界ワユ: ['Fire Emblem: Radiant Dawn', 'Fire Emblem Awakening'],
-  awakening: ['Fire Emblem Awakening'],
+/** Those of the games other than Fire Emblem Heroes: Radiant Dawn is 9, Awakening is 10. */
+const GAMES: Record<string, number[]> = {
+  PID_双界ワユ: [9, 10],
+  awakening: [10],
 }
 const HEROES: [string, string, string][] = [
   ['PID_比翼ヘクトル', 'Red Sword', 'Armored'],
@@ -59,7 +59,7 @@ export function engineWith(owned: [string, string][] = []) {
       weapon_type,
       move_type: move_type as any,
       max_df: 10,
-      games: GAMES[id] ?? ['Fire Emblem Heroes'],
+      games: GAMES[id] ?? [0],
       ...(id.startsWith('chosen') && { is_chosen: true }),
       ...(id.startsWith('legend') && { is_legendary: true }),
       ...(id.startsWith('mythic') && { is_mythic: true }),
