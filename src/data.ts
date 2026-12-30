@@ -27,7 +27,8 @@ export interface RawUnit {
   abbreviated_name?: string
   move_type: MoveType
   weapon_type: string
-  games?: string[]
+  /** Indexes of the game files, or names in older data. */
+  games?: (number | string)[]
   book?: number
   max_df?: number
   version?: string
@@ -113,10 +114,10 @@ export interface Hero {
   color: string
   /** `Sword`, `Tome`, `Breath`... */
   weapon: string
-  /** The games the hero comes from. */
-  games: string[]
+  /** The games the hero comes from: indexes of the game files, or names in older data. */
+  games: (number | string)[]
   /** The same, with one name for a game and its remakes: what the skills call titles. */
-  titles: string[]
+  titles: (number | string)[]
   /** Neutral, 5★, level 40, without skills. */
   stats: Stats
   /** Neutral, 5★, level 1, without skills. */
@@ -425,6 +426,7 @@ export function createDatabase(raw: RawData): Database {
   return { heroes, skills, hero, skill, status, vein, kit, search }
 }
 
+/** Only for the names: the game files have one index for a game and its remakes. */
 const REMAKES: Record<string, string> = {
   'Fire Emblem: New Mystery of the Emblem':
     'Fire Emblem: Mystery of the Emblem',
@@ -433,7 +435,7 @@ const REMAKES: Record<string, string> = {
   'Fire Emblem Warriors: Three Hopes': 'Fire Emblem: Three Houses',
 }
 
-function titlesOf({ games = [] }: RawUnit): string[] {
+function titlesOf({ games = [] }: RawUnit): (number | string)[] {
   return [...new Set(games.map((game) => REMAKES[game] ?? game))]
 }
 
