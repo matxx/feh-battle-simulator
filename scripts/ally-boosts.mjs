@@ -12,8 +12,6 @@ const assets =
 const folder = join(assets, 'files/assets/Common/SRPG/Person')
 const LEGENDARY_OR_MYTHIC = 1
 const ENTWINED = 9
-// feh-data has another id for this one
-const OTHER_IDS = { PID_シャロン2味方: 'PID_シャロン22025味方' }
 // by element: the Legendary ones come first
 const AMOUNTS = [
   { hp: 3, atk: 2, spd: 3, def: 4, res: 4 },
@@ -32,8 +30,7 @@ for (const file of readdirSync(folder)) {
         given.some(([stat, n]) => stat === 'hp' || n !== 2)
       )
         throw new Error(`new kind of boost: ${person.id_tag}`)
-      for (const id of [person.id_tag, OTHER_IDS[person.id_tag] ?? []].flat())
-        entwined[id] = Object.fromEntries(given)
+      entwined[person.id_tag] = Object.fromEntries(given)
     }
     if (kind !== LEGENDARY_OR_MYTHIC) continue
     const amounts = AMOUNTS[element > 4 ? 1 : 0]

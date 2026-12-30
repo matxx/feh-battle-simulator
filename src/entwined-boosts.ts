@@ -7,6 +7,5 @@ export const ENTWINED_BOOSTS: Record<string, Partial<CombatStats>> = {
   PID_つながりサカタクミ: { spd: 2, def: 2 },
   PID_つながりニニアン: { spd: 2, res: 2 },
   PID_アシュ2味方: { atk: 2, def: 2 },
-  PID_シャロン22025味方: { atk: 2, spd: 2 },
   PID_シャロン2味方: { atk: 2, spd: 2 },
 }
