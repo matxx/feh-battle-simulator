@@ -18,7 +18,7 @@ import {
   type UnitState,
 } from './types.js'
 import type { SaviorUse } from './savior.js'
-import { AREA_SPECIALS } from './area-specials.js'
+import { isKnownArea } from './area.js'
 import { percentOf, type Side, type Value } from './values.js'
 import { distance, type CombatView, type World } from './world.js'
 
@@ -625,11 +625,12 @@ class Combat {
   /** A Special released since the areas were written. */
   private noteArea(skillId: string) {
     const { a } = this
-    if (!(skillId in AREA_SPECIALS) && this.world.foes(a.unit).length > 1) {
+    const { areaShape, name } = this.world.db.skill(skillId)
+    if (!isKnownArea(areaShape) && this.world.foes(a.unit).length > 1) {
       this.extraIgnored.push({
         unit: a.unit.id,
         skillId,
-        skill: this.world.db.skill(skillId).name,
+        skill: name,
         text: 'damage to the other foes in the area of the Special',
         kind: 'combat',
       })

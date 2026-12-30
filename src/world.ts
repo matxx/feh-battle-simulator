@@ -625,7 +625,9 @@ export class World {
     return partnerBoost(
       unit.partnerRank ?? 'C',
       partner ? distance(unit.position, partner.position) : Infinity,
-      [unit.entwined, partner?.entwined ?? null],
+      [unit.entwined, partner?.entwined].map((id) =>
+        id ? this.db.hero(id).entwinedBoost : undefined,
+      ),
     )
   }
 
@@ -836,9 +838,10 @@ export class World {
     if (target.special_area) {
       const { special } = owner.skills
       if (!special || !foe) return []
+      const { areaShape } = this.db.skill(special)
       const spaces = [foe.position, owner.position] as const
       return this.foes(owner).filter(
-        (u) => inSpecialArea(special, ...spaces, u.position) === true,
+        (u) => inSpecialArea(areaShape, ...spaces, u.position) === true,
       )
     }
     const center = target.of === 'foe' ? foe : owner

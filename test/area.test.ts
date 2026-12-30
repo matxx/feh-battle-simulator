@@ -3,40 +3,58 @@ import { inSpecialArea } from '../src/area.js'
 import type { BattleMap, Position, UnitSetup } from '../src/index.js'
 import { engineWith, skill } from './fixtures.js'
 
+/** The numbers of the game. */
+const GROWING_FLAME = 2
+const GROWING_WIND = 4
+const GROWING_THUNDER = 6
+const GROWING_LIGHT = 8
+const OVERRIDE = 9
+
 const sword = skill('a-sword', { category: 'weapon', might: 10, range: 1 })
 const area = {
   timing: 'before_combat',
   if: { type: 'special_ready', who: 'unit' },
   effects: [{ type: 'special_aoe', percent: 100 }],
 }
-/** The ids of the game: the areas are found with them. */
-const wind = skill('SID_爆風', { category: 'special', cd: 4 }, [area])
-const override = skill('SID_オーバードライヴ', { category: 'special', cd: 4 }, [
-  area,
-  {
-    if: {
-      type: 'special_hits',
-      who: 'unit',
-      op: '≥',
-      value: 2,
-      notes: ['including target; including foes dealt 0 damage'],
+const wind = skill(
+  'a-wind',
+  { category: 'special', cd: 4, area_shape: GROWING_WIND },
+  [area],
+)
+const override = skill(
+  'a-override',
+  { category: 'special', cd: 4, area_shape: OVERRIDE },
+  [
+    area,
+    {
+      if: {
+        type: 'special_hits',
+        who: 'unit',
+        op: '≥',
+        value: 2,
+        notes: ['including target; including foes dealt 0 damage'],
+      },
+      scope: 'after_combat',
+      effects: [{ type: 'another_action', target: { who: 'unit' } }],
+      uses: 1,
+      uses_per: 'turn',
     },
-    scope: 'after_combat',
-    effects: [{ type: 'another_action', target: { who: 'unit' } }],
-    uses: 1,
-    uses_per: 'turn',
-  },
-])
-const unknown = skill('new-special', { category: 'special', cd: 4 }, [area])
+  ],
+)
+const unknown = [undefined, 10].map((area_shape) =>
+  skill(`a-new ${area_shape}`, { category: 'special', cd: 4, area_shape }, [
+    area,
+  ]),
+)
 
 /** The spaces an area hits around the target, from the top; `u` is the unit. */
-function draw(id: string, unit: Position) {
+function draw(shape: number, unit: Position) {
   const target = { x: 3, y: 3 }
   const rows: string[] = []
   for (let y = 6; y >= 0; y--) {
     let row = ''
     for (let x = 0; x <= 6; x++) {
-      const hit = inSpecialArea(id, target, unit, { x, y })
+      const hit = inSpecialArea(shape, target, unit, { x, y })
       row += hit ? 'x' : x === unit.x && y === unit.y ? 'u' : '.'
     }
     rows.push(row)
@@ -48,13 +66,13 @@ describe('areas of the Specials', () => {
   const below = { x: 3, y: 1 }
 
   it('draws the ones of the wiki', () => {
-    expect(draw('SID_爆火', below)).toEqual([
+    expect(draw(GROWING_FLAME, below)).toEqual([
       '..x.x..',
       '.xxxxx.',
       '..x.x..',
       '...u...',
     ])
-    expect(draw('SID_爆雷', { x: 1, y: 3 })).toEqual([
+    expect(draw(GROWING_THUNDER, { x: 1, y: 3 })).toEqual([
       '...x...',
       '...x...',
       '...x...',
@@ -63,7 +81,7 @@ describe('areas of the Specials', () => {
       '...x...',
       '...x...',
     ])
-    expect(draw('SID_爆光', { x: 3, y: 2 })).toEqual([
+    expect(draw(GROWING_LIGHT, { x: 3, y: 2 })).toEqual([
       '...x...',
       '..x.x..',
       '.x.x.x.',
@@ -72,19 +90,25 @@ describe('areas of the Specials', () => {
     ])
   })
 
+  it('keeps the square of Growing Wind centered on the target', () => {
+    const square = ['..xxx..', '..xxx..', '..xxx..']
+    expect(draw(GROWING_WIND, below)).toEqual([...square, '...u...'])
+    expect(draw(GROWING_WIND, { x: 1, y: 1 })).toEqual([...square, '.u.....'])
+  })
+
   it('turns Override away from the unit', () => {
-    expect(draw('SID_オーバードライヴ', { x: 3, y: 2 })).toEqual([
+    expect(draw(OVERRIDE, { x: 3, y: 2 })).toEqual([
       '..xxx..',
       '..xxx..',
       '..xxx..',
       '...u...',
     ])
-    expect(draw('SID_オーバードライヴ', { x: 4, y: 3 })).toEqual([
+    expect(draw(OVERRIDE, { x: 4, y: 3 })).toEqual([
       '.xxx...',
       '.xxxu..',
       '.xxx...',
     ])
-    expect(draw('SID_オーバードライヴ', { x: 2, y: 2 })).toEqual([
+    expect(draw(OVERRIDE, { x: 2, y: 2 })).toEqual([
       '...x...',
       '..xxx..',
       '...xxx.',
@@ -186,7 +210,10 @@ describe('Special before combat', () => {
   })
 
   it('tells when it does not know the area', () => {
-    const { forecast } = fight(unknown, [foe('d', 2, 3), foe('near', 3, 4)])
-    expect(forecast.ignored.map((i) => i.kind)).toEqual(['combat'])
+    for (const special of unknown) {
+      const { forecast } = fight(special, [foe('d', 2, 3), foe('near', 3, 4)])
+      expect(forecast.ignored.map((i) => i.kind)).toEqual(['combat'])
+      expect(forecast.splash).toEqual([])
+    }
   })
 })

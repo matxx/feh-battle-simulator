@@ -1,8 +1,10 @@
 /** The areas of the Specials before combat: https://feheroes.fandom.com/wiki/Area-of-effect_Special. */
-import { AREA_SPECIALS } from './area-specials.js'
 import type { Position } from './types.js'
 
-/** From the target: `x` and `y` are positive to the right and to the top, and symmetrical. */
+/**
+ * By the number the game gives to the area. From the target: `x` and `y` are positive to the right and to the top, and
+ * symmetrical.
+ */
 const SYMMETRICAL: Record<number, (x: number, y: number) => boolean> = {
   // Blazing and Growing Flame
   1: (x, y) => y === 0 && x <= 2,
@@ -31,15 +33,19 @@ const AHEAD_DIAGONAL = [
   [1, 1],
 ]
 
+/** Whether the engine knows the spaces of this area. */
+export function isKnownArea(shape: number | undefined): shape is number {
+  return shape !== undefined && (shape === AHEAD || shape in SYMMETRICAL)
+}
+
 /** Whether the Special of a unit, at `from`, hits `p` when its target is at `target`; null: unknown area. */
 export function inSpecialArea(
-  special: string,
+  shape: number | undefined,
   target: Position,
   from: Position,
   p: Position,
 ): boolean | null {
-  const shape = AREA_SPECIALS[special]
-  if (shape === undefined) return null
+  if (!isKnownArea(shape)) return null
   const dx = p.x - target.x
   const dy = p.y - target.y
   if (shape !== AHEAD) return SYMMETRICAL[shape]!(Math.abs(dx), Math.abs(dy))
