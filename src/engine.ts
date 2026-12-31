@@ -720,6 +720,7 @@ export function createEngine(db: Database): Engine {
     )
     const shot = catapultTargets(state, canBeDestroyed)
     if (shot) removeStructures(state, shot.gone, shot.by, shot.by, events)
+    const marker = events.push({ type: 'after_start_of_turn' })
     run(
       ['turn_start_late', 'phase_start_late'],
       ['phase_start_late', 'foe_phase_start_late'],
@@ -736,6 +737,7 @@ export function createEngine(db: Database): Engine {
         { only: ['heal', 'hurt'] },
       )
     closeFence(state, events)
+    if (events.length === marker) events.pop()
   }
 
   /** Safety Fence: the turn of the defenders is over before they act, whatever protects their actions. */

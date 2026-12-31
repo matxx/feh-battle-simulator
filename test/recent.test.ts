@@ -224,7 +224,19 @@ describe('statuses', () => {
     }
     expect(d(state)).toEqual([['Panic'], 5])
     // at the start of its own phase
-    expect(d(engine.apply(state, { type: 'end_phase' }).state)).toEqual([[], 0])
+    const { state: after, events } = engine.apply(state, { type: 'end_phase' })
+    expect(d(after)).toEqual([[], 0])
+    const types = events.map(({ type }) => type)
+    expect(types.slice(types.indexOf('after_start_of_turn'))).toEqual([
+      'after_start_of_turn',
+      'cleansed',
+    ])
+  })
+
+  it('does not tell a second moment where nothing happens', () => {
+    const { engine, state } = battle({ passiveb: curse }, {})
+    const { events } = engine.apply(state, { type: 'end_phase' })
+    expect(events.map(({ type }) => type)).not.toContain('after_start_of_turn')
   })
 })
 

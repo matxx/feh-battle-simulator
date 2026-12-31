@@ -510,6 +510,8 @@ export interface IgnoredEffect {
 
 export type BattleEvent =
   | { type: 'phase_started'; turn: number; phase: Team }
+  /** What follows, until the first action, comes "after start-of-turn skills trigger"; only when something does. */
+  | { type: 'after_start_of_turn' }
   | { type: 'reinforcement'; unit: string; at: Position }
   /** `skillId`: moved by an Assist or after a combat. */
   | {
