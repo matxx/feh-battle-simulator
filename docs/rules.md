@@ -149,7 +149,7 @@ the real number, and `potent` is apart from `strikes`.
 ## Start of turn
 
 "After start-of-turn skills trigger" is a second moment: it sees what the first one gave, and removes it when it
-neutralizes penalties. "First combat this turn" counts the combats of the unit since the start of the player phase, by who
+neutralizes penalties. The event `after_start_of_turn` tells where it starts, when something happens then. "First combat this turn" counts the combats of the unit since the start of the player phase, by who
 initiated them.
 
 [False Start](https://feheroes.fandom.com/wiki/False_Start) stops the "at start of turn" skills of the unit, except its
