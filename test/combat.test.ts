@@ -344,6 +344,18 @@ describe('damage reduction', () => {
     ])
     expect(sequence(duel(withA(pierce), withA(first)).forecast)).toBe('a17 d20')
   })
+  // the examples of the descriptions; exact percentages would leave 25 and 32
+  it.each([
+    { pierced: 50, left: 23, atk: 51, damage: 24 },
+    { pierced: 64, left: 17, atk: 57, damage: 31 },
+  ])('45% pierced by $pierced% is $left%', ({ pierced, atk, damage }) => {
+    const pierce = inCombat('pierce', [
+      { type: 'pierce_damage_reduction', percent: pierced },
+    ])
+    const guard = reduce('first45', { percent: 45 })
+    const a = { ...withA(pierce), stats: { atk } }
+    expect(sequence(duel(a, withA(guard)).forecast)).toBe(`a${damage} d20`)
+  })
 })
 
 describe('unknown effects', () => {

@@ -100,7 +100,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
    wiki says that the fractions add up first, but its worked examples give the same result either way.
 5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
-   X%" changes each percentage, except those of a Special skill.
+   X%" changes each percentage, except those of a Special skill. What it removes from a percentage is rounded down: 45%
+   halved is 23% (written in the descriptions of the game), 25% halved is 13% (seen in game).
 7. − fixed reductions, each rounded down as in step 4 (seen in game; the wiki says otherwise too). At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special, without the damage of the first attack only,
@@ -267,8 +268,8 @@ definition in the descriptions.
    starts with "At start of combat, if unit's HP ≥ 25%". "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
    Effects on the necessary Spd difference add up with this 5.
-6. "As combat begins" damage. The effects which do "not stack with other" ones are not added: the highest of them, or
-   the sum of the others when it is higher.
+6. "As combat begins" damage. The effects add up (seen in game). Those which do "not stack with other" ones are not
+   added: the highest of them, or the sum of the others when it is higher.
 
 "Total damage dealt to foe" is what is missing from its HP at that moment, even before this combat: the Japanese texts
 say ＨＰ減少量, the amount of HP lost.
@@ -475,6 +476,13 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
+`test/in-game/passives.test.ts` replays three forecasts, one question each:
+
+- a 25% reduction halved is 13%;
+- two "deals 7 damage as combat begins" add up: 14;
+- "damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted Spd+7" of the
+  same skill.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
@@ -493,8 +501,7 @@ The sources above do not settle these points:
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
 - whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
-- whether several "deals damage as combat begins" effects add up (they do here, except that the foe keeps 1 HP), and
-  whether "X% of foe's Atk" there reads Atk in combat (it does here);
+- whether "X% of foe's Atk" in "deals damage as combat begins" reads Atk in combat (it does here);
 - whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
   here);
 - whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
@@ -546,7 +553,8 @@ The sources above do not settle these points:
 - "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - the order of the last two attacks when Vantage triggers and both units follow up;
-- the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
+- how two effects "reduces the percentage of foe's reductions by X%" combine (one after the other here, each one rounded
+  as above);
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
@@ -568,8 +576,6 @@ The sources above do not settle these points:
 - the rounding of "calculates damage at X%" (rounded down after each percentage here);
 - which "lower of foe's Def or Res" skills also apply to area-of-effect Specials, when their text does not tell (all of
   them here);
-- whether "deals damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted
-  +7" of the same skill (it does here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - whether a skill "after unit acts" also triggers before another action (it does here);

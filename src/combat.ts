@@ -603,10 +603,7 @@ class Combat {
     ]
     return Math.max(
       0,
-      reduceByPercents(
-        percentOf(base, percent) + fixed,
-        percents.map((p) => [p]),
-      ) - flat,
+      reduceByPercents(percentOf(base, percent) + fixed, percents) - flat,
     )
   }
 
@@ -1352,7 +1349,7 @@ class Combat {
     shield: boolean,
   ): number {
     let flat = 0
-    const percents: number[][] = []
+    const percents: number[] = []
     const ignores =
       this.neutralizes(to, 'unit_non_special_damage_reduction') ||
       this.effects(by, 'ignore_reduction').some(
@@ -1369,14 +1366,14 @@ class Combat {
         ...(special ? this.effects(by, 'pierce_reduction', 'on_special') : []),
       ].map(({ effect }) => clamp(this.whole(effect.percent, by), 0, 100)),
       ...this.effects(to, 'weaken_own_reduction').map((e) => e.effect.percent),
-    ].map((percent) => 100 - percent)
+    ]
     const extra = this.effects(to, 'special_reduction_twice')
     const twice = extra.length > 0
     const unlimited = extra.some(({ effect }) => effect.unlimited)
     // the reductions of a Special skill are not concerned by "non-Special" neutralizations
     const add = (percent: number, fromSpecialSkill: boolean) => {
-      if (fromSpecialSkill) percents.push([percent])
-      else if (!ignores) percents.push([percent, ...pierces])
+      if (fromSpecialSkill) percents.push(percent)
+      else if (!ignores) percents.push(pierces.reduce(piercedPercent, percent))
     }
     for (const { rule, effect } of this.effects(to, 'reduce')) {
       if (effect.strikes === 'none') continue
@@ -1411,9 +1408,9 @@ class Combat {
     for (const { percent, ofSpecial } of this.dodges(to))
       add(percent, ofSpecial)
     if (shield) {
-      percents.push([this.shieldPercent(to)])
+      percents.push(this.shieldPercent(to))
       for (const { effect } of this.effects(to, 'special_twice')) {
-        percents.push([this.shieldPercent(to)])
+        percents.push(this.shieldPercent(to))
         flat += effect.value
       }
       for (const { effect } of this.effects(to, 'special_block'))
@@ -1437,17 +1434,22 @@ class Combat {
 }
 
 /**
- * Multiply all reductions, then round up once. Each reduction is a product of percentages: 30% halved
- * is [30, 50]. Exact, because 0.7 × 0.7 is not 0.49 in floating point.
+ * "Reduces the percentage of foe's reductions by X%": what is removed is rounded down, so 45% halved is 23%. Said by the
+ * descriptions of Null Follow, seen in game with 25%.
  */
-function reduceByPercents(damage: number, reductions: number[][]): number {
+function piercedPercent(percent: number, pierce: number): number {
+  return percent - Math.floor((percent * pierce) / 100)
+}
+
+/**
+ * Multiply all reductions, then round up once. Exact, because 0.7 × 0.7 is not 0.49 in floating point.
+ */
+function reduceByPercents(damage: number, reductions: number[]): number {
   let numerator = BigInt(damage)
   let denominator = 1n
-  for (const factors of reductions) {
-    const whole = 100n ** BigInt(factors.length)
-    const part = factors.reduce((product, p) => product * BigInt(p), 1n)
-    numerator *= whole - part
-    denominator *= whole
+  for (const percent of reductions) {
+    numerator *= BigInt(100 - percent)
+    denominator *= 100n
   }
   return Number((numerator + denominator - 1n) / denominator)
 }
