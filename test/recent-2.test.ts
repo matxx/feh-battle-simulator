@@ -88,6 +88,16 @@ describe('the attacks', () => {
     })
     // 20 before the reduction
     expect(hits({}, { passiveb })).toEqual(['a10', 'd28'])
+    // two strikes do not add up
+    const twice = passive({
+      scope: 'combat',
+      effects: [{ type: 'attacks_twice', who: 'unit' }],
+    })
+    expect(hits({ passiveb: twice }, { passiveb })).toEqual([
+      'a10',
+      'a10',
+      'd28',
+    ])
   })
 })
 

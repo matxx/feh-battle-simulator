@@ -69,7 +69,7 @@ interface Fighter {
   reducedDamage: { first: number; all: number }
   /** By its Special, from the attacks which triggered it since the last attack of the unit. */
   reducedBySpecial: number
-  /** The same attacks, before any reduction. */
+  /** The strongest strike of the same attacks, before any reduction. */
   fullDamage: { first: number; all: number }
 }
 
@@ -871,11 +871,11 @@ class Combat {
 
     const first = early(a) ? [...attack, ...attackAgain] : attack
     const second = early(d) ? [...counter, ...counterAgain] : counter
-    return [
-      ...(vantage ? [...second, ...first] : [...first, ...second]),
-      ...(early(a) ? [] : attackAgain),
-      ...(early(d) ? [] : counterAgain),
-    ]
+    const attackLast = early(a) ? [] : attackAgain
+    const counterLast = early(d) ? [] : counterAgain
+    return vantage
+      ? [...second, ...first, ...counterLast, ...attackLast]
+      : [...first, ...second, ...attackLast, ...counterLast]
   }
 
   // --- strikes ---
@@ -971,11 +971,12 @@ class Combat {
     if (shield) to.reducedBySpecial += kept
     by.fullDamage = { first: 0, all: 0 }
     to.reducedDamage.all += kept
-    to.fullDamage.all += before
+    to.fullDamage.all = Math.max(to.fullDamage.all, before)
     if (kind === 'first') {
       to.reducedDamage.first += kept
-      to.fullDamage.first += before
+      to.fullDamage.first = Math.max(to.fullDamage.first, before)
     }
+    const dealt = to.hp - left
     to.hp = left
 
     let healed = 0
@@ -993,7 +994,7 @@ class Combat {
       }
       for (const when of sources)
         for (const { effect } of this.effects(by, 'special_drain', when))
-          heal += percentOf(damage, effect.percent)
+          heal += percentOf(dealt, effect.percent)
       const hp = Math.min(by.unit.stats.hp, by.hp + percentOf(heal, rate))
       healed = hp - by.hp
       by.hp = hp

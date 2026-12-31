@@ -101,7 +101,8 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
 5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
    X%" changes each percentage, except those of a Special skill. What it removes from a percentage is rounded down: 45%
-   halved is 23% (written in the descriptions of the game), 25% halved is 13% (seen in game).
+   halved is 23% (written in the descriptions of the game), 25% halved is 13% (seen in game). Two such effects apply one
+   after the other: 25%, 13%, 7% (seen in game).
 7. − fixed reductions, each rounded down as in step 4 (seen in game; the wiki says otherwise too). At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special, without the damage of the first attack only,
@@ -276,8 +277,9 @@ say ＨＰ減少量, the amount of HP lost.
 
 ## Strikes
 
-- Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first; Desperation puts
-  the follow-up right after the first attack; "disables skills that change attack priority" cancels both.
+- Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first, and the
+  counter follow-up before the follow-up (seen in game); Desperation puts the follow-up right after the first attack;
+  "disables skills that change attack priority" cancels both.
 - "Attacks twice" doubles each attack. "First attack" then covers both strikes, also in "unit's first attack deals damage".
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
@@ -290,6 +292,10 @@ say ＨＰ減少量, the amount of HP lost.
   reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
   When the unit survives with 1 HP, all the damage but 1 counts as reduced.
 - "Reduces damage to a maximum of X" comes after every other reduction.
+- "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
+  not add up (seen in game). The strongest strike since the last attack of the unit counts.
+- "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game with a foe at 1 HP,
+  where the wiki takes the whole damage).
 - "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
@@ -476,12 +482,16 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
-`test/in-game/passives.test.ts` replays three forecasts, one question each:
+`test/in-game/passives.test.ts` replays seven forecasts, one question each:
 
 - a 25% reduction halved is 13%;
 - two "deals 7 damage as combat begins" add up: 14;
 - "damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted Spd+7" of the
-  same skill.
+  same skill;
+- two effects which halve a 25% reduction leave 7%;
+- Noontime heals nothing when the foe had 1 HP left;
+- with Vantage and both follow-ups: foe, unit, foe, unit;
+- "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon.
 
 ## To confirm in the game
 
@@ -530,8 +540,7 @@ The sources above do not settle these points:
   prevents Specials;
 - when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
-- whether "40% of foe's attack damage prior to reductions" adds up several attacks (it does here, those since the last
-  attack of the unit);
+- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
@@ -552,9 +561,6 @@ The sources above do not settle these points:
 - whether two skills which deal the damage reduced both count (only the highest does here);
 - "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
-- the order of the last two attacks when Vantage triggers and both units follow up;
-- how two effects "reduces the percentage of foe's reductions by X%" combine (one after the other here, each one rounded
-  as above);
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
@@ -563,7 +569,8 @@ The sources above do not settle these points:
 - whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
   Japanese text covers both);
 - whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);
-- whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
+- "X% of damage dealt" when the foe is defeated: X% of the HP it had left here, also for Absorb; the test in the game (1 HP
+  left, nothing healed) would be the same if a fatal strike never healed;
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
 - whether an infantry unit with Gravity can enter a forest (it cannot here);
@@ -607,7 +614,6 @@ The sources above do not settle these points:
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
 - "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- whether Absorb is limited by the HP the foe had left (not limited here, like "X% of damage dealt");
 - Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
   combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;

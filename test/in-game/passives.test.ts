@@ -1,7 +1,7 @@
 /**
  * TESTED IN GAME: questions about passives that the texts do not settle, one fight each.
  *
- * Played on 2026-12-31 on a test of Aether Raids defenses, with as few skills as possible. Every number expected here is
+ * Played on 2026-12-31 and 2027-01-01 on a test of Aether Raids defenses, with as few skills as possible. Every number expected here is
  * one read in the game. When this file fails, the simulator is wrong, not the numbers.
  *
  * Skipped where feh-data or feh-data-builder is not checked out.
@@ -39,10 +39,28 @@ const RAPHAEL: Hero = {
   skills: {},
 }
 
+const WIND_SOREN: Hero = {
+  heroId: 'PID_総選挙セネリオ',
+  build: { merges: 1 },
+  skills: {
+    weapon: 'SID_ウインド',
+    special: 'SID_夕陽',
+    passiveb: 'SID_魔の見切り・追撃',
+  },
+}
+
 describe.skipIf(!available)('TESTED IN GAME: passives', () => {
-  const forecast = (attacker: Hero, defender: Hero, distance: number) => {
+  const forecast = (
+    attacker: Hero,
+    defender: Hero,
+    distance: number,
+    allies: UnitSetup[] = [],
+  ) => {
     const { state } = engine.createBattle({
-      player: [{ ...attacker, id: 'attacker', position: { x: 5, y: 4 } }],
+      player: [
+        { ...attacker, id: 'attacker', position: { x: 5, y: 2 + distance } },
+        ...allies,
+      ],
       enemy: [{ ...defender, id: 'defender', position: { x: 5, y: 1 } }],
     })
     const result = engine.preview(state, {
@@ -121,6 +139,87 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       hp: [41, 0],
       damage: 26,
       sequence: [20, 26],
+    })
+  })
+
+  // 25% → 13% → 7%. Only one of them would leave 6 HP, and 50% + 50% would leave 1 HP.
+  it("Soren next to L'Arachel: two halvings come one after the other", () => {
+    const larachel: UnitSetup = {
+      id: 'ally',
+      heroId: 'PID_魔器ラーチェル',
+      skills: { passivec: 'SID_攻速鼓舞・強襲' },
+      position: { x: 5, y: 5 },
+    }
+    expect(forecast(WIND_SOREN, CORRIN, 2, [larachel])).toEqual({
+      pages: [
+        [42, 57, 40, 16, 48],
+        [40, 42, 41, 36, 33],
+      ],
+      hp: [42, 3],
+      damage: 39,
+      sequence: [37],
+    })
+  })
+
+  // Noontime: Gordin has 1 HP left, 30% of it is 0. 30% of the 42 damage would be 12.
+  it('Soren against Gordin: the damage beyond the HP of the foe does not heal', () => {
+    const gordin: Hero = {
+      heroId: 'PID_ゴードン',
+      build: { boon: 'atk', bane: 'res' },
+      skills: { weapon: 'SID_鋼の弓' },
+    }
+    expect(forecast(WIND_SOREN, gordin, 2)).toEqual({
+      pages: [
+        [42, 51, 34, 16, 48],
+        [43, 40, 25, 32, 13],
+      ],
+      hp: [18, 0],
+      damage: 42,
+      sequence: [42, 24, 42],
+    })
+  })
+
+  it('Hardin against Caeda: with Vantage, the follow-up of the foe is first too', () => {
+    const hardin: Hero = {
+      heroId: 'PID_暗黒ハーディン',
+      build: { merges: 1, boon: 'res', bane: 'atk' },
+      skills: { weapon: 'SID_鉄の槍', passiveb: 'SID_攻撃隊形3' },
+    }
+    const caeda: Hero = {
+      heroId: 'PID_伝承シーダ',
+      skills: { weapon: 'SID_鉄の槍', passiveb: 'SID_信じつづける誓い' },
+    }
+    expect(forecast(hardin, caeda, 1)).toEqual({
+      pages: [
+        [46, 40, 28, 37, 35],
+        [39, 44, 43, 27, 31],
+      ],
+      hp: [32, 13],
+      damage: 13,
+      sequence: [7, 13, 7, 13],
+    })
+  })
+
+  // 13 + 30% of 15. Both strikes of the Brave Lance would add 8 or 9.
+  it('Hinoka against Lumera: "attack damage prior to reductions" is the one of a single strike', () => {
+    const hinoka: Hero = {
+      heroId: 'PID_ヒノカ',
+      build: { boon: 'res', bane: 'spd' },
+      skills: { weapon: 'SID_勇者の槍' },
+    }
+    const lumera: Hero = {
+      heroId: 'PID_闇魔器ルミエル',
+      build: { merges: 6 },
+      skills: { weapon: 'SID_火のブレス', passiveb: 'SID_反撃の咆哮4' },
+    }
+    expect(forecast(hinoka, lumera, 1)).toEqual({
+      pages: [
+        [41, 40, 24, 25, 27],
+        [40, 49, 49, 28, 48],
+      ],
+      hp: [11, 18],
+      damage: 15,
+      sequence: [11, 11, 17, 13],
     })
   })
 })

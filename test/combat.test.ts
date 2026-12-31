@@ -104,6 +104,13 @@ describe('order of the strikes', () => {
   it('counterattacks first', () => {
     expect(sequence(duel(plain, withA(vantage)).forecast)).toBe('d20 a20')
   })
+  it('counterattacks first, and follows up first', () => {
+    const always = { type: 'follow_up', who: 'unit' }
+    const a = { ...withA(inCombat('a', [always])), stats: { atk: 25 } }
+    const both = inCombat('d', [{ type: 'vantage' }, always])
+    const d = { ...withA(both), stats: { atk: 25 } }
+    expect(sequence(duel(a, d).forecast)).toBe('d5 a5 d5 a5')
+  })
 })
 
 describe('follow-up skills', () => {
@@ -273,6 +280,10 @@ describe('Specials', () => {
     })
     expect(forecast.sequence[0]!.healed).toBe(10)
     expect(forecast.attacker.hpAfter).toBe(19)
+  })
+  it('does not heal from the damage beyond the HP of the foe', () => {
+    const { forecast } = duel(ready(sol, { hp: 10 }), { ...plain, hp: 6 })
+    expect(forecast.sequence[0]).toMatchObject({ damage: 20, healed: 3 })
   })
   it('reduces the damage of an adjacent foe', () => {
     const { forecast } = duel(plain, ready(buckler))
