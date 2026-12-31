@@ -1,15 +1,19 @@
 /**
  * TESTED IN GAME: questions about passives that the texts do not settle, one fight each.
  *
- * Played on 2026-12-31 and 2027-01-01 on a test of Aether Raids defenses, with as few skills as possible. Every number expected here is
- * one read in the game. When this file fails, the simulator is wrong, not the numbers.
+ * Played on 2026-12-31 and 2027-01-01 on a test of Aether Raids defenses, with as few skills as possible. Every number
+ * expected here is one read in the game. When this file fails, the simulator is wrong, not the numbers.
  *
  * Skipped where feh-data or feh-data-builder is not checked out.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { createEngine, type UnitSetup } from '../../src/index.js'
+import {
+  createEngine,
+  type BattleMap,
+  type UnitSetup,
+} from '../../src/index.js'
 import { defaultPaths, loadDatabase } from '../../src/node.js'
 
 const paths = defaultPaths()
@@ -49,12 +53,18 @@ const WIND_SOREN: Hero = {
   },
 }
 
+const FAYE: Hero = {
+  heroId: 'PID_エフィ',
+  build: { boon: 'spd', bane: 'atk' },
+  skills: { weapon: 'SID_鋼の弓' },
+}
+
 describe.skipIf(!available)('TESTED IN GAME: passives', () => {
   const forecast = (
     attacker: Hero,
     defender: Hero,
     distance: number,
-    allies: UnitSetup[] = [],
+    { allies = [], style }: { allies?: UnitSetup[]; style?: boolean } = {},
   ) => {
     const { state } = engine.createBattle({
       player: [
@@ -68,6 +78,7 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       unit: 'attacker',
       target: 'defender',
       to: { x: 5, y: 1 + distance },
+      ...(style && { style }),
     })
     expect(result.ignored).toEqual([])
     const page = (side: typeof result.attacker) => {
@@ -77,6 +88,9 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
     return {
       pages: [page(result.attacker), page(result.defender)],
       hp: [result.attacker, result.defender].map((s) => s.hpAfter),
+      ...(result.attacker.aoeDamage !== null && {
+        area: result.attacker.aoeDamage,
+      }),
       damage: result.attacker.damage,
       sequence: result.sequence.map((s) => s.damage),
     }
@@ -150,7 +164,7 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       skills: { passivec: 'SID_攻速鼓舞・強襲' },
       position: { x: 5, y: 5 },
     }
-    expect(forecast(WIND_SOREN, CORRIN, 2, [larachel])).toEqual({
+    expect(forecast(WIND_SOREN, CORRIN, 2, { allies: [larachel] })).toEqual({
       pages: [
         [42, 57, 40, 16, 48],
         [40, 42, 41, 36, 33],
@@ -176,6 +190,57 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       hp: [18, 0],
       damage: 42,
       sequence: [42, 24, 42],
+    })
+  })
+
+  // Faye has 18 HP left: 30% of it is 5. Nothing would leave 25 HP, 30% of the 24 damage would leave 32.
+  it('Soren against Faye: a fatal Noontime heals from the HP the foe had left', () => {
+    expect(forecast(WIND_SOREN, FAYE, 2)).toEqual({
+      pages: [
+        [42, 51, 34, 16, 48],
+        [42, 33, 28, 26, 31],
+      ],
+      hp: [30, 0],
+      damage: 24,
+      sequence: [24, 17, 24],
+    })
+  })
+
+  // 60% of 46 is 27.6
+  it('Celica against Faye, with her Style: "calculates damage at 60%" is rounded down', () => {
+    const celica: Hero = {
+      heroId: 'PID_双界セリカ',
+      skills: { weapon: 'SID_敬虔なる信徒の供物' },
+    }
+    expect(forecast(celica, FAYE, 3, { style: true })).toEqual({
+      pages: [
+        [40, 62, 47, 20, 24],
+        [42, 33, 28, 26, 31],
+      ],
+      hp: [40, 0],
+      damage: 46,
+      sequence: [27, 27],
+    })
+  })
+
+  // the game shows "21+21×2": 47 - 26 Def. With the Res of Faye, the Special would deal 16.
+  // It was on turn 4, with 35 HP: here she is at full HP, because her weapon heals on turn 1.
+  it('Tiki against Faye: Rising Flame uses the lower of Def and Res of Breath of Fog', () => {
+    const tiki: Hero = {
+      heroId: 'PID_チキ',
+      build: { boon: 'spd', bane: 'hp', merges: 1 },
+      cooldown: 0,
+      skills: { weapon: 'SID_霧のブレス', special: 'SID_砕火' },
+    }
+    expect(forecast(tiki, FAYE, 1)).toEqual({
+      pages: [
+        [42, 47, 33, 33, 29],
+        [42, 33, 28, 26, 31],
+      ],
+      hp: [42, 0],
+      area: 21,
+      damage: 21,
+      sequence: [21],
     })
   })
 
@@ -221,5 +286,47 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       damage: 15,
       sequence: [11, 11, 17, 13],
     })
+  })
+})
+
+describe.skipIf(!available)('TESTED IN GAME: Gravity', () => {
+  it("lets Soren enter the forest next to him after the attack of Elise's Staff", () => {
+    const plain = 'plain' as const
+    const map: BattleMap = {
+      width: 6,
+      height: 8,
+      terrain: Array.from({ length: 8 }, (_, y) =>
+        Array.from({ length: 6 }, (_, x) =>
+          x === 2 && y === 4 ? ('forest' as const) : plain,
+        ),
+      ),
+    }
+    let { state } = engine.createBattle({
+      map,
+      player: [{ ...WIND_SOREN, id: 'Soren', position: { x: 1, y: 4 } }],
+      enemy: [
+        {
+          id: 'Elise',
+          heroId: 'PID_エリーゼ',
+          build: { boon: 'res', bane: 'hp' },
+          skills: { weapon: 'SID_エリーゼの幼杖' },
+          position: { x: 0, y: 1 },
+        },
+      ],
+    })
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Elise',
+      target: 'Soren',
+      to: { x: 0, y: 3 },
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    const [soren, elise] = state.units
+    expect([soren!.hp, elise!.hp]).toEqual([42, 7])
+    const spaces = engine
+      .reach(state, 'Soren')
+      .moves.map(({ to }) => `${to.x},${to.y}`)
+    expect(spaces.sort()).toEqual(['0,4', '1,3', '1,4', '1,5', '2,4'])
   })
 })

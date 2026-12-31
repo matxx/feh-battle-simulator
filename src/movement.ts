@@ -114,7 +114,7 @@ export class Movement {
     if (this.world.activeStyle(unit)?.stationary)
       return [{ to: unit.position, cost: 0, warp: false }]
     return merge([
-      ...this.walk(unit, this.movement(unit)),
+      ...this.walk(unit, this.movement(unit), true),
       ...this.warps(unit).map((to) => ({ to, cost: 0, warp: true })),
     ])
   }
@@ -397,7 +397,12 @@ export class Movement {
       this.veinEffects(unit, p, type).length > 0
   }
 
-  private walk(unit: UnitState, movement: number): Destination[] {
+  /** `capped`: no terrain costs more than the whole movement, so Gravity still lets infantry enter a forest. */
+  private walk(
+    unit: UnitState,
+    movement: number,
+    capped = false,
+  ): Destination[] {
     const steady = this.has(unit, 'ignore_terrain')
     const pass = this.has(unit, 'pass')
     const leap = this.has(unit, 'leap')
@@ -421,8 +426,9 @@ export class Movement {
         .map((ally) => key(ally.position)),
     )
     const enter = (p: Position): number | null => {
-      const terrain = this.terrainCost(unit, p)
-      if (terrain === null) return null
+      const cost = this.terrainCost(unit, p)
+      if (cost === null) return null
+      const terrain = capped ? Math.min(cost, movement) : cost
       if (pathfinders.has(key(p))) return 0
       if (steady) return 1
       // "movement cost cannot exceed unit's allowed movement"

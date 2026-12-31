@@ -175,6 +175,8 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
   Gravity has priority over both; Stall restricts to 1 space the units with Mobility increased only.
 - Obstruct and Bulwark stop the movement _through_ a space: a unit can enter it, not go further. It can leave the space
   where it starts.
+- No terrain costs more than the movement of the unit: with Gravity, infantry can enter a forest next to it (seen in
+  game). Not applied to Canto.
 - Difficult terrain costs 1 more, at most the movement of the unit.
 - [Pathfinder](https://feheroes.fandom.com/wiki/Pathfinder): the space of the unit costs 0 to allies who can enter it.
 - [Leap](https://feheroes.fandom.com/wiki/Leap): over one space which only flying units can enter.
@@ -294,9 +296,10 @@ say ＨＰ減少量, the amount of HP lost.
 - "Reduces damage to a maximum of X" comes after every other reduction.
 - "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
   not add up (seen in game). The strongest strike since the last attack of the unit counts.
-- "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game with a foe at 1 HP,
-  where the wiki takes the whole damage).
-- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
+- "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
+  wiki takes the whole damage).
+- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage,
+  rounded down (seen in game with 60%).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
 - [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
@@ -482,14 +485,17 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
-`test/in-game/passives.test.ts` replays seven forecasts, one question each:
+`test/in-game/passives.test.ts` replays ten forecasts, one question each, and one movement range:
 
 - a 25% reduction halved is 13%;
 - two "deals 7 damage as combat begins" add up: 14;
 - "damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted Spd+7" of the
   same skill;
 - two effects which halve a 25% reduction leave 7%;
-- Noontime heals nothing when the foe had 1 HP left;
+- a fatal Noontime heals 30% of the HP the foe had left: 5 from 18 HP, nothing from 1 HP;
+- "calculates damage at 60%" is rounded down;
+- "calculates damage using the lower of foe's Def or Res" also counts for an area-of-effect Special;
+- infantry with Gravity can enter a forest;
 - with Vantage and both follow-ups: foe, unit, foe, unit;
 - "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon.
 
@@ -569,20 +575,16 @@ The sources above do not settle these points:
 - whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
   Japanese text covers both);
 - whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);
-- "X% of damage dealt" when the foe is defeated: X% of the HP it had left here, also for Absorb; the test in the game (1 HP
-  left, nothing healed) would be the same if a fatal strike never healed;
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
-- whether an infantry unit with Gravity can enter a forest (it cannot here);
+- whether infantry can enter a forest with 1 space of Canto (it cannot here), as they can with Gravity;
 - whether Pass lets Charge go through foes (it does not here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
 - the direction of a line of spaces when the foe is diagonal (across the vertical here);
-- the rounding of "calculates damage at X%" (rounded down after each percentage here);
-- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials, when their text does not tell (all of
-  them here);
+- the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - whether a skill "after unit acts" also triggers before another action (it does here);

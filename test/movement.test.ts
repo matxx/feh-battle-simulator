@@ -106,6 +106,19 @@ describe('movement', () => {
       moves(start([unit('a', 0, 0, { passiveb: pass })], [unit('d', 1, 0)], m)),
     ).toBe('2,0')
   })
+  it('enters any terrain it can stand on with 1 space, under Gravity', () => {
+    const gravity = status('Gravity', { timing: 'start_of_phase' })
+    const near = (terrain: string, heroId: string) =>
+      moves(
+        start(
+          [unit('a', 0, 0, {}, heroId)],
+          [unit('d', 0, 7, { passiveb: gravity })],
+          map(`.${terrain}....`, '######'),
+        ),
+      )
+    expect(near('f', 'red')).toBe('1,0')
+    expect(near('m', 'red')).toBe('')
+  })
   it('adds the highest extra movement, unless Gravity or Stall is active', () => {
     const m = map('......', '######')
     const extra = passive(
