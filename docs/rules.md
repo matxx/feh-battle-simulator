@@ -524,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twenty-four battles about actions and turns:
+`test/in-game/actions.test.ts` replays twenty-six battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -590,7 +590,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - a defensive Special which "triggers twice" (Hardy Fighter) applies its reduction twice, but the damage it adds to the
   next attack once (Dual Ice Mirrors);
 - Staff of Lilies resets the Special after the other changes of the same moment (Ascending Blade);
-- Emblem Edelgard neutralizes the other action which the weapon of its unit grants after combat (Quietus Gullveig).
+- Emblem Edelgard neutralizes the other action which the weapon of its unit grants after combat (Quietus Gullveig), and
+  the one of a Special "after combat, if unit's Special triggered" (Time Is Light);
+- "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
+  after the Special;
+- "reduces Special damage by 8" (Emblem Marth) lowers what the Special adds: nothing for Noontime, which adds none.
 
 ## To confirm in the game
 
@@ -629,13 +633,12 @@ The sources above do not settle these points:
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
-- whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
-  such as Time and Light (it does here; only those like Galeforce still work);
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
 - whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
-- whether "reduces Special damage by 8" (Emblem Marth) comes before the damage reductions of the foe (it does here);
+- whether "reduces Special damage by 8" (Emblem Marth) comes before the damage reductions of the foe (it does here), and
+  whether it also lowers the damage which other skills add to the Special (it does not here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
@@ -660,8 +663,6 @@ The sources above do not settle these points:
 - whether a change of stats after "…, and also, if unit's Spd > foe's Spd" reads the stats from before the combat (so
   here) or those in combat, as the other effects do;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
-- "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
-  after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as

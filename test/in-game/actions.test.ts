@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twenty-four battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twenty-six battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1679,7 +1679,7 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(cooldown('Mareeta')).toBe(1)
   })
 
-  it('has no other action from its weapon with Emblem Edelgard', () => {
+  it('has no other action from its weapon nor its Special with Emblem Edelgard', () => {
     let { state } = engine.createBattle({
       map: map(),
       player: [
@@ -1692,7 +1692,8 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
           position: { x: 0, y: 6 },
         },
       ],
-      enemy: [at(RAPHAEL, 0, 1), at(DAGR, 2, 1)],
+      // played without Faye, then with this third foe: the battle does not end on turn 3
+      enemy: [at(RAPHAEL, 0, 1), at(DAGR, 2, 1), at(FAYE, 5, 0)],
     })
     const nextTurn = () => {
       state = engine.apply(state, { type: 'end_phase' }).state
@@ -1715,14 +1716,87 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     nextTurn()
     expect(gullveig().cooldown).toBe(0)
 
-    // the battle ended with this attack: no conclusion about the action of Time Is Light
-    const light = engine.preview(state, {
+    const attack = {
       type: 'attack',
       unit: 'Gullveig',
       target: 'Dagr',
       to: { x: 1, y: 2 },
-    })
+    } as const
+    const light = engine.preview(state, attack)
     expect(light.attacker).toMatchObject({ damage: 41, strikes: 2 })
     expect(light.sequence.map(({ damage }) => damage)).toEqual([76])
+    state = engine.apply(state, attack).state
+    expect(gullveig().acted).toBe(true)
+  })
+
+  it('uses Divine Pulse on the next attacks, and lowers only what a Special adds', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Byleth',
+          heroId: 'PID_闇ベレス',
+          skills: { weapon: 'SID_白銀の剣', special: 'SID_天刻の拍動' },
+          stats: { hp: 40, atk: 60, spd: 51, def: 32, res: 22 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          ...at(BOYD, 2, 6),
+          skills: { passivec: 'SID_歩行の鼓動3' },
+        },
+        {
+          id: 'Ogma',
+          heroId: 'PID_オグマ',
+          skills: { weapon: 'SID_勇者の剣＋', special: 'SID_夕陽' },
+          stats: { hp: 48, atk: 43, spd: 32, def: 28, res: 10 },
+          build: { engage: { hero: 'PID_紋章マルス', merges: 1 } },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          ...at(RAPHAEL, 0, 1),
+          skills: { weapon: 'SID_鋼の斧' },
+          stats: { hp: 66, atk: 68, spd: 38, def: 60, res: 31 },
+        },
+        {
+          id: 'Mareeta',
+          heroId: 'PID_マリータ',
+          skills: { passiveb: 'SID_回避・一撃離脱3' },
+          stats: { hp: 41, atk: 38, spd: 39, def: 31, res: 23 },
+          position: { x: 5, y: 1 },
+        },
+      ],
+    })
+    const moves = [
+      ['Byleth', 0, 4],
+      ['Ogma', 5, 4],
+    ] as const
+    for (const [unit, x, y] of moves)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    // after the Special: 18 reduced by 75%, then 20% of 56 more
+    const pulse = engine.preview(state, {
+      type: 'attack',
+      unit: 'Byleth',
+      target: 'Raphael',
+      to: { x: 0, y: 2 },
+    })
+    expect(pulse.sequence.map(({ damage }) => damage)).toEqual([32, 5, 43])
+
+    // Noontime adds no damage: nothing for the -8 of Emblem Marth
+    const noontime = engine.preview(state, {
+      type: 'attack',
+      unit: 'Ogma',
+      target: 'Mareeta',
+      to: { x: 5, y: 2 },
+    })
+    expect(noontime.sequence.map(({ damage }) => damage)).toEqual([9, 9])
+    expect(noontime.sequence.map(({ special }) => !!special)).toEqual([
+      true,
+      false,
+    ])
   })
 })
