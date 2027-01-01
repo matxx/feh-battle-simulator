@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twenty-two battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twenty-four battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1609,5 +1609,120 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         '3,6',
       ].sort(),
     )
+  })
+
+  it('adds the damage reduced once, and resets the Special last', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(NERGAL, 0, 6),
+        {
+          id: 'Silque',
+          heroId: 'PID_シルク',
+          skills: { weapon: 'SID_白百合の杖' },
+          stats: { hp: 39, atk: 44, spd: 23, def: 39, res: 31 },
+          position: { x: 4, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Fjorm',
+          heroId: 'PID_比翼フィヨルム',
+          skills: {
+            weapon: 'SID_鋼の槍',
+            special: 'SID_双氷の聖鏡',
+            passiveb: 'SID_盾壁隊形3',
+          },
+          stats: { hp: 43, atk: 50, spd: 47, def: 35, res: 40 },
+          position: { x: 0, y: 1 },
+        },
+        {
+          id: 'Mareeta',
+          heroId: 'PID_開花マリータ',
+          skills: { weapon: 'SID_花開く心技の剣', special: 'SID_心流星' },
+          stats: { hp: 40, atk: 53, spd: 43, def: 37, res: 25 },
+          position: { x: 4, y: 0 },
+        },
+      ],
+    })
+    const cooldown = (id: string) =>
+      state.units.find((u) => u.id === id)!.cooldown
+    expect([cooldown('Fjorm'), cooldown('Mareeta')]).toEqual([2, 1])
+    const moves = [
+      ['Nergal', 0, 4],
+      ['Silque', 4, 4],
+    ] as const
+    for (const [unit, x, y] of moves)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect([cooldown('Fjorm'), cooldown('Mareeta')]).toEqual([0, 0])
+
+    // 63 reduced by 45 with the two triggers, and these 45 are added once
+    const mirrors = engine.preview(state, {
+      type: 'attack',
+      unit: 'Nergal',
+      target: 'Fjorm',
+      to: { x: 0, y: 3 },
+    })
+    expect(mirrors.attacker.damage).toBe(63)
+    expect(mirrors.sequence.map(({ damage }) => damage)).toEqual([18, 42])
+
+    // the reset of Staff of Lilies, not the count-1 of Ascending Blade
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Silque',
+      target: 'Mareeta',
+      to: { x: 4, y: 2 },
+    }).state
+    expect(state.units.find((u) => u.id === 'Mareeta')!.hp).toBe(27)
+    expect(cooldown('Mareeta')).toBe(1)
+  })
+
+  it('has no other action from its weapon with Emblem Edelgard', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ', special: 'SID_時は光' },
+          stats: { hp: 39, atk: 60, spd: 50, def: 27, res: 18 },
+          build: { engage: { hero: 'PID_紋章エーデル', merges: 1 } },
+          position: { x: 0, y: 6 },
+        },
+      ],
+      enemy: [at(RAPHAEL, 0, 1), at(DAGR, 2, 1)],
+    })
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Gullveig',
+      to: { x: 0, y: 4 },
+    }).state
+    nextTurn()
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Raphael',
+      to: { x: 0, y: 3 },
+    }).state
+    const gullveig = () => state.units.find((u) => u.id === 'Gullveig')!
+    expect(gullveig().acted).toBe(true)
+    nextTurn()
+    expect(gullveig().cooldown).toBe(0)
+
+    // the battle ended with this attack: no conclusion about the action of Time Is Light
+    const light = engine.preview(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Dagr',
+      to: { x: 1, y: 2 },
+    })
+    expect(light.attacker).toMatchObject({ damage: 41, strikes: 2 })
+    expect(light.sequence.map(({ damage }) => damage)).toEqual([76])
   })
 })

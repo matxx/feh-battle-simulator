@@ -524,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twenty-two battles about actions and turns:
+`test/in-game/actions.test.ts` replays twenty-four battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -586,7 +586,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - the "difference between stats" of Vital Astra is read in combat, even if its text starts with "At the start of combat";
 - two Divine Veins of the same kind and team applied at the same moment do not cancel each other out;
 - a hero without a Special also gets the effect of its Emblem Hero: one more space of movement with Sigurd: Of the Holy
-  War.
+  War;
+- a defensive Special which "triggers twice" (Hardy Fighter) applies its reduction twice, but the damage it adds to the
+  next attack once (Dual Ice Mirrors);
+- Staff of Lilies resets the Special after the other changes of the same moment (Ascending Blade);
+- Emblem Edelgard neutralizes the other action which the weapon of its unit grants after combat (Quietus Gullveig).
 
 ## To confirm in the game
 
@@ -594,7 +598,6 @@ The sources above do not settle these points:
 
 - captain skills: whether "all allies" of Secret Maneuver includes the captain (it does here); whether what disables the
   skills of a unit, such as Feud or False Start, also disables its captain skill (it does here);
-- whether the other effects of a defensive Special also happen twice when it "triggers twice" (only its reduction here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
@@ -673,7 +676,6 @@ The sources above do not settle these points:
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
   stats here, for the unit which initiates combat first;
 - "allies that have "effective against dragons"" (Divine Breath): a skill counts whatever its conditions here;
-- Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
