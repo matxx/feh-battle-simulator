@@ -1290,6 +1290,7 @@ class Combat {
       const base = Math.max(0, damage)
       const mitigation = this.mitigation(by, to, to.stats!, true)
       let boost = 0
+      let lowered = 0
       for (const { effect } of this.effects(
         by,
         'special_defense_percent',
@@ -1305,9 +1306,11 @@ class Combat {
       for (const { rule, effect } of this.effects(by, 'damage', 'on_special')) {
         const value = this.hundredths(effect.value, by)
         if (rule.skillId === by.unit.skills.special) boost += value
+        // Emblem Marth, "reduces Special damage by 8": nothing for a Special which adds none
+        else if (value < 0) lowered += value
         else fixed += Math.trunc(value / 100)
       }
-      damage += Math.trunc(boost / 100)
+      damage += Math.trunc(Math.max(0, boost + lowered) / 100)
     }
     for (const { effect } of this.effects(by, 'damage')) {
       if (effect.first && kind !== 'first') continue
