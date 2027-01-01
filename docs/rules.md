@@ -268,7 +268,7 @@ definition in the descriptions.
    Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
 3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
 4. Every other effect reads the in-combat stats, also "…, and also, if unit's Spd > foe's Spd, …" in a sentence which
-   starts with "At start of combat, if unit's HP ≥ 25%". "HP ≥ X%" reads the HP at the start of combat.
+   starts with "At start of combat, if unit's HP ≥ 25%" (seen in game). "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
    Effects on the necessary Spd difference add up with this 5.
 6. "As combat begins" damage. The effects add up (seen in game). Those which do "not stack with other" ones are not
@@ -487,7 +487,7 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
-`test/in-game/passives.test.ts` replays twelve forecasts, one question each, and one movement range:
+`test/in-game/passives.test.ts` replays fifteen forecasts, one question each, and one movement range:
 
 - a 25% reduction halved is 13%;
 - two "deals 7 damage as combat begins" add up: 14;
@@ -501,9 +501,13 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - with Vantage and both follow-ups: foe, unit, foe, unit;
 - "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon;
 - "damage = 30% of foe's Atk as combat begins" reads Atk in combat;
-- "150% of unit's Def instead of Atk" comes before the weapon triangle.
+- "150% of unit's Def instead of Atk" comes before the weapon triangle;
+- two attacks of the foe with one of the unit in between are not "consecutive attacks";
+- "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in combat, with
+  the Spd+5 of the same skill;
+- a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays three battles about actions and turns:
+`test/in-game/actions.test.ts` replays four battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -513,7 +517,8 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "ally that has been dealt the most damage": two equal allies are both healed;
 - "foe with the highest Res": two equal foes both have the penalty;
 - a Style which "cannot be used for two turns" is back two turns later: the turns 1 and 3;
-- Charge does not go through a foe, even with Pass.
+- Charge does not go through a foe, even with Pass;
+- "within X spaces of both unit and target ally" (Snag 3): around either unit, not around the two at once.
 
 ## To confirm in the game
 
@@ -526,7 +531,6 @@ The sources above do not settle these points:
 - whether copied statuses include those given at the same moment (they do not here);
 - "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
   not in line;
-- "consecutive attacks": attacks of the foe without one of the unit in between (here);
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
@@ -588,7 +592,6 @@ The sources above do not settle these points:
 - whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
   Japanese text covers both);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
-- whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
@@ -596,7 +599,6 @@ The sources above do not settle these points:
 - the direction of a line of spaces when the foe is diagonal (across the vertical here);
 - the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
-- whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether an ally "from a different title than unit" has no title in common with unit (so here), or only one title which
@@ -604,8 +606,8 @@ The sources above do not settle these points:
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
 - movements after combat when the units are neither in a row nor in a column ("1 space away" does nothing here);
-- whether "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in
-  combat (so here, except for the changes of stats) or those from before;
+- whether a change of stats after "…, and also, if unit's Spd > foe's Spd" reads the stats from before the combat (so
+  here) or those in combat, as the other effects do;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
 - the highest and second highest stats of an ally when some are equal (all those equal to them are lowered here);
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each

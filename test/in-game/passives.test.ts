@@ -383,6 +383,97 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
   })
 })
 
+describe.skipIf(!available)('TESTED IN GAME: damage and Spd checks', () => {
+  const fight = (
+    attacker: UnitSetup & { id: string },
+    defender: Hero,
+    ally?: UnitSetup,
+  ) => {
+    const { state } = engine.createBattle({
+      player: [attacker, ...(ally ? [ally] : [])],
+      enemy: [{ ...defender, id: 'defender', position: { x: 5, y: 1 } }],
+    })
+    const result = engine.preview(state, {
+      type: 'attack',
+      unit: attacker.id,
+      target: 'defender',
+    })
+    expect(result.ignored).toEqual([])
+    return {
+      stats: state.units.map((u) => Object.values(u.stats)),
+      sequence: result.sequence.map((s) => s.damage),
+    }
+  }
+
+  // Urvan reduces consecutive attacks by 80%: Ike strikes between the two of Lloyd
+  it('Lloyd against Ike: two attacks with one of the foe in between are not consecutive', () => {
+    const { stats, sequence } = fight(
+      {
+        id: 'Lloyd',
+        heroId: 'PID_ロイド',
+        build: { resplendent: true },
+        skills: { weapon: 'SID_銀の剣' },
+        position: { x: 5, y: 2 },
+      },
+      { heroId: 'PID_総選挙アイク', skills: { weapon: 'SID_ウルヴァン' } },
+    )
+    expect(stats).toEqual([
+      [43, 45, 37, 22, 32],
+      [43, 52, 28, 35, 20],
+    ])
+    expect(sequence).toEqual([19, 20, 19])
+  })
+
+  // 49 Spd against 50 on the map, 54 in combat: with the stats from before combat, the damage would be 38
+  it('Inigo against Boucheron: the +5 Spd of Null Blade+ counts for its own Spd check', () => {
+    const { stats, sequence } = fight(
+      {
+        id: 'Inigo',
+        heroId: 'PID_アズール',
+        build: { boon: 'spd', bane: 'res' },
+        skills: { weapon: 'SID_見切り追撃の剣＋' },
+        position: { x: 5, y: 2 },
+      },
+      {
+        heroId: 'PID_ブシュロン',
+        skills: { sacredseal: 'SSID_第107迷宮の覇者1' },
+      },
+    )
+    expect(stats).toEqual([
+      [40, 58, 49, 34, 27],
+      [48, 49, 50, 37, 25],
+    ])
+    expect(sequence).toEqual([43])
+  })
+
+  // (47 - 26 + 10) / 2; 20 if the 10 were not halved
+  it('Dwyer against Faye: a staff halves "foe suffers +10 damage"', () => {
+    const { stats, sequence } = fight(
+      {
+        id: 'Dwyer',
+        heroId: 'PID_ディーア',
+        build: { boon: 'res', bane: 'def' },
+        skills: { weapon: 'SID_アサルト' },
+        position: { x: 5, y: 3 },
+      },
+      { ...FAYE, skills: {} },
+      {
+        id: 'Azura',
+        heroId: 'PID_総選挙アクア',
+        build: { merges: 1, boon: 'res', bane: 'def' },
+        skills: { weapon: 'SID_ロック', passiveb: 'SID_速魔の看破・俯瞰' },
+        position: { x: 1, y: 6 },
+      },
+    )
+    expect(stats).toEqual([
+      [40, 47, 35, 22, 43],
+      [38, 51, 49, 13, 53],
+      [42, 27, 28, 26, 31],
+    ])
+    expect(sequence).toEqual([15, 15])
+  })
+})
+
 describe.skipIf(!available)('TESTED IN GAME: Gravity', () => {
   it("lets Soren enter the forest next to him after the attack of Elise's Staff", () => {
     const plain = 'plain' as const

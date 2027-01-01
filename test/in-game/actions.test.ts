@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in three battles.
+ * TESTED IN GAME: what happens around the actions of the units, in four battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -121,6 +121,13 @@ const PLUMERIA: Hero = {
   heroId: 'PID_魔器プルメリア味方',
   build: { merges: 1 },
   skills: { assist: 'SID_あまいみつのゆめ' },
+}
+
+const KYLE: Hero = {
+  id: 'Kyle',
+  heroId: 'PID_カイル',
+  build: { boon: 'atk', bane: 'res' },
+  skills: { weapon: 'SID_鉄の槍', passiveb: 'SID_攻撃守備の干渉3' },
 }
 
 /** The structures are walls here: nobody goes near them. */
@@ -349,5 +356,26 @@ describe.skipIf(!available)('TESTED IN GAME: the end of actions', () => {
       '5,5',
       '5,6',
     ])
+  })
+
+  it('gives the penalties of Snag to a foe close to only one of the two units', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(KYLE, 3, 5), at(PEONY, 4, 5)],
+      enemy: [at(FAYE, 5, 1)],
+    })
+    const after = engine.apply(state, {
+      type: 'assist',
+      unit: 'Peony',
+      target: 'Kyle',
+      to: { x: 4, y: 5 },
+    }).state
+    // 4 spaces from Kyle, 5 from Peony
+    expect(after.units.map((u) => u.position)).toEqual([
+      { x: 5, y: 5 },
+      { x: 4, y: 5 },
+      { x: 5, y: 1 },
+    ])
+    expect(after.units[2]!.penalties).toMatchObject({ atk: 6, def: 6 })
   })
 })
