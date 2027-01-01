@@ -955,17 +955,23 @@ class Combat {
       potent !== undefined,
     )
     by.usesSpecial = to.usesSpecial = false
-    // percentages of the final damage, one after the other
+    // percentages of the final damage, multiplied together
     const scales = [by, to].flatMap((giver) =>
       this.effects(giver, 'scale_damage')
         .filter(({ effect }) => this.side(giver, effect.who) === by)
         .map(({ effect }) => effect.percent),
     )
     if (potent) scales.push(potent)
-    const damage = scales.reduce(percentOf, reduced)
+    // rounded down once: 23 at 60% and 80% is 11, not 10 (in game)
+    const scaled = (value: number) =>
+      Math.trunc(
+        scales.reduce((product, percent) => product * percent, value) /
+          100 ** scales.length,
+      )
+    const damage = scaled(reduced)
 
     let left = to.hp - damage
-    const before = scales.reduce(percentOf, raw)
+    const before = scaled(raw)
     let kept = before - damage
     if (left <= 0) {
       left = this.survives(to, alone) ? 1 : 0
