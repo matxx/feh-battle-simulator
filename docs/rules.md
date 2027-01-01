@@ -526,7 +526,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty-six battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty-eight battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -623,7 +623,12 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - the other action which a skill gives to an ally after its combat (Glaðsbók) comes before the Canto of this ally, which
   comes after its next action;
 - when Share Spoils+ gives the other action, the Gravity of Quietus Gullveig does not come, and its own other action can
-  still be used in the next combat of the turn.
+  still be used in the next combat of the turn;
+- "allies closest to the bottom of the map" (Mystic Gjallarhorn): when several are equally close, all of them get
+  Foresight Snare;
+- Circlet of Balance saves the unit without using the Special: its cooldown count goes on, even to 0 with the fatal
+  strike;
+- the forecast shows the HP lost for the strike which a unit survives with 1 HP: "32 → 7" for 40 HP.
 
 ## To confirm in the game
 
@@ -720,12 +725,10 @@ The sources above do not settle these points:
   here;
 - "foe can make a follow-up attack before unit can counterattack" (Gift of Magic): only with a foe of Range 2 which
   initiates combat, as in the Japanese text;
-- Circlet of Balance: it saves the unit without using the Special, whose cooldown count does not change here;
 - the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
   the traps, resources and ornaments do not;
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
 - Heavy Trap: the Gravity it inflicts on the raider which triggers it lasts through its next action here, not only
   through the one it has just cancelled;
 - a raider moved onto a trap by an ally or by a combat: its own action, if it still had one, is over too here;
-- a Hex Trap which a raider has too many HP to trigger stays for the next one here;
-- Mystic Gjallarhorn on defense: when several allies are on the lowest row, all of them get Foresight Snare here.
+- a Hex Trap which a raider has too many HP to trigger stays for the next one here.

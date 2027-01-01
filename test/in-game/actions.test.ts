@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty-six battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty-eight battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2607,5 +2607,131 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         { x: 4, y: 3 },
       ]),
     )
+  })
+
+  it('grants Foresight Snare to all the allies as close to the bottom of the map', () => {
+    // upside down: for the engine, the bottom of the map is the row 0
+    const up = (x: number, y: number) => ({ x, y: 7 - y })
+    const field = map()
+    field.terrain.reverse()
+    let { state } = engine.createBattle({
+      map: field,
+      aetherRaids: { structures: [] },
+      player: [
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: up(0, 6),
+        },
+      ],
+      enemy: [
+        {
+          id: 'Heimdallr',
+          heroId: 'PID_ヘイムダル味方',
+          skills: { weapon: 'SID_魔笛ギャラルホルン' },
+          stats: { hp: 45, atk: 63, spd: 16, def: 29, res: 46 },
+          position: up(4, 0),
+        },
+        { ...DAGR, skills: {}, position: up(5, 0) },
+        { ...FAYE, position: up(3, 1) },
+        { ...RAPHAEL, skills: {}, position: up(5, 1) },
+      ],
+    })
+    const snares = () =>
+      state.units
+        .filter((u) => u.positiveStatuses.includes('Foresight Snare'))
+        .map((u) => u.id)
+        .sort()
+    expect(snares()).toEqual(['Faye', 'Raphael'])
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(snares()).toEqual(['Faye', 'Raphael'])
+  })
+
+  it('saves a unit with Circlet of Balance without using its Special', () => {
+    const field = map()
+    field.terrain[3]![2] = 'plain' // under the pots
+    let { state } = engine.createBattle({
+      map: field,
+      aetherRaids: {
+        structures: [
+          {
+            name: 'Pots',
+            side: 'defense',
+            kind: 'ornament',
+            at: { x: 2, y: 3 },
+          },
+        ],
+      },
+      player: [
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 0, y: 4 },
+        },
+        {
+          id: 'Chrom',
+          heroId: 'PID_比翼クロム',
+          skills: { weapon: 'SID_運命変える絆弓', special: 'SID_凶星' },
+          stats: { hp: 40, atk: 58, spd: 27, def: 40, res: 26 },
+          position: { x: 5, y: 5 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Gatekeeper',
+          heroId: 'PID_総選挙門番',
+          skills: { weapon: 'SID_突撃の角笛' },
+          stats: { hp: 43, atk: 53, spd: 19, def: 45, res: 38 },
+          position: { x: 2, y: 1 },
+        },
+        {
+          id: 'Deirdre',
+          heroId: 'PID_伝承ディアドラ',
+          skills: { special: 'SID_聖神と暗黒神の冠' },
+          stats: { hp: 40, atk: 43, spd: 32, def: 19, res: 43 },
+          position: { x: 5, y: 1 },
+        },
+      ],
+    })
+
+    // Gullveig can destroy the pots, so they count for Charging Horn: Atk/Res-6
+    const horn = engine.preview(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Gatekeeper',
+      to: { x: 1, y: 2 },
+    })
+    expect(horn.attacker.combatStats).toEqual({
+      atk: 60 + 6,
+      spd: 50 + 12,
+      def: 27 + 5,
+      res: 18 - 1,
+    })
+    expect(horn.sequence.map(({ damage }) => damage)).toEqual([28, 11, 28])
+    expect(horn.attacker.hpAfter).toBe(27)
+    expect(horn.defender.hpAfter).toBe(0)
+
+    const attack = {
+      type: 'attack',
+      unit: 'Chrom',
+      target: 'Deirdre',
+      to: { x: 5, y: 3 },
+    } as const
+    const { attacker, defender, sequence } = engine.preview(state, attack)
+    expect(attacker).toMatchObject({ cooldownBefore: 1, hpAfter: 40 })
+    expect(defender).toMatchObject({ cooldownBefore: 2, hpAfter: 1 })
+    // the second strike would deal 48
+    expect(sequence.map(({ damage }) => damage)).toEqual([32, 7])
+    state = engine.apply(state, attack).state
+    expect(state.units.find((u) => u.id === 'Deirdre')).toMatchObject({
+      hp: 1,
+      cooldown: 0,
+    })
+    expect(state.units.find((u) => u.id === 'Chrom')!.cooldown).toBe(1)
   })
 })
