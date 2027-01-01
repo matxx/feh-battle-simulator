@@ -92,6 +92,22 @@ describe.skipIf(!available)('real data', () => {
     expect(missing.map(({ skill, text }) => `${skill}: ${text}`)).toEqual([])
   })
 
+  // feh-data may not have them yet
+  const captains = [...(db?.skills.values() ?? [])].filter(
+    ({ category }) => category === 'captain',
+  )
+  it.skipIf(captains.length === 0)(
+    'handles the captain skills, without what only exists in Summoner Duels',
+    () => {
+      const partly = captains.filter(({ id }) => db.skill(id).ignored.length)
+      expect(partly.map(({ name }) => name).sort()).toEqual([
+        'Earth Rendering',
+        'Quick Draw',
+        'Turmoil',
+      ])
+    },
+  )
+
   it('computes the neutral stats of every hero', () => {
     const rows = JSON.parse(
       readFileSync(join(paths.fehData, 'units-stats.json'), 'utf8'),

@@ -386,6 +386,17 @@ Sources: [Duo Heroes](https://feheroes.fandom.com/wiki/Duo_Heroes),
   ([Titles](https://feheroes.fandom.com/wiki/Titles), and `origins` in the game files).
 - Damage outside combat leaves 1 HP.
 
+## Captain skills
+
+Source: the text of the skills, English and Japanese.
+
+- A captain skill of Summoner Duels is a skill of the captain: `unit` is the captain. "If your captain is defeated, the
+  Captain Skill's effect will no longer be granted" (help of the game).
+- "All allies" (Secret Maneuver) and "when a foe's Savior effect triggers" (Erosion) are about the whole team, captain
+  included: these texts speak to the player, not to the captain.
+- The other rules of Summoner Duels are not simulated: the Capture Area, the score, who attacks first, the number of
+  actions.
+
 ## Styles
 
 Sources: [Style](https://feheroes.fandom.com/wiki/Style),
@@ -539,6 +550,8 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 
 The sources above do not settle these points:
 
+- captain skills: whether "all allies" of Secret Maneuver includes the captain (it does here); whether what disables the
+  skills of a unit, such as Feud or False Start, also disables its captain skill (it does here);
 - whether the other effects of a defensive Special also happen twice when it "triggers twice" (only its reduction here);
 - whether an effect "as combat begins" which does not stack replaces the others or is added to those without this note
   (the highest of the two here);
