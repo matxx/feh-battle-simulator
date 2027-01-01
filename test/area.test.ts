@@ -114,6 +114,18 @@ describe('areas of the Specials', () => {
       '...xxx.',
       '..u.x..',
     ])
+    expect(draw(OVERRIDE, { x: 4, y: 4 })).toEqual([
+      '..x.u..',
+      '.xxx...',
+      '..xxx..',
+      '...x...',
+    ])
+    expect(draw(OVERRIDE, { x: 2, y: 4 })).toEqual([
+      '..u.x..',
+      '...xxx.',
+      '..xxx..',
+      '...x...',
+    ])
   })
 })
 

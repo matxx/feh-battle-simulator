@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in eight battles.
+ * TESTED IN GAME: what happens around the actions of the units, in ten battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -59,7 +59,7 @@ const FAYE: Hero = {
 const DAGR: Hero = {
   id: 'Dagr',
   heroId: 'PID_ダグ2味方',
-  build: { merges: 1 },
+  build: { merges: 1, boon: 'spd', bane: 'def' },
   skills: { passivec: 'SID_再移動制限3' },
 }
 
@@ -126,6 +126,33 @@ const LEDA: Hero = {
   id: 'Leda',
   heroId: 'PID_風光レダ',
   skills: { weapon: 'SID_鉄の弓', passivea: 'SID_刃のセッション3' },
+}
+// the other skills and stats of Sakura do not matter here
+const SAKURA: Hero = {
+  id: 'Sakura',
+  heroId: 'PID_伝承サクラ',
+  skills: { weapon: 'SID_七難即滅' },
+}
+const ROY: Hero = {
+  id: 'Roy',
+  heroId: 'PID_紋章ロイ',
+  skills: { weapon: 'SID_若き獅子の剣', special: 'SID_獅子紅蓮焔舞' },
+}
+const SNOW_EDELGARD: Hero = {
+  id: 'Edelgard',
+  heroId: 'PID_冬祭エーデルガルト',
+  skills: { weapon: 'SID_黒鷲の聖夜の槍', passiveb: 'SID_真狂嵐' },
+}
+const DUO_EDELGARD: Hero = {
+  id: 'Edelgard',
+  heroId: 'PID_双界エーデルガルト',
+  skills: { weapon: 'SID_強靭なる女王の大傘', passivec: 'SID_一斉突撃3' },
+}
+const ALEAR: Hero = {
+  id: 'Alear',
+  heroId: 'PID_伝承リュール女',
+  build: { merges: 2 },
+  skills: { weapon: 'SID_神竜の体術' },
 }
 const RHEA: Hero = {
   id: 'Rhea',
@@ -625,5 +652,109 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       { x: 4, y: 0 },
       { x: 5, y: 1 },
     ])
+  })
+
+  it('burns two lines of spaces, straight or diagonal, and keeps the warps of Salvage under Canto Control', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(ROY, 1, 6), at(SAKURA, 2, 6), at(SNOW_EDELGARD, 5, 6)],
+      enemy: [at(FAYE, 2, 1), at(DAGR, 4, 1)],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    const spaces = (list: Position[]) =>
+      list.map(({ x, y }) => `${x},${y}`).sort()
+    move('Roy', 1, 4)
+    move('Sakura', 2, 4)
+    move('Edelgard', 5, 4)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Roy',
+      target: 'Faye',
+      to: { x: 1, y: 2 },
+      style: true,
+    }).state
+    expect(spaces(state.veins.map((v) => v.at))).toEqual(
+      // the line of Faye, then the one behind
+      ['1,0', '2,1', '3,2', '4,3', '3,0', '4,1', '5,2'].sort(),
+    )
+    expect(state.units[0]!.negativeStatuses).toContain('Canto Control')
+    expect(
+      spaces(engine.reach(state, 'Roy').moves.map(({ to }) => to)),
+    ).toEqual(
+      [
+        // 2 spaces with Salvage
+        ...['1,2', '1,0', '0,1', '1,1', '2,1', '0,2', '2,2', '3,2'],
+        ...['0,3', '1,3', '1,4'],
+        // within 2 spaces of Sakura
+        ...['0,4', '4,4', '1,5', '2,5', '3,5', '2,6'],
+      ].sort(),
+    )
+
+    move('Roy', 1, 2)
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Edelgard',
+      target: 'Dagr',
+      to: { x: 5, y: 1 },
+    }).state
+    expect(spaces(state.veins.map((v) => v.at))).toEqual(
+      [
+        ...['4,0', '4,1', '4,2', '4,3', '3,0', '3,1', '3,2'],
+        // left from Roy
+        ...['1,0', '2,1', '5,2'],
+      ].sort(),
+    )
+  })
+
+  it('does not count a defeated foe "on the enemy team", and counts both games of an ally', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(ALEAR, 0, 6), at(DUO_EDELGARD, 1, 6), at(GULLVEIG, 5, 6)],
+      enemy: [
+        at({ ...DAGR, skills: {} }, 1, 1),
+        at(FAYE, 5, 0),
+        at({ ...EST, skills: {} }, 3, 0),
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    const damage = (unit: string) =>
+      engine
+        .preview(state, {
+          type: 'attack',
+          unit,
+          target: 'Dagr',
+          to: { x: 1, y: 2 },
+        })
+        .sequence.map((strike) => strike.damage)
+    move('Edelgard', 1, 3)
+    move('Alear', 0, 4)
+    move('Gullveig', 5, 4)
+    nextTurn()
+
+    // Regal Sunshade: one foe in the area, which is enough with 2 foes on the team
+    expect(damage('Edelgard')).toEqual([29])
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 5, y: 2 },
+    }).state
+    expect(damage('Edelgard')).toEqual([29, 29])
+
+    move('Alear', 0, 3)
+    nextTurn()
+    // Dragon's Fist near Edelgard: -10, it would be -7 with one game
+    expect(damage('Alear')).toEqual([27, 27])
   })
 })

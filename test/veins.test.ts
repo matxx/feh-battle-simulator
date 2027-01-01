@@ -442,12 +442,18 @@ describe('the effects of a Divine Vein', () => {
       {},
       'passivec',
     )
+    const guide = passive([
+      { type: 'canto_guidance', within: 1, ally_within: 6 },
+    ])
     const rider = (skills: object, name: string) =>
       attack(
         endPhase(
           start(
             [unit('a', 0, 0, under(name))],
-            [unit('d', 0, 1, { passivec: canto, ...skills })],
+            [
+              unit('d', 0, 1, { passivec: canto, ...skills }),
+              unit('guide', 3, 4, { passiveb: guide }),
+            ],
           ),
         ),
         'd',
@@ -455,6 +461,13 @@ describe('the effects of a Divine Vein', () => {
       ).canto
     expect(rider({}, 'Stone')!.to.length).toBeGreaterThan(4)
     expect(rider({}, 'Vert')!.to).toHaveLength(3)
+
+    // the warp an ally gives to Canto
+    const nearGuide = { x: 3, y: 3 }
+    const pass = passive([{ type: 'pass' }])
+    expect(rider({}, 'Stone')!.to).toContainEqual(nearGuide)
+    expect(rider({}, 'Vert')!.to).not.toContainEqual(nearGuide)
+    expect(rider({ passiveb: pass }, 'Vert')!.to).toContainEqual(nearGuide)
   })
   it('is a wall of ice, which foes break and allies cross', () => {
     const wall = (name: string) =>

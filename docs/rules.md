@@ -193,7 +193,8 @@ unit acts" wait for its end.
 - "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and where the unit acted from,
   "prior to taking action": what moves it afterwards, such as Pivot or Hit and Run, does not count.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
-- Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space.
+- Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space, and the
+  warps near the unit with Salvage stay.
 - "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
   already limited, and the status ends with this action (seen in game).
 - "When Canto triggers, enables unit to use Reposition" (Smite, Shove, Distant Swap, Foul Play, Sing/Dance): on an ally
@@ -507,7 +508,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays eight battles about actions and turns:
+`test/in-game/actions.test.ts` replays ten battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -527,7 +528,12 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "the highest HP" is the current HP, not the max HP;
 - "inflicts Penalty effects active on unit on closest foes" (Paranoia) also copies the stat penalties;
 - "allies who have already acted" (Blade Session 3): those granted another action do not count;
-- a line of spaces "centered on target" (Flared Sparrow) is on the other diagonal when the foe is diagonal.
+- a line of spaces "centered on target" (Flared Sparrow) is on the other diagonal when the foe is diagonal;
+  "the 5 spaces behind those spaces" (Blazing Lion) are the same line, one space further in diagonal;
+- Canto Control does not limit the warps which an ally gives "even if that movement exceeds the Canto distance limit"
+  (Salvage), with Range 1;
+- "foes on the enemy team" (Regal Sunshade): the defeated ones do not count;
+- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both.
 
 ## To confirm in the game
 
@@ -590,7 +596,6 @@ The sources above do not settle these points:
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
 - whether two skills which deal the damage reduced both count (only the highest does here);
-- "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
@@ -598,7 +603,9 @@ The sources above do not settle these points:
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
-- whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
+- whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
+  near an ally (it does here);
+- the area of Override when the foe is diagonal, with a Style of Range 2 (drawn by the wiki, not seen here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
@@ -620,7 +627,6 @@ The sources above do not settle these points:
 - whether the forecast shows the damage which only the first attack deals (it does not here);
 - "the foe with the lowest Spd", "the foe with the lowest HP" and "the closest ally": when several are equal, all of them
   count here;
-- "≤ 2 foes on the enemy team" (Regal Sunshade): the defeated ones do not count here;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
 - "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;

@@ -185,6 +185,8 @@ export class Movement {
           warps.push(made.from)
       }
     }
+    // "even if that movement exceeds the Canto distance limit"
+    let guided: Position[] = []
     for (const ally of this.world.allies(unit)) {
       const away = distance(ally.position, unit.position)
       for (const e of this.effects(ally, 'canto_guidance'))
@@ -193,7 +195,7 @@ export class Movement {
           (!e.status || this.world.hasStatus(unit, e.status)) &&
           this.isArmedWith(unit, e.weapons)
         )
-          warps = warps.concat(
+          guided = guided.concat(
             this.spaces((p) => distance(p, ally.position) <= e.within),
           )
     }
@@ -204,6 +206,7 @@ export class Movement {
     ) {
       spaces = this.controlledCanto(unit)
       if (spaces === 0) return null
+      // the warps an ally gives stay (seen in game)
       warps = []
     }
     const limit = Math.max(0, spaces)
@@ -212,7 +215,9 @@ export class Movement {
       // "cannot warp a distance greater than unit would be able to move with normal Canto movement"
       ...this.warps(unit)
         .filter((to) => distance(unit.position, to) <= limit)
-        .concat(warps.filter((to) => this.canWarpTo(unit, to, false)))
+        .concat(
+          [...warps, ...guided].filter((to) => this.canWarpTo(unit, to, false)),
+        )
         .map((to) => ({ to, cost: 0, warp: true })),
     ])
   }
@@ -474,7 +479,16 @@ export class Movement {
     return (
       isOnMap(this.map, p) &&
       this.canStay(unit, p) &&
-      (unobstructed || !this.blocked(unit, 'prevent_warp')(p))
+      (unobstructed ||
+        (!this.isHeld(unit) && !this.blocked(unit, 'prevent_warp')(p)))
+    )
+  }
+
+  /** "Foe cannot warp from this space" */
+  private isHeld(unit: UnitState): boolean {
+    return (
+      !this.has(unit, 'pass') &&
+      this.veinEffects(unit, unit.position, 'prevent_warp').length > 0
     )
   }
 
@@ -618,12 +632,6 @@ export class Movement {
         }
       }
     }
-    // "foe cannot warp from this space"
-    if (
-      !this.has(unit, 'pass') &&
-      this.veinEffects(unit, unit.position, 'prevent_warp').length > 0
-    )
-      usual.length = 0
     return [
       ...usual.filter((p) => this.canWarpTo(unit, p, false)),
       ...sure.filter((p) => this.canWarpTo(unit, p, true)),
