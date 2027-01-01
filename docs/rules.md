@@ -195,7 +195,7 @@ unit acts" wait for its end.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
 - Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space.
 - "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
-  already limited.
+  already limited, and the status ends with this action (seen in game).
 - "When Canto triggers, enables unit to use Reposition" (Smite, Shove, Distant Swap, Foul Play, Sing/Dance): on an ally
   from the space where Canto ends, instead of only moving. It is no Assist skill: nothing which an Assist triggers comes
   with it. When several skills enable one, none does. Canto also triggers for a unit which cannot move but can use it.
@@ -499,6 +499,12 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - with Vantage and both follow-ups: foe, unit, foe, unit;
 - "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon.
 
+`test/in-game/actions.test.ts` replays one battle about the end of actions:
+
+- infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
+- a skill "after unit acts" also triggers before another action (from Share Spoils+);
+- Canto Control given as Canto triggers ends with this action.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
@@ -574,10 +580,8 @@ The sources above do not settle these points:
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
 - whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
   Japanese text covers both);
-- whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
-- whether infantry can enter a forest with 1 space of Canto (it cannot here), as they can with Gravity;
 - whether Pass lets Charge go through foes (it does not here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
@@ -587,7 +591,6 @@ The sources above do not settle these points:
 - the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
-- whether a skill "after unit acts" also triggers before another action (it does here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether an ally "from a different title than unit" has no title in common with unit (so here), or only one title which
