@@ -293,7 +293,8 @@ say ＨＰ減少量, the amount of HP lost.
   is ready or triggered" is read at that moment, not at the start of combat.
 - "Unit's next attack deals damage = total damage reduced" ([source](https://feheroes.fandom.com/wiki/Reflex)): all
   reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
-  When the unit survives with 1 HP, all the damage but 1 counts as reduced.
+  When the unit survives with 1 HP, all the damage but 1 counts as reduced. Several of these skills add up (seen in game
+  with Aurgelmir and Reflex).
 - "Reduces damage to a maximum of X" comes after every other reduction.
 - "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
   not add up (seen in game). The strongest strike since the last attack of the unit counts.
@@ -519,7 +520,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirteen battles about actions and turns:
+`test/in-game/actions.test.ts` replays fifteen battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -554,7 +555,15 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - Override gives its other action when one of the two foes hit takes 0 damage;
 - an Emblem Hero does not have its own effect without engaging: Sigurd: Of the Holy War moves 3 spaces;
 - the damage reductions of the other foes hit by an area-of-effect Special count (Close Call 3);
-- "allies that have "effective against dragons"" (Divine Breath): a status is enough (the one of Divine Fang).
+- "allies that have "effective against dragons"" (Divine Breath): a status is enough (the one of Divine Fang);
+- two skills which deal the damage reduced (Aurgelmir and Reflex) both count;
+- "if unit's attack can trigger unit's Special" is true with an area-of-effect Special (Rally Spectrum), unless the text
+  adds "excluding area-of-effect Specials" (Trample Drift, in Skill Studies 338);
+- "inflicts Atk/Spd/Res-9 on foes" without an area (The Plan: Part II): only the foe which the unit fights;
+- "a bonus granted by a skill like Rally or Hone" (Tropical Treats+): the unit itself has none when Panic turns it into a
+  penalty;
+- "the closest foes in cardinal directions" (Future-Guided): the nearest among the foes in line, even when another foe is
+  nearer.
 
 ## To confirm in the game
 
@@ -567,8 +576,6 @@ The sources above do not settle these points:
   (the highest of the two here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
-- "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
-  not in line;
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
@@ -616,14 +623,14 @@ The sources above do not settle these points:
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
-- whether two skills which deal the damage reduced both count (only the highest does here);
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
-- whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
+- whether "if unit's attack can trigger unit's Special" stays true in the combat right after the area-of-effect Special
+  triggered (true here);
 - whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
   near an ally (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
@@ -655,8 +662,6 @@ The sources above do not settle these points:
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
 - Vital Astra: the "difference between stats" is read at the start of combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
-- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here
-  (seen on a foe, not on the unit itself);
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
   stats here, for the unit which initiates combat first;

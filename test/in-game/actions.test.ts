@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirteen battles.
+ * TESTED IN GAME: what happens around the actions of the units, in fifteen battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -271,6 +271,39 @@ const NAGA: Hero = {
   heroId: 'PID_神階ナーガ',
   build: { resplendent: true },
   skills: { weapon: 'SID_神竜王のブレス', passivec: 'SID_神竜王の牙' },
+}
+const EMBLEM_ROY: Hero = {
+  id: 'Roy',
+  heroId: 'PID_紋章ロイ',
+  skills: { special: 'SID_獅子紅蓮焔舞' },
+}
+const HANS: Hero = {
+  id: 'Hans',
+  heroId: 'PID_ガンズ',
+  skills: { weapon: 'SID_アウルゲルミル' },
+}
+const EXALT_ROBIN: Hero = {
+  id: 'Robin',
+  heroId: 'PID_伝承ルフレ男',
+  skills: { passivea: 'SID_これも策のう…・承' },
+}
+const SEIDR: Hero = {
+  id: 'Seiðr',
+  heroId: 'PID_冬祭セイズ',
+  build: { boon: 'hp', bane: 'atk' },
+  skills: { passivec: 'SID_共に未来を導いて' },
+}
+const GUNNTHRA: Hero = {
+  id: 'Gunnthrá',
+  heroId: 'PID_水着スリーズ',
+  build: { boon: 'res', bane: 'atk' },
+  skills: { weapon: 'SID_南国の果実＋' },
+}
+const ZELGIUS: Hero = {
+  id: 'Zelgius',
+  heroId: 'PID_ゼルギウス',
+  build: { merges: 2, boon: 'spd', bane: 'hp' },
+  skills: { passivec: 'SID_恐慌の奇策3' },
 }
 // her other skills do nothing here
 const CELICA: Hero = {
@@ -981,5 +1014,105 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       combatStats: { atk: 54, spd: 41, def: 38, res: 31 },
     })
     expect(naga.defender.hpAfter).toBe(17)
+  })
+
+  it('adds up two skills which deal the damage reduced, and speeds up an area Special with Rally Spectrum', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(EMBLEM_ROY, 0, 6),
+        at(HANS, 1, 6),
+        at(
+          { ...OPHELIA, skills: { weapon: 'SID_ライト', special: 'SID_砕光' } },
+          4,
+          6,
+        ),
+        at(EXALT_ROBIN, 5, 6),
+      ],
+      enemy: [
+        at(
+          {
+            ...RAPHAEL,
+            stats: { ...RAPHAEL.stats!, atk: 66 },
+            skills: { weapon: 'SID_鉄の斧' },
+          },
+          1,
+          1,
+        ),
+        at({ ...DAGR, skills: {} }, 4, 1),
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    move('Hans', 1, 4)
+    move('Roy', 0, 5)
+    move('Ophelia', 4, 4)
+    move('Robin', 5, 5)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    // the Atk-9 "on foes" of Robin is for their own combats: 31 - 19 = 12, then 10 + 19 + 19
+    const hans = engine.preview(state, {
+      type: 'attack',
+      unit: 'Hans',
+      target: 'Raphael',
+      to: { x: 1, y: 2 },
+    })
+    expect(hans.sequence.map(({ damage }) => damage)).toEqual([10, 12, 48])
+    expect(hans.attacker.hpAfter).toBe(34)
+    expect(hans.defender.hpAfter).toBe(8)
+
+    // the count of Rising Light goes from 4 to 2, then to 1 with the attack
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Ophelia',
+      target: 'Dagr',
+      to: { x: 4, y: 3 },
+    }).state
+    const ophelia = state.units.find(({ id }) => id === 'Ophelia')!
+    expect(ophelia.cooldown).toBe(1)
+    expect(state.units.find(({ id }) => id === 'Dagr')!.hp).toBe(15)
+  })
+
+  it('ignores the own bonus of a unit under Panic, and finds the closest foe among those in line', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(SEIDR, 0, 6),
+        at({ ...CELICA, skills: { passivec: 'SID_攻撃の鼓舞3' } }, 4, 6),
+        at(GUNNTHRA, 5, 6),
+      ],
+      enemy: [at(ZELGIUS, 5, 1), at({ ...FAYE, skills: {} }, 1, 0)],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    move('Gunnthrá', 5, 4)
+    move('Celica', 5, 5)
+    move('Seiðr', 0, 4)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    move('Seiðr', 0, 1)
+    const gunnthra = engine.preview(state, {
+      type: 'attack',
+      unit: 'Gunnthrá',
+      target: 'Zelgius',
+      to: { x: 5, y: 3 },
+    })
+    // Atk 42, 4 less with Hone Atk 3 under Panic
+    expect(gunnthra.attacker.visibleStats.atk).toBe(38)
+    expect(gunnthra.attacker.combatStats.atk).toBe(38)
+    expect(gunnthra.defender.hpAfter).toBe(47)
+
+    // Faye is nearer to Seiðr, but not in line
+    state = engine.apply(state, { type: 'end_phase' }).state
+    const negative = (id: string) =>
+      state.units.find((unit) => unit.id === id)!.negativeStatuses
+    expect(negative('Zelgius')).toEqual(
+      expect.arrayContaining(["Time's Grip", 'Gravity']),
+    )
+    expect(negative('Faye')).toEqual([])
   })
 })
