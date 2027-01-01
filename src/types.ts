@@ -437,6 +437,8 @@ export interface CantoState {
     /** Without it, another action for the ally. */
     move?: { kind: AssistMoveKind; spaces: number }
   }
+  /** Canto Control came as Canto triggered: it ends with it. */
+  curbed?: boolean
 }
 
 export interface Options {

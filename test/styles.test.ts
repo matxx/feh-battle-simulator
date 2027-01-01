@@ -252,7 +252,7 @@ describe('Styles which change the Range', () => {
 })
 
 describe('Styles which cannot be used at first', () => {
-  it('wait for the turn 2, then skip two turns', () => {
+  it('wait for the turn 2, then skip one turn', () => {
     let state = battle([at('a', 2, 0, 'late')], [at('d', 2, 2)])
     const ready = () => engine.reach(state, 'a').style!.ready
     expect(ready()).toBe(false)
@@ -262,9 +262,7 @@ describe('Styles which cannot be used at first', () => {
     state = nextTurn(engine.apply(state, attack()).state)
     expect([state.turn, ready()]).toEqual([3, false])
     state = nextTurn(state)
-    expect([state.turn, ready()]).toEqual([4, false])
-    state = nextTurn(state)
-    expect([state.turn, ready()]).toEqual([5, true])
+    expect([state.turn, ready()]).toEqual([4, true])
   })
 })
 

@@ -104,6 +104,13 @@ describe('order of the strikes', () => {
   it('counterattacks first', () => {
     expect(sequence(duel(plain, withA(vantage)).forecast)).toBe('d20 a20')
   })
+  it('counterattacks first, and follows up first', () => {
+    const always = { type: 'follow_up', who: 'unit' }
+    const a = { ...withA(inCombat('a', [always])), stats: { atk: 25 } }
+    const both = inCombat('d', [{ type: 'vantage' }, always])
+    const d = { ...withA(both), stats: { atk: 25 } }
+    expect(sequence(duel(a, d).forecast)).toBe('d5 a5 d5 a5')
+  })
 })
 
 describe('follow-up skills', () => {
@@ -274,6 +281,10 @@ describe('Specials', () => {
     expect(forecast.sequence[0]!.healed).toBe(10)
     expect(forecast.attacker.hpAfter).toBe(19)
   })
+  it('does not heal from the damage beyond the HP of the foe', () => {
+    const { forecast } = duel(ready(sol, { hp: 10 }), { ...plain, hp: 6 })
+    expect(forecast.sequence[0]).toMatchObject({ damage: 20, healed: 3 })
+  })
   it('reduces the damage of an adjacent foe', () => {
     const { forecast } = duel(plain, ready(buckler))
     expect(forecast.sequence[0]).toMatchObject({ damage: 14, shield: true })
@@ -343,6 +354,18 @@ describe('damage reduction', () => {
       { type: 'pierce_damage_reduction', percent: 50 },
     ])
     expect(sequence(duel(withA(pierce), withA(first)).forecast)).toBe('a17 d20')
+  })
+  // the examples of the descriptions; exact percentages would leave 25 and 32
+  it.each([
+    { pierced: 50, left: 23, atk: 51, damage: 24 },
+    { pierced: 64, left: 17, atk: 57, damage: 31 },
+  ])('45% pierced by $pierced% is $left%', ({ pierced, atk, damage }) => {
+    const pierce = inCombat('pierce', [
+      { type: 'pierce_damage_reduction', percent: pierced },
+    ])
+    const guard = reduce('first45', { percent: 45 })
+    const a = { ...withA(pierce), stats: { atk } }
+    expect(sequence(duel(a, withA(guard)).forecast)).toBe(`a${damage} d20`)
   })
 })
 

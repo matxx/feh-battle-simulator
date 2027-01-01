@@ -175,7 +175,7 @@ describe('another action after combat', () => {
     expect(run(2)).toMatchObject({ acted: false, cooldown: 3 })
   })
 
-  it('not again for two turns', () => {
+  it('not again on the next turn', () => {
     const setup = {
       player: [
         player(register([after('three_turns')]), {
@@ -188,8 +188,8 @@ describe('another action after combat', () => {
     }
     const hit = attack('a', 'd')
     expect(play(setup, hit).get('a').acted).toBe(false)
-    expect(play(setup, hit, 4, hit).get('a').acted).toBe(true)
-    expect(play(setup, hit, 6, hit).get('a').acted).toBe(false)
+    expect(play(setup, hit, 2, hit).get('a').acted).toBe(true)
+    expect(play(setup, hit, 4, hit).get('a').acted).toBe(false)
   })
 })
 
@@ -368,5 +368,33 @@ describe('Canto', () => {
     expect(spaces(undefined, 7)).not.toContain('0,6')
     expect(spaces(flag, 7)).toContain('0,6')
     expect(spaces(flag, 7)).toContain('1,7')
+  })
+
+  it('goes near an ally under Canto Control too', () => {
+    const guide = register([
+      { effects: [{ type: 'canto_guidance', within: 1, ally_within: 6 }] },
+    ])
+    const control = register([
+      {
+        timing: 'start_of_phase',
+        effects: [
+          gives('Canto Control', { who: 'foes', within: 9 }, 'inflict'),
+        ],
+      },
+    ])
+    const { state } = play(
+      {
+        player: [unit('a', 0, 1, register([canto])), unit('b', 0, 7, guide)],
+        enemy: [
+          unit('d', 0, 0, control, { stats: { ...stats, atk: 1 } }),
+          far[1]!,
+        ],
+      },
+      attack('a', 'd'),
+    )
+    const spaces = state.canto!.to.map(({ x, y }) => `${x},${y}`)
+    expect(spaces).toContain('0,6')
+    expect(spaces).toContain('0,2')
+    expect(spaces).not.toContain('0,3')
   })
 })

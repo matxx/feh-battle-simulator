@@ -1,0 +1,760 @@
+/**
+ * TESTED IN GAME: what happens around the actions of the units, in ten battles.
+ *
+ * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
+ * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
+ *
+ * Skipped where feh-data or feh-data-builder is not checked out.
+ */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  createEngine,
+  type BattleMap,
+  type Position,
+  type Terrain,
+  type UnitSetup,
+  type UnitState,
+} from '../../src/index.js'
+import { defaultPaths, loadDatabase } from '../../src/node.js'
+
+const paths = defaultPaths()
+const available =
+  existsSync(join(paths.fehData, 'units.json')) &&
+  existsSync(paths.skillEffects)
+
+const engine = available ? createEngine(loadDatabase(paths)) : null!
+
+type Hero = Omit<UnitSetup, 'position'>
+
+const GATEKEEPER: Hero = {
+  id: 'Gatekeeper',
+  heroId: 'PID_冬祭門番',
+  skills: { weapon: 'SID_ロック', passiveb: 'SID_お疲れ様です！' },
+}
+const BOUCHERON: Hero = {
+  id: 'Boucheron',
+  heroId: 'PID_ブシュロン',
+  skills: { weapon: 'SID_枷の斧＋' },
+}
+const BYLETH: Hero = {
+  id: 'Byleth',
+  heroId: 'PID_紋章ベレト',
+  build: { merges: 4 },
+  skills: { weapon: 'SID_ライト', assist: 'SID_引き戻し・歩法' },
+}
+// her other skills do nothing here
+const PEONY: Hero = {
+  id: 'Peony',
+  heroId: 'PID_神階ピアニー',
+  skills: { assist: 'SID_引き戻し' },
+}
+const FAYE: Hero = {
+  id: 'Faye',
+  heroId: 'PID_エフィ',
+  build: { boon: 'spd', bane: 'atk' },
+  skills: {},
+}
+const DAGR: Hero = {
+  id: 'Dagr',
+  heroId: 'PID_ダグ2味方',
+  build: { merges: 1, boon: 'spd', bane: 'def' },
+  skills: { passivec: 'SID_再移動制限3' },
+}
+
+const LENA: Hero = {
+  id: 'Lena',
+  heroId: 'PID_闇レナ',
+  build: { boon: 'hp', bane: 'res' },
+  skills: { assist: 'SID_マジックシールド＋' },
+}
+const DWYER: Hero = {
+  id: 'Dwyer',
+  heroId: 'PID_ディーア',
+  build: { boon: 'res', bane: 'def' },
+  skills: { weapon: 'SID_エイド＋' },
+}
+const EST: Hero = {
+  id: 'Est',
+  heroId: 'PID_春祭エスト',
+  build: { boon: 'def', bane: 'hp' },
+  skills: { weapon: 'SID_サンダー', passivea: 'SID_獅子奮迅3' },
+}
+const FIORA: Hero = {
+  id: 'Fiora',
+  heroId: 'PID_フィオーラ',
+  build: { boon: 'res', bane: 'atk', merges: 1 },
+  skills: { weapon: 'SID_鉄の槍', passivea: 'SID_獅子奮迅3' },
+}
+const CLAIR: Hero = {
+  id: 'Clair',
+  heroId: 'PID_クレア',
+  build: { boon: 'spd', bane: 'atk', merges: 1, resplendent: true },
+  skills: { weapon: 'SID_銀の槍＋', passiveb: 'SID_一撃離脱' },
+}
+const DORCAS: Hero = {
+  id: 'Dorcas',
+  heroId: 'PID_ドルカス',
+  build: { boon: 'def', bane: 'atk' },
+  skills: { passivea: 'SID_鬼神の構え3' },
+}
+
+const CATRIA: Hero = {
+  id: 'Catria',
+  heroId: 'PID_春祭カチュア',
+  build: { boon: 'hp', bane: 'def' },
+  skills: { weapon: 'SID_サンダー', passiveb: 'SID_魔防の封印3' },
+}
+const BERNADETTA: Hero = {
+  id: 'Bernadetta',
+  heroId: 'PID_総選挙ベルナデッタ',
+  build: { boon: 'spd', bane: 'atk' },
+  skills: {
+    weapon: 'SID_銀の弓',
+    passivec: 'SID_被害妄想',
+    sacredseal: 'SSID_第102迷宮の覇者3',
+  },
+}
+const GULLVEIG: Hero = {
+  id: 'Gullveig',
+  heroId: 'PID_総選挙グルヴェイグ',
+  build: { boon: 'hp', bane: 'spd' },
+  skills: { weapon: 'SID_ライト', passivea: 'SID_鬼神飛燕の炎撃3' },
+}
+const LEDA: Hero = {
+  id: 'Leda',
+  heroId: 'PID_風光レダ',
+  skills: { weapon: 'SID_鉄の弓', passivea: 'SID_刃のセッション3' },
+}
+// the other skills and stats of Sakura do not matter here
+const SAKURA: Hero = {
+  id: 'Sakura',
+  heroId: 'PID_伝承サクラ',
+  skills: { weapon: 'SID_七難即滅' },
+}
+const ROY: Hero = {
+  id: 'Roy',
+  heroId: 'PID_紋章ロイ',
+  skills: { weapon: 'SID_若き獅子の剣', special: 'SID_獅子紅蓮焔舞' },
+}
+const SNOW_EDELGARD: Hero = {
+  id: 'Edelgard',
+  heroId: 'PID_冬祭エーデルガルト',
+  skills: { weapon: 'SID_黒鷲の聖夜の槍', passiveb: 'SID_真狂嵐' },
+}
+const DUO_EDELGARD: Hero = {
+  id: 'Edelgard',
+  heroId: 'PID_双界エーデルガルト',
+  skills: { weapon: 'SID_強靭なる女王の大傘', passivec: 'SID_一斉突撃3' },
+}
+const ALEAR: Hero = {
+  id: 'Alear',
+  heroId: 'PID_伝承リュール女',
+  build: { merges: 2 },
+  skills: { weapon: 'SID_神竜の体術' },
+}
+const RHEA: Hero = {
+  id: 'Rhea',
+  heroId: 'PID_伝承レア',
+  skills: { weapon: 'SID_火のブレス', passiveb: 'SID_長距離ブレス' },
+}
+const TAKUMI: Hero = {
+  id: 'Takumi',
+  heroId: 'PID_タクミ',
+  build: { boon: 'res', bane: 'atk' },
+  skills: { weapon: 'SID_風神弓' },
+}
+const PLUMERIA: Hero = {
+  id: 'Plumeria',
+  heroId: 'PID_魔器プルメリア味方',
+  build: { merges: 1 },
+  skills: { assist: 'SID_あまいみつのゆめ' },
+}
+
+const KYLE: Hero = {
+  id: 'Kyle',
+  heroId: 'PID_カイル',
+  build: { boon: 'atk', bane: 'res' },
+  skills: { weapon: 'SID_鉄の槍', passiveb: 'SID_攻撃守備の干渉3' },
+}
+
+const ROBIN: Hero = {
+  id: 'Robin',
+  heroId: 'PID_伝承ルフレ男',
+  skills: { weapon: 'SID_神軍師の書' },
+}
+const LUCINA: Hero = {
+  id: 'Lucina',
+  heroId: 'PID_紋章ルキナ',
+  skills: { assist: 'SID_入れ替え' },
+}
+const ASKR: Hero = {
+  id: 'Askr',
+  heroId: 'PID_比翼アスク',
+  build: { boon: 'res', bane: 'hp' },
+  skills: { passivec: 'SID_みんなが繋がる世界' },
+}
+const SPRING_PLUMERIA: Hero = {
+  id: 'Plumeria',
+  heroId: 'PID_双界プルメリア',
+  build: { dragonflowers: 5 },
+  skills: {},
+}
+const DUO_PEONY: Hero = {
+  id: 'Peony',
+  heroId: 'PID_比翼ピアニー',
+  build: { boon: 'res', bane: 'hp' },
+  skills: {},
+}
+
+/** The structures are walls here: nobody goes near them. */
+const TERRAIN: Record<string, Terrain> = {
+  '.': 'plain',
+  T: 'trench',
+  F: 'forest',
+  W: 'wall',
+}
+const map = (): BattleMap => ({
+  width: 6,
+  height: 8,
+  terrain: [
+    '......',
+    '......',
+    '...TT.',
+    '..WW..',
+    '.TFW..',
+    '......',
+    '......',
+    'WWWW.W',
+  ].map((row) => [...row].map((c) => TERRAIN[c]!)),
+})
+
+const at = (hero: Hero, x: number, y: number): UnitSetup => ({
+  ...hero,
+  position: { x, y },
+})
+const keys = (spaces: Position[]) =>
+  spaces.map(({ x, y }) => `${x},${y}`).sort()
+
+describe.skipIf(!available)('TESTED IN GAME: the end of actions', () => {
+  it('keeps infantry out of the forest with 1 space of Canto', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(GATEKEEPER, 1, 5),
+        at(BOUCHERON, 2, 6),
+        at(BYLETH, 3, 6),
+        at(PEONY, 4, 6),
+      ],
+      enemy: [at(FAYE, 0, 1), at(DAGR, 5, 1)],
+    })
+    const after = engine.apply(state, {
+      type: 'assist',
+      unit: 'Byleth',
+      target: 'Gatekeeper',
+      to: { x: 2, y: 5 },
+    }).state
+    expect(after.units[0]!.position).toEqual({ x: 3, y: 5 })
+    // the forest is at 2,4
+    expect(keys(after.canto!.to)).toEqual(['1,5', '2,5'])
+  })
+
+  it('triggers "after unit acts" before the action of Share Spoils+', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(GATEKEEPER, 0, 6),
+        at(BOUCHERON, 0, 4),
+        at(BYLETH, 3, 6),
+        at(PEONY, 4, 6),
+      ],
+      enemy: [at(FAYE, 0, 1), at(DAGR, 5, 1)],
+    })
+    const [faye, dagr] = state.units.slice(4)
+    expect(faye!.negativeStatuses).toHaveLength(3)
+    expect(faye!.penalties).toMatchObject({ spd: 7, def: 7 })
+    expect(dagr!.negativeStatuses).toEqual([])
+    const attack = {
+      type: 'attack',
+      unit: 'Boucheron',
+      target: 'Faye',
+      to: { x: 0, y: 2 },
+    } as const
+    expect(engine.preview(state, attack).attacker).toMatchObject({
+      damage: 79,
+      strikes: 2,
+    })
+    const after = engine.apply(state, attack).state
+    expect(after.units[1]!.acted).toBe(false)
+    expect(after.units[5]!.penalties).toMatchObject({ spd: 7, def: 7 })
+    expect(after.units[5]!.negativeStatuses).toHaveLength(2)
+  })
+
+  it('ends Canto Control with the action in which Canto triggers', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(GATEKEEPER, 0, 6),
+        at(BOUCHERON, 0, 2),
+        at(BYLETH, 4, 5),
+        at(PEONY, 5, 5),
+      ],
+      enemy: [at(DAGR, 5, 1)],
+    })
+    const { state: after, events } = engine.apply(state, {
+      type: 'assist',
+      unit: 'Byleth',
+      target: 'Peony',
+      to: { x: 5, y: 4 },
+    })
+    expect(after.canto).toBeNull()
+    expect(events).toContainEqual(
+      expect.objectContaining({ unit: 'Byleth', status: 'Canto Control' }),
+    )
+    expect(after.units[2]).toMatchObject({ acted: true, negativeStatuses: [] })
+  })
+
+  it('gives the other action of Magic Shield+ on the turns 2 and 4', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(DWYER, 1, 6), at(LENA, 2, 6)],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    const turns: number[] = []
+    while (state.turn <= 5) {
+      const { turn } = state
+      state = engine.apply(state, {
+        type: 'assist',
+        unit: 'Lena',
+        target: 'Dwyer',
+      }).state
+      if (!state.units[1]!.acted) turns.push(turn)
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    expect(turns).toEqual([2, 4])
+  })
+
+  it('moves after a victory, and heals two allies equally damaged', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(EST, 0, 4),
+        at(FIORA, 5, 4),
+        at(CLAIR, 4, 3),
+        at(DWYER, 1, 6),
+        at(LENA, 2, 6),
+      ],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    const hp = () => state.units.map((u) => u.hp)
+    const fight = (unit: string, target: string, x: number, y: number) => {
+      const action = { type: 'attack', unit, target, to: { x, y } } as const
+      const { attacker } = engine.preview(state, action)
+      state = engine.apply(state, action).state
+      return [attacker.damage, attacker.strikes]
+    }
+    expect(hp()).toEqual([35, 39, 40, 40, 48, 45, 42])
+    expect(fight('Est', 'Dorcas', 0, 3)).toEqual([12, 2])
+    expect(fight('Fiora', 'Faye', 5, 2)).toEqual([15, 2])
+    expect(fight('Clair', 'Faye', 4, 1)).toEqual([17, 2])
+    expect(hp()).toEqual([29, 33, 40, 40, 48, 21, 0])
+    // Hit and Run
+    expect(state.units[2]!.position).toEqual({ x: 3, y: 1 })
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(hp()).toEqual([35, 39, 40, 40, 48, 21, 0])
+  })
+
+  it('lowers the Res of two foes with the same highest Res', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(CATRIA, 1, 6)],
+      enemy: [at(DORCAS, 0, 1), at(DAGR, 1, 1), at(FAYE, 5, 1)],
+    })
+    const res = state.units
+      .slice(1)
+      .map(({ stats, penalties }) => [stats.res, penalties.res])
+    expect(res).toEqual([
+      [24, 0],
+      [31, 7],
+      [31, 7],
+    ])
+  })
+
+  it('brings the Style of Distant Breath back on the turn 3', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(RHEA, 0, 6)],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Rhea',
+      target: 'Dorcas',
+      style: true,
+    }).state
+    const ready = []
+    while (state.turn < 3) {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+      ready.push([state.turn, engine.reach(state, 'Rhea').style!.ready])
+    }
+    expect(ready).toEqual([
+      [2, false],
+      [3, true],
+    ])
+  })
+
+  it('does not let Charge go through a foe, even with Pass', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(TAKUMI, 5, 3), at(PLUMERIA, 4, 3)],
+      enemy: [at(DORCAS, 0, 1), at(DAGR, 1, 1), at(FAYE, 5, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Takumi',
+      to: { x: 5, y: 3 },
+    }).state
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Plumeria',
+      target: 'Takumi',
+    }).state
+    const { moves } = engine.reach(state, 'Takumi')
+    // 5,6 is the one of Charge; 5,0 is behind Faye
+    expect(keys(moves.map(({ to }) => to))).toEqual([
+      '4,2',
+      '4,4',
+      '5,2',
+      '5,3',
+      '5,4',
+      '5,5',
+      '5,6',
+    ])
+  })
+
+  it('gives the penalties of Snag to a foe close to only one of the two units', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(KYLE, 3, 5), at(PEONY, 4, 5)],
+      enemy: [at(FAYE, 5, 1)],
+    })
+    const after = engine.apply(state, {
+      type: 'assist',
+      unit: 'Peony',
+      target: 'Kyle',
+      to: { x: 4, y: 5 },
+    }).state
+    // 4 spaces from Kyle, 5 from Peony
+    expect(after.units.map((u) => u.position)).toEqual([
+      { x: 5, y: 5 },
+      { x: 4, y: 5 },
+      { x: 5, y: 1 },
+    ])
+    expect(after.units[2]!.penalties).toMatchObject({ atk: 6, def: 6 })
+  })
+})
+
+describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
+  const penalties = (units: UnitState[]) =>
+    Object.fromEntries(
+      units.map(({ id, penalties: { atk, spd, def, res } }) => [
+        id,
+        [atk, spd, def, res],
+      ]),
+    )
+
+  it("lowers the two equal second highest stats with Master's Tactics, then gives Snag to the foes nearest to each unit", () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(ROBIN, 1, 6),
+        // 38 Atk - 15 = 23 Res
+        at({ ...CATRIA, skills: { weapon: 'SID_エルサンダー' } }, 2, 6),
+        at(KYLE, 4, 6),
+        at(LUCINA, 5, 6),
+      ],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    expect(Object.values(state.units[1]!.stats)).toEqual([40, 38, 35, 14, 23])
+    expect(penalties(state.units)).toEqual({
+      Robin: [4, 4, 4, 4],
+      Catria: [6, 6, 0, 6],
+      Kyle: [0, 0, 0, 0],
+      Lucina: [0, 0, 0, 0],
+      Faye: [3, 3, 3, 3],
+      Dagr: [3, 3, 3, 3],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Kyle',
+      to: { x: 4, y: 4 },
+    }).state
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Lucina',
+      target: 'Kyle',
+      to: { x: 5, y: 4 },
+    }).state
+    // Faye is 3 spaces from Kyle and 4 from Lucina, Dagr 4 from Lucina
+    expect(penalties(state.units.slice(4))).toEqual({
+      Faye: [6, 3, 6, 3],
+      Dagr: [6, 3, 6, 3],
+    })
+  })
+
+  it('counts an ally from two games, one of them the game of the unit, as from a different title', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(ASKR, 1, 6), at(SPRING_PLUMERIA, 2, 6), at(EST, 5, 6)],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    const both = ['Resonance: Blades', 'Resonance: Shields']
+    expect(
+      state.units.slice(0, 3).map((u) => [...u.positiveStatuses].sort()),
+    ).toEqual([both, both, []])
+  })
+
+  it("inflicts the penalties of Huginn's Egg on the two foes with the lowest Res", () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 6)],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    expect(state.units.slice(1).map((u) => u.stats.res)).toEqual([31, 31])
+    expect(penalties(state.units.slice(1))).toEqual({
+      Faye: [5, 0, 5, 0],
+      Dagr: [5, 0, 5, 0],
+    })
+  })
+
+  it('gives the Duo Skill of Peony to the ally who has acted, not to the one with more HP who has not', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 5, 4),
+        at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 3),
+        at({ ...EST, skills: {} }, 5, 6),
+      ],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Est',
+      to: { x: 5, y: 5 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Peony',
+      to: { x: 5, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    const [peony, catria, est] = state.units
+    expect([peony!.hp, catria!.hp, est!.hp]).toEqual([34, 40, 35])
+    expect([catria!.bonuses.atk, est!.bonuses.atk]).toEqual([0, 3])
+    expect([peony!.acted, est!.acted]).toEqual([true, false])
+  })
+
+  it('compares the current HP of the allies who have acted for the Duo Skill of Peony', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 4, 5),
+        at({ ...EST, skills: {} }, 4, 6),
+        at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 6),
+      ],
+      enemy: [
+        at({ ...FAYE, skills: { weapon: 'SID_鋼の弓' } }, 5, 1),
+        at({ ...DAGR, skills: {} }, 3, 1),
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Catria',
+      target: 'Faye',
+      to: { x: 5, y: 3 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Est',
+      to: { x: 5, y: 5 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Peony',
+      to: { x: 5, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    const [, est, catria, faye] = state.units
+    // Catria has more max HP, Est more HP
+    expect([est!.hp, catria!.hp, faye!.hp]).toEqual([35, 26, 12])
+    expect(Object.values(est!.bonuses)).toEqual([3, 3, 3, 3])
+    expect(Object.values(catria!.bonuses)).toEqual([0, 0, 0, 0])
+  })
+
+  it('copies the stat penalties with Paranoia, does not count an ally granted another action as having acted, and burns the other diagonal with Flared Sparrow', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 1, 6),
+        at({ ...EST, skills: {} }, 2, 6),
+        at(BERNADETTA, 3, 6),
+        at(GULLVEIG, 4, 6),
+        at(LEDA, 5, 6),
+      ],
+      enemy: [
+        at(FAYE, 5, 1),
+        at({ ...DAGR, skills: { sacredseal: 'SSID_攻撃の封印3' } }, 3, 1),
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    move('Gullveig', 4, 4)
+    move('Leda', 5, 5)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(penalties(state.units)).toEqual({
+      Peony: [0, 0, 0, 0],
+      Est: [0, 0, 0, 0],
+      Bernadetta: [0, 0, 0, 0],
+      Gullveig: [0, 0, 0, 0],
+      Leda: [0, 0, 0, 0],
+      Faye: [7, 0, 0, 0],
+      Dagr: [7, 0, 0, 0],
+    })
+
+    move('Est', 2, 6)
+    move('Peony', 1, 6)
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    // Blade Session 3 with one ally who has acted: Peony. 9 more damage with Est.
+    const forecast = engine.preview(state, {
+      type: 'attack',
+      unit: 'Leda',
+      target: 'Faye',
+      to: { x: 5, y: 3 },
+    })
+    expect(forecast.sequence.map(({ by, damage }) => [by, damage])).toEqual([
+      ['Leda', 31],
+      ['Leda', 31],
+    ])
+
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 4, y: 2 },
+    }).state
+    expect(state.veins.map((v) => v.at)).toEqual([
+      { x: 4, y: 0 },
+      { x: 5, y: 1 },
+    ])
+  })
+
+  it('burns two lines of spaces, straight or diagonal, and keeps the warps of Salvage under Canto Control', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(ROY, 1, 6), at(SAKURA, 2, 6), at(SNOW_EDELGARD, 5, 6)],
+      enemy: [at(FAYE, 2, 1), at(DAGR, 4, 1)],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    const spaces = (list: Position[]) =>
+      list.map(({ x, y }) => `${x},${y}`).sort()
+    move('Roy', 1, 4)
+    move('Sakura', 2, 4)
+    move('Edelgard', 5, 4)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Roy',
+      target: 'Faye',
+      to: { x: 1, y: 2 },
+      style: true,
+    }).state
+    expect(spaces(state.veins.map((v) => v.at))).toEqual(
+      // the line of Faye, then the one behind
+      ['1,0', '2,1', '3,2', '4,3', '3,0', '4,1', '5,2'].sort(),
+    )
+    expect(state.units[0]!.negativeStatuses).toContain('Canto Control')
+    expect(
+      spaces(engine.reach(state, 'Roy').moves.map(({ to }) => to)),
+    ).toEqual(
+      [
+        // 2 spaces with Salvage
+        ...['1,2', '1,0', '0,1', '1,1', '2,1', '0,2', '2,2', '3,2'],
+        ...['0,3', '1,3', '1,4'],
+        // within 2 spaces of Sakura
+        ...['0,4', '4,4', '1,5', '2,5', '3,5', '2,6'],
+      ].sort(),
+    )
+
+    move('Roy', 1, 2)
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Edelgard',
+      target: 'Dagr',
+      to: { x: 5, y: 1 },
+    }).state
+    expect(spaces(state.veins.map((v) => v.at))).toEqual(
+      [
+        ...['4,0', '4,1', '4,2', '4,3', '3,0', '3,1', '3,2'],
+        // left from Roy
+        ...['1,0', '2,1', '5,2'],
+      ].sort(),
+    )
+  })
+
+  it('does not count a defeated foe "on the enemy team", and counts both games of an ally', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(ALEAR, 0, 6), at(DUO_EDELGARD, 1, 6), at(GULLVEIG, 5, 6)],
+      enemy: [
+        at({ ...DAGR, skills: {} }, 1, 1),
+        at(FAYE, 5, 0),
+        at({ ...EST, skills: {} }, 3, 0),
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    const damage = (unit: string) =>
+      engine
+        .preview(state, {
+          type: 'attack',
+          unit,
+          target: 'Dagr',
+          to: { x: 1, y: 2 },
+        })
+        .sequence.map((strike) => strike.damage)
+    move('Edelgard', 1, 3)
+    move('Alear', 0, 4)
+    move('Gullveig', 5, 4)
+    nextTurn()
+
+    // Regal Sunshade: one foe in the area, which is enough with 2 foes on the team
+    expect(damage('Edelgard')).toEqual([29])
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 5, y: 2 },
+    }).state
+    expect(damage('Edelgard')).toEqual([29, 29])
+
+    move('Alear', 0, 3)
+    nextTurn()
+    // Dragon's Fist near Edelgard: -10, it would be -7 with one game
+    expect(damage('Alear')).toEqual([27, 27])
+  })
+})

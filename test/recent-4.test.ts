@@ -102,7 +102,7 @@ describe('a unit kept at 1 HP', () => {
     expect(state.defeats).toEqual(['player'])
   })
 
-  it('again on the third turn after', () => {
+  it('again on the second turn after', () => {
     const passiveb = register([miracle('unit', 'three_turns')])
     const player = [unit('a', 1, 1, passiveb, weak)]
     // it survives with 1 HP, and 9 more
@@ -115,8 +115,8 @@ describe('a unit kept at 1 HP', () => {
         phases,
         attack('a', 'd'),
       ).get('a').hp
-    expect(again(4)).toBe(0)
-    expect(again(6)).toBe(10)
+    expect(again(2)).toBe(0)
+    expect(again(4)).toBe(10)
   })
 
   it('and the skill knows when it was used', () => {

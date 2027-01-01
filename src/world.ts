@@ -585,9 +585,10 @@ export class World {
     return unit.stats[stat] - unit.allyBoosts[stat] - talent
   }
 
-  private shareTitle(a: UnitState, b: UnitState): boolean {
-    const { titles } = this.hero(a)
-    return this.hero(b).titles.some((title) => titles.includes(title))
+  /** One title `unit` does not have is enough, even when they share another one (seen in game). */
+  private hasOtherTitle(ally: UnitState, unit: UnitState): boolean {
+    const { titles } = this.hero(unit)
+    return this.hero(ally).titles.some((title) => !titles.includes(title))
   }
 
   transforms(unit: UnitState): boolean {
@@ -1190,7 +1191,7 @@ export class World {
             (!condition.classes ||
               condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
             (!condition.range || this.range(u) === condition.range) &&
-            !(condition.differentTitle && this.shareTitle(u, subject)) &&
+            (!condition.differentTitle || this.hasOtherTitle(u, subject)) &&
             !condition.otherThan?.some((c) => isOfClass(this.hero(u), c)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )
@@ -1795,8 +1796,20 @@ function inVein(
   if (area.cross !== undefined) return Math.min(dx, dy) <= (area.cross - 1) / 2
   if (area.diagonal) return dx === dy && dx <= 1
   if (area.line === undefined) return false
-  // a line across the direction of the attack; diagonally, the unit faces up or down
+  // a line across the direction of the attack
   const ahead = { x: center.x - from.x, y: center.y - from.y }
+  if (ahead.x !== 0 && Math.abs(ahead.x) === Math.abs(ahead.y)) {
+    // a diagonal attack: the line is the other diagonal
+    const x = (p.x - center.x) * Math.sign(ahead.x)
+    const y = (p.y - center.y) * Math.sign(ahead.y)
+    const row = (x + y) / 2
+    return (
+      Number.isInteger(row) &&
+      row >= 0 &&
+      row < (area.rows ?? 1) &&
+      Math.abs(x - row) <= (area.line - 1) / 2
+    )
+  }
   const vertical = Math.abs(ahead.y) >= Math.abs(ahead.x)
   const depth = vertical
     ? (p.y - center.y) * Math.sign(ahead.y)

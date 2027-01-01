@@ -100,7 +100,9 @@ Sources: [Ally Support](https://feheroes.fandom.com/wiki/Ally_Support),
    wiki says that the fractions add up first, but its worked examples give the same result either way.
 5. Staff: half, rounded down, unless a skill "calculates damage from staff like other weapons".
 6. Percent reductions: all multiplied together, then rounded up once. "Reduces the percentage of foe's reductions by
-   X%" changes each percentage, except those of a Special skill.
+   X%" changes each percentage, except those of a Special skill. What it removes from a percentage is rounded down: 45%
+   halved is 23% (written in the descriptions of the game), 25% halved is 13% (seen in game). Two such effects apply one
+   after the other: 25%, 13%, 7% (seen in game).
 7. − fixed reductions, each rounded down as in step 4 (seen in game; the wiki says otherwise too). At least 0.
 
 The forecast number (`damage`) stops at step 5, without Special, without the damage of the first attack only,
@@ -173,12 +175,14 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
   Gravity has priority over both; Stall restricts to 1 space the units with Mobility increased only.
 - Obstruct and Bulwark stop the movement _through_ a space: a unit can enter it, not go further. It can leave the space
   where it starts.
+- No terrain costs more than the movement of the unit: with Gravity, infantry can enter a forest next to it (seen in
+  game). Not applied to Canto.
 - Difficult terrain costs 1 more, at most the movement of the unit.
 - [Pathfinder](https://feheroes.fandom.com/wiki/Pathfinder): the space of the unit costs 0 to allies who can enter it.
 - [Leap](https://feheroes.fandom.com/wiki/Leap): over one space which only flying units can enter.
 - [Warps](https://feheroes.fandom.com/wiki/Warp) ignore costs, Gravity and Obstruct. Only effects against warps stop
   them, unless the unit has Pass. The space must be free and one the unit can stand on. Charge is a warp in a line, which
-  foes, blocking terrain and Obstruct stop.
+  foes (even with Pass, seen in game), blocking terrain and Obstruct stop.
 - Defensive terrain adds 30% of the Def or Res which is attacked, rounded down (seen in game).
 
 ### Canto
@@ -189,9 +193,10 @@ unit acts" wait for its end.
 - "Rem.": the movement not used, 0 after a warp. "Dist.": the spaces between the start and where the unit acted from,
   "prior to taking action": what moves it afterwards, such as Pivot or Hit and Run, does not count.
 - Several Cantos: the most spaces count. A warp skill cannot go further than these spaces.
-- Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space.
+- Canto Control: 1 space with Range 1, no Canto with Range 2. With Salvage: 2 spaces and 1 space, and the
+  warps near the unit with Salvage stay.
 - "If foe within 4 spaces of unit triggers Canto, inflicts Canto Control": given as Canto triggers, so this Canto is
-  already limited.
+  already limited, and the status ends with this action (seen in game).
 - "When Canto triggers, enables unit to use Reposition" (Smite, Shove, Distant Swap, Foul Play, Sing/Dance): on an ally
   from the space where Canto ends, instead of only moving. It is no Assist skill: nothing which an Assist triggers comes
   with it. When several skills enable one, none does. Canto also triggers for a unit which cannot move but can use it.
@@ -264,19 +269,20 @@ definition in the descriptions.
    Panic turns bonuses into penalties; neutralizing bonuses does not remove reversed ones.
 3. In-combat stat changes all add up. Their conditions and amounts read the stats from before the combat.
 4. Every other effect reads the in-combat stats, also "…, and also, if unit's Spd > foe's Spd, …" in a sentence which
-   starts with "At start of combat, if unit's HP ≥ 25%". "HP ≥ X%" reads the HP at the start of combat.
+   starts with "At start of combat, if unit's HP ≥ 25%" (seen in game). "HP ≥ X%" reads the HP at the start of combat.
 5. Follow-up: guarantees and preventions cancel out one by one; if none is left, Spd ≥ foe's Spd + 5.
    Effects on the necessary Spd difference add up with this 5.
-6. "As combat begins" damage. The effects which do "not stack with other" ones are not added: the highest of them, or
-   the sum of the others when it is higher.
+6. "As combat begins" damage. The effects add up (seen in game). Those which do "not stack with other" ones are not
+   added: the highest of them, or the sum of the others when it is higher.
 
 "Total damage dealt to foe" is what is missing from its HP at that moment, even before this combat: the Japanese texts
 say ＨＰ減少量, the amount of HP lost.
 
 ## Strikes
 
-- Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first; Desperation puts
-  the follow-up right after the first attack; "disables skills that change attack priority" cancels both.
+- Order: attack, counterattack, follow-up, counter follow-up. Vantage puts the counterattack first, and the
+  counter follow-up before the follow-up (seen in game); Desperation puts the follow-up right after the first attack;
+  "disables skills that change attack priority" cancels both.
 - "Attacks twice" doubles each attack. "First attack" then covers both strikes, also in "unit's first attack deals damage".
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
@@ -289,9 +295,16 @@ say ＨＰ減少量, the amount of HP lost.
   reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
   When the unit survives with 1 HP, all the damage but 1 counts as reduced.
 - "Reduces damage to a maximum of X" comes after every other reduction.
-- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage.
+- "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
+  not add up (seen in game). The strongest strike since the last attack of the unit counts.
+- "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
+  wiki takes the whole damage).
+- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage,
+  rounded down (seen in game with 60%).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
+- "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
+  Same for a Style which "cannot be used for two turns" (seen in game).
 - [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
   Pavise: "if foe's attack can trigger unit's Special" is true for both.
 - "Unit's next attack" after such a Special: the first strike of the unit after the one it reduced.
@@ -475,6 +488,53 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
+`test/in-game/passives.test.ts` replays fifteen forecasts, one question each, and one movement range:
+
+- a 25% reduction halved is 13%;
+- two "deals 7 damage as combat begins" add up: 14;
+- "damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted Spd+7" of the
+  same skill;
+- two effects which halve a 25% reduction leave 7%;
+- a fatal Noontime heals 30% of the HP the foe had left: 5 from 18 HP, nothing from 1 HP;
+- "calculates damage at 60%" is rounded down;
+- "calculates damage using the lower of foe's Def or Res" also counts for an area-of-effect Special;
+- infantry with Gravity can enter a forest;
+- with Vantage and both follow-ups: foe, unit, foe, unit;
+- "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon;
+- "damage = 30% of foe's Atk as combat begins" reads Atk in combat;
+- "150% of unit's Def instead of Atk" comes before the weapon triangle;
+- two attacks of the foe with one of the unit in between are not "consecutive attacks";
+- "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in combat, with
+  the Spd+5 of the same skill;
+- a staff halves "foe suffers +X damage" like other fixed damage.
+
+`test/in-game/actions.test.ts` replays ten battles about actions and turns:
+
+- infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
+- a skill "after unit acts" also triggers before another action (from Share Spoils+);
+- Canto Control given as Canto triggers ends with this action;
+- a skill which does "not trigger again for 2 turns after triggering" is back two turns later: the turns 2 and 4;
+- "moves 1 space away after combat" also works when the foe is defeated;
+- "ally that has been dealt the most damage": two equal allies are both healed;
+- "foe with the highest Res": two equal foes both have the penalty;
+- a Style which "cannot be used for two turns" is back two turns later: the turns 1 and 3;
+- Charge does not go through a foe, even with Pass;
+- "within X spaces of both unit and target ally" (Snag 3): around either unit, not around the two at once;
+- "nearest foes within 4 spaces of both unit and target ally": the nearest ones to each of the two units;
+- "foe with the lowest Res": two equal foes both have the penalty;
+- the highest and second highest stats of an ally: when two are equal in second place, three stats are lowered;
+- an ally "from a different title than unit" has one title the unit does not have, even when they share another one;
+- the Duo Skill of Peony: Álfar Dream Duo only looks at the allies who have already acted, as in the Japanese text;
+- "the highest HP" is the current HP, not the max HP;
+- "inflicts Penalty effects active on unit on closest foes" (Paranoia) also copies the stat penalties;
+- "allies who have already acted" (Blade Session 3): those granted another action do not count;
+- a line of spaces "centered on target" (Flared Sparrow) is on the other diagonal when the foe is diagonal;
+  "the 5 spaces behind those spaces" (Blazing Lion) are the same line, one space further in diagonal;
+- Canto Control does not limit the warps which an ally gives "even if that movement exceeds the Canto distance limit"
+  (Salvage), with Range 1;
+- "foes on the enemy team" (Regal Sunshade): the defeated ones do not count;
+- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both.
+
 ## To confirm in the game
 
 The sources above do not settle these points:
@@ -484,17 +544,13 @@ The sources above do not settle these points:
   (the highest of the two here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
-- when a skill which does "not trigger again for 2 turns after triggering" is back: used on the turn 2, it is ready on the
-  turn 5 here;
 - "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
   not in line;
-- "consecutive attacks": attacks of the foe without one of the unit in between (here);
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
-- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
-- whether several "deals damage as combat begins" effects add up (they do here, except that the foe keeps 1 HP), and
-  whether "X% of foe's Atk" there reads Atk in combat (it does here);
+- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness (it does here, as before the weapon
+  triangle);
 - whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
   here);
 - whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
@@ -521,13 +577,10 @@ The sources above do not settle these points:
 - whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
 - the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
   prevents Specials;
-- when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
-- whether "40% of foe's attack damage prior to reductions" adds up several attacks (it does here, those since the last
-  attack of the unit);
+- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
-- whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
 - whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
@@ -543,49 +596,30 @@ The sources above do not settle these points:
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
 - whether two skills which deal the damage reduced both count (only the highest does here);
-- "number of distinct game titles": a hero from two games counts for both here;
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
-- the order of the last two attacks when Vantage triggers and both units follow up;
-- the exact percentage when a reduction is reduced to a fraction (kept exact here: 45% halved is 22.5%);
 - "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
-- whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
-  Japanese text covers both);
-- whether Canto Control given while Canto triggers lasts until the next action of the foe ends (it does here);
-- whether healing from "X% of damage dealt" is limited by the HP the foe had left (not limited here);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
-- whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
-- whether an infantry unit with Gravity can enter a forest (it cannot here);
-- whether Pass lets Charge go through foes (it does not here);
-- whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
+- whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
+  near an ally (it does here);
+- the area of Override when the foe is diagonal, with a Style of Range 2 (drawn by the wiki, not seen here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
-- the direction of a line of spaces when the foe is diagonal (across the vertical here);
-- the rounding of "calculates damage at X%" (rounded down after each percentage here);
-- which "lower of foe's Def or Res" skills also apply to area-of-effect Specials, when their text does not tell (all of
-  them here);
-- whether "deals damage = difference between unit's Spd and foe's Spd" counts the +7 of "treats unit's Spd as if granted
-  +7" of the same skill (it does here);
+- the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
-- whether "within 2 spaces of both unit and target ally" is around either unit (as here) or around the two at once;
-- whether a skill "after unit acts" also triggers before another action (it does here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
-- whether an ally "from a different title than unit" has no title in common with unit (so here), or only one title which
-  unit does not have;
+- whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
-- movements after combat when the foe is defeated (the other unit still moves here), or when the units are neither in a
-  row nor in a column ("1 space away" does nothing here);
-- whether "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in
-  combat (so here, except for the changes of stats) or those from before;
+- movements after combat when the units are neither in a row nor in a column ("1 space away" does nothing here);
+- whether a change of stats after "…, and also, if unit's Spd > foe's Spd" reads the stats from before the combat (so
+  here) or those in combat, as the other effects do;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
-- the highest and second highest stats of an ally when some are equal (all those equal to them are lowered here);
-- "ally that has been dealt the most damage" when several are equal (all of them are healed here);
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
@@ -593,7 +627,6 @@ The sources above do not settle these points:
 - whether the forecast shows the damage which only the first attack deals (it does not here);
 - "the foe with the lowest Spd", "the foe with the lowest HP" and "the closest ally": when several are equal, all of them
   count here;
-- "≤ 2 foes on the enemy team" (Regal Sunshade): the defeated ones do not count here;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
 - "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;
@@ -601,11 +634,9 @@ The sources above do not settle these points:
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
 - "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- whether Absorb is limited by the HP the foe had left (not limited here, like "X% of damage dealt");
 - Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
   combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
-- "allies who have already acted" (Mirage Falchion, Mirage Feather): those granted another action do not count here;
 - "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
@@ -624,8 +655,6 @@ The sources above do not settle these points:
 - Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
 - En Garde: it also stops the damage the unit would take from its own skills here;
-- "nearest foes within 4 spaces of both unit and target ally" (Spd/Def Snag 4): the nearest ones to each of the two units
-  here, as in the Japanese text, not the nearest ones to the pair;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
 - "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;

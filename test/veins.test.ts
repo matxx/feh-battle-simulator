@@ -193,6 +193,31 @@ describe('the spaces of a Divine Vein', () => {
       'Stone 1,1 2,1 1,2 2,2 1,3 2,3',
     )
   })
+  it('in a line on the other diagonal when the foe is diagonal', () => {
+    const diagonal = (x: number, y: number, rows: number) =>
+      spaces(
+        attack(
+          start(
+            [
+              unit('a', 2, 3, {
+                weapon: bow,
+                passiveb: veins(
+                  'Stone',
+                  { of: 'foe', line: 5, rows },
+                  { scope: 'after_combat' },
+                ),
+              }),
+            ],
+            [unit('d', x, y)],
+          ),
+          'a',
+          'd',
+        ),
+      )
+    expect(diagonal(3, 4, 1)).toBe('Stone 5,2 4,3 3,4 2,5 1,6')
+    expect(diagonal(1, 4, 1)).toBe('Stone 0,3 1,4 2,5 3,6')
+    expect(diagonal(3, 4, 2)).toBe('Stone 5,2 4,3 3,4 5,4 2,5 4,5 1,6 3,6 2,7')
+  })
   it('around the nearest foes with the lowest stat', () => {
     const skills = {
       passiveb: veins(
@@ -417,12 +442,18 @@ describe('the effects of a Divine Vein', () => {
       {},
       'passivec',
     )
+    const guide = passive([
+      { type: 'canto_guidance', within: 1, ally_within: 6 },
+    ])
     const rider = (skills: object, name: string) =>
       attack(
         endPhase(
           start(
             [unit('a', 0, 0, under(name))],
-            [unit('d', 0, 1, { passivec: canto, ...skills })],
+            [
+              unit('d', 0, 1, { passivec: canto, ...skills }),
+              unit('guide', 3, 4, { passiveb: guide }),
+            ],
           ),
         ),
         'd',
@@ -430,6 +461,13 @@ describe('the effects of a Divine Vein', () => {
       ).canto
     expect(rider({}, 'Stone')!.to.length).toBeGreaterThan(4)
     expect(rider({}, 'Vert')!.to).toHaveLength(3)
+
+    // the warp an ally gives to Canto
+    const nearGuide = { x: 3, y: 3 }
+    const pass = passive([{ type: 'pass' }])
+    expect(rider({}, 'Stone')!.to).toContainEqual(nearGuide)
+    expect(rider({}, 'Vert')!.to).not.toContainEqual(nearGuide)
+    expect(rider({ passiveb: pass }, 'Vert')!.to).toContainEqual(nearGuide)
   })
   it('is a wall of ice, which foes break and allies cross', () => {
     const wall = (name: string) =>

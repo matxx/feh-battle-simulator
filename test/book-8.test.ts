@@ -551,6 +551,13 @@ describe('Canto Control', () => {
     const after = engine.apply(state, attack('a', 'x')).state
     expect(after.canto!.to).toHaveLength(2)
     expect(after.units[0]!.negativeStatuses).toEqual(['Canto Control'])
+    // and ends with it
+    const over = engine.apply(after, {
+      type: 'move',
+      unit: 'a',
+      to: { x: 0, y: 0 },
+    }).state
+    expect(over.units[0]!.negativeStatuses).toEqual([])
   })
 })
 

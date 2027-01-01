@@ -619,6 +619,7 @@ export function createEngine(db: Database): Engine {
   ): boolean {
     if (!springTraps(state, new Map([[unit.id, from]]), events).has(unit.id))
       return false
+    if (state.canto?.curbed) uncurbCanto(unit)
     state.canto = null
     endStyle(state, unit, events)
     return true
@@ -903,6 +904,7 @@ export function createEngine(db: Database): Engine {
           (r) =>
             r.when === when &&
             !isFalseStart(w, unit, r) &&
+            !w.isSpent(r, unit) &&
             (!only || only.includes(r.effect.type)),
         )
       return [
@@ -2264,8 +2266,10 @@ export function createEngine(db: Database): Engine {
       events.push({ type: 'another_action', unit: target.id, by, skillId })
     }
     unit.usedThisTurn.push(cantoKey(skillId))
-    if (springTraps(state, before, events).has(unit.id)) state.canto = null
-    else endCanto(state, unit, events)
+    if (springTraps(state, before, events).has(unit.id)) {
+      if (state.canto?.curbed) uncurbCanto(unit)
+      state.canto = null
+    } else endCanto(state, unit, events)
   }
 
   function cantoUnit(state: BattleState, id: string): UnitState {
@@ -2334,12 +2338,19 @@ export function createEngine(db: Database): Engine {
     }
   }
 
+  function uncurbCanto(unit: UnitState) {
+    unit.negativeStatuses = unit.negativeStatuses.filter(
+      (s) => s !== 'Canto Control',
+    )
+  }
+
   /** After Canto, or when the unit gives it up. */
   function endCanto(
     state: BattleState,
     unit: UnitState,
     events: BattleEvent[],
   ) {
+    if (state.canto?.curbed) uncurbCanto(unit)
     state.canto = null
     runMoment(state, events, [{ unit, when: 'after_canto' }])
     actionOver(state, unit, events)
@@ -2599,18 +2610,18 @@ export function createEngine(db: Database): Engine {
       unit.readyAt = { ...unit.readyAt, [skillId]: state.turn + restTurns }
   }
 
-  /** Canto Control from a foe around, as Canto triggers. */
+  /** Canto Control from a foe around, as Canto triggers: it ends with this action (seen in game). */
   function curbCanto(
     state: BattleState,
     unit: UnitState,
     made: MoveMade,
     events: BattleEvent[],
-  ) {
+  ): boolean {
     const status = 'Canto Control'
     const w = world(state)
     if (unit.negativeStatuses.includes(status) || w.isImmune(unit, status))
-      return
-    if ((movement(state).canto(unit, made)?.length ?? 0) <= 1) return
+      return false
+    if ((movement(state).canto(unit, made)?.length ?? 0) <= 1) return false
     for (const foe of w.foes(unit))
       for (const { effect, skillId } of w.rules(foe)) {
         if (effect.type !== 'curb_canto') continue
@@ -2624,8 +2635,9 @@ export function createEngine(db: Database): Engine {
           status,
           positive: false,
         })
-        return
+        return true
       }
+    return false
   }
 
   /** After an attack, an Assist or a hit on a structure: Canto if the unit has it, else the end of its action. */
@@ -2637,7 +2649,10 @@ export function createEngine(db: Database): Engine {
   ) {
     endStyle(state, unit, events)
     useExtraAction(unit, events)
-    if (unit.hp > 0 && unit.acted && !unit.cantoUsed)
+    const curbed =
+      unit.hp > 0 &&
+      unit.acted &&
+      !unit.cantoUsed &&
       curbCanto(state, unit, made, events)
     const to =
       // with another action, Canto waits for its end
@@ -2652,18 +2667,24 @@ export function createEngine(db: Database): Engine {
       state.units.some((u) => cantoAssistFrom(state, unit, at, u, assist))
     if (to && (to.length > 1 || to.some(helps))) {
       unit.cantoUsed = true
-      state.canto = { unit: unit.id, to, ...(assist && { assist }) }
+      state.canto = {
+        unit: unit.id,
+        to,
+        ...(assist && { assist }),
+        ...(curbed && { curbed }),
+      }
       events.push({ type: 'canto', unit: unit.id, to })
       runMoment(state, events, [{ unit, when: 'before_canto' }])
       return
     }
     // "after Canto (including cases where action is ended due to Canto Control)"
-    if (
+    const lost =
       unit.hp > 0 &&
       unit.acted &&
       !unit.cantoUsed &&
       movement(state).losesCanto(unit, made)
-    ) {
+    if (curbed) uncurbCanto(unit)
+    if (lost) {
       unit.cantoUsed = true
       endCanto(state, unit, events)
       return
