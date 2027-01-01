@@ -526,7 +526,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty-four battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty-six battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -619,7 +619,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - Perform does not trigger after an action which another effect already renewed (Quietus Gullveig), but it does after the
   next one: three actions;
 - "neutralizes the unit can move 1 extra space effect of this skill" with Stall (Comrade's Axe): the extra movement given
-  by Emblem Sigurd ends too, so Stall does not limit the unit to 1 space.
+  by Emblem Sigurd ends too, so Stall does not limit the unit to 1 space;
+- the other action which a skill gives to an ally after its combat (Glaðsbók) comes before the Canto of this ally, which
+  comes after its next action;
+- when Share Spoils+ gives the other action, the Gravity of Quietus Gullveig does not come, and its own other action can
+  still be used in the next combat of the turn.
 
 ## To confirm in the game
 
@@ -647,8 +651,7 @@ The sources above do not settle these points:
   leaves it (it does here);
 - which free space a called hero takes when several are as near of the Calling Circle;
 - whether a Fortress gives stats when the other team has none (it does not here);
-- whether Share Spoils+ is counted for each team (it is here), and whether the effects written in the same sentence as
-  another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
+- whether Share Spoils+ is counted for each team (it is here);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
 - the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
@@ -705,7 +708,6 @@ The sources above do not settle these points:
 - Foresight Snare: a skill which protects the action of the unit does not prevent it here;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
-- another action given after the combat of an ally: it comes after Galeforce and before Canto here;
 - "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
   phases of the turn count here;
 - "cannot be inflicted with any Penalty" (Dew Dragonstone): the penalties of the stats are refused too,

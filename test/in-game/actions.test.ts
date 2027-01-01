@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty-four battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty-six battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2343,7 +2343,7 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         },
         { ...at(RAPHAEL, 5, 1), skills: {} },
         at(FAYE, 4, 0),
-        at(DAGR, 5, 0),
+        { ...at(DAGR, 5, 0), skills: {} },
       ],
     })
     for (const [unit, x, y] of [
@@ -2449,6 +2449,162 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         { x: 3, y: 6 },
         { x: 4, y: 6 },
         { x: 3, y: 7 },
+      ]),
+    )
+  })
+
+  it('gives another action to an ally before its Canto', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Sharena',
+          heroId: 'PID_総選挙シャロン',
+          skills: { weapon: 'SID_王書グラズヘイム' },
+          stats: { hp: 42, atk: 62, spd: 55, def: 30, res: 23 },
+          position: { x: 4, y: 6 },
+        },
+        {
+          id: 'Eliwood',
+          heroId: 'PID_響心エリウッド',
+          skills: { weapon: 'SID_戦友との絆の斧' },
+          stats: { hp: 41, atk: 67, spd: 45, def: 42, res: 18 },
+          build: { engage: { hero: 'PID_紋章シグルド', merges: 2 } },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        { ...at(RAPHAEL, 5, 1), skills: {} },
+        { ...at(DAGR, 5, 0), skills: {} },
+        at(FAYE, 4, 0),
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Sharena',
+      to: { x: 4, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    const eliwood = () => state.units.find(({ id }) => id === 'Eliwood')!
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Eliwood',
+      target: 'Raphael',
+      to: { x: 5, y: 2 },
+    }).state
+    expect(state.canto).toBeNull()
+    expect(eliwood().acted).toBe(false)
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Eliwood',
+      target: 'Dagr',
+      to: { x: 5, y: 1 },
+    }).state
+    expect(keys(state.canto!.to)).toEqual(
+      keys([
+        { x: 3, y: 0 },
+        { x: 5, y: 0 },
+        { x: 2, y: 1 },
+        { x: 3, y: 1 },
+        { x: 4, y: 1 },
+        { x: 5, y: 1 },
+        { x: 5, y: 2 },
+        { x: 4, y: 3 },
+        { x: 5, y: 3 },
+        { x: 5, y: 4 },
+      ]),
+    )
+  })
+
+  it('leaves the other action of a weapon, and its Gravity, for after the one of Share Spoils+', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Lapis',
+          heroId: 'PID_水着ラピス',
+          skills: { weapon: 'SID_大漁呼ぶ魚獲りの銛' },
+          stats: { hp: 41, atk: 61, spd: 48, def: 35, res: 30 },
+          position: { x: 5, y: 6 },
+        },
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 4, y: 6 },
+        },
+      ],
+      enemy: [
+        { ...at(RAPHAEL, 5, 1), skills: {} },
+        { ...at(DAGR, 5, 0), skills: {} },
+        at(FAYE, 4, 0),
+      ],
+    })
+    for (const [unit, x, y] of [
+      ['Lapis', 5, 4],
+      ['Gullveig', 5, 5],
+    ] as const)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    const spaces = () =>
+      keys(engine.reach(state, 'Gullveig').moves.map(({ to }) => to))
+    const attack = (unit: string, target: string, x: number, y: number) => {
+      const action = { type: 'attack', unit, target, to: { x, y } } as const
+      state = engine.apply(state, action).state
+    }
+    attack('Lapis', 'Raphael', 5, 2)
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Lapis',
+      to: { x: 5, y: 4 },
+    }).state
+    for (const [id, hp] of [
+      ['Raphael', 8],
+      ['Dagr', 32],
+      ['Faye', 32],
+    ] as const)
+      expect(find(id)).toMatchObject({
+        hp,
+        negativeStatuses: ['Share Spoils+'],
+      })
+
+    // the action of Share Spoils+
+    attack('Gullveig', 'Dagr', 5, 2)
+    expect(find('Dagr').hp).toBe(0)
+    expect(find('Gullveig')).toMatchObject({
+      acted: false,
+      negativeStatuses: [],
+    })
+    expect(spaces()).toEqual(
+      keys([
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+        { x: 4, y: 3 },
+        { x: 5, y: 3 },
+        { x: 4, y: 4 },
+        { x: 5, y: 5 },
+      ]),
+    )
+    // the one of the weapon
+    attack('Gullveig', 'Faye', 4, 2)
+    expect(find('Faye').hp).toBe(0)
+    expect(find('Gullveig')).toMatchObject({
+      acted: false,
+      negativeStatuses: ['Gravity'],
+    })
+    expect(spaces()).toEqual(
+      keys([
+        { x: 4, y: 1 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+        { x: 4, y: 3 },
       ]),
     )
   })
