@@ -234,16 +234,16 @@ describe('no more damage once a skill kept the unit at 1 HP', () => {
 
   it('for the rest of the combat, then acts again', () => {
     const { get, hits } = play(setup, attack('a', 'd'))
-    expect(hits).toEqual(['a1 d70 d0'])
+    expect(hits).toEqual(['a1 d39 d0'])
     expect(get('a')).toMatchObject({ hp: 40, cooldown: 0, acted: false })
   })
 
   it('once in each phase', () => {
     const { get, hits } = play(setup, attack('a', 'd'), attack('a', 'e'))
-    expect(hits[1]).toBe('a1 e70 e70')
+    expect(hits[1]).toBe('a1 e39 e70')
     expect(get('a').hp).toBe(0)
     const later = play(setup, attack('a', 'd'), 1, attack('d', 'a'))
-    expect(later.hits[1]).toBe('d70 a0 d0')
+    expect(later.hits[1]).toBe('d39 a0 d0')
     expect(later.get('a').hp).toBe(40)
   })
 
@@ -268,7 +268,7 @@ describe('no more damage once a skill kept the unit at 1 HP', () => {
         { player: [unit('a', 2, 2, passiveb)], enemy: [foe('d', 2, 3)] },
         attack('a', 'd'),
       ).hits
-    expect(run(own('both'))).toEqual(['a20 d70 d0'])
+    expect(run(own('both'))).toEqual(['a20 d39 d0'])
     expect(run(own('second'))).toEqual(['a20 d70'])
   })
 })

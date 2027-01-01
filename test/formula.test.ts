@@ -153,8 +153,8 @@ describe('damage reflected by the next attack', () => {
       enemy: [unit('d', 1, { passivea: reflect, passiveb: miracle })],
     })
     const f = engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
-    // 70 dealt, 1 HP left; then 70 + 69
-    expect(f.sequence.map((s) => s.damage)).toEqual([70, 139])
+    // 70, shown as the 39 HP lost; then 70 + 69
+    expect(f.sequence.map((s) => s.damage)).toEqual([39, 139])
   })
 })
 

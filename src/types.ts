@@ -457,6 +457,7 @@ export interface Options {
 
 export interface Strike {
   by: string
+  /** More than the HP left when it defeats the unit hit, but only the HP lost when the unit survives with 1 HP. */
   damage: number
   /** The attacker's Special triggered. */
   special: boolean

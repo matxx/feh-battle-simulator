@@ -973,9 +973,14 @@ class Combat {
     let left = to.hp - damage
     const before = scaled(raw)
     let kept = before - damage
+    let shown = damage
     if (left <= 0) {
       left = this.survives(to, alone) ? 1 : 0
-      if (left === 1) kept = Math.max(0, before - 1)
+      if (left === 1) {
+        kept = Math.max(0, before - 1)
+        // the game shows the HP lost, but the whole damage when the unit is defeated
+        shown = to.hp - 1
+      }
     }
     by.reducedDamage = { first: 0, all: 0 }
     by.reducedBySpecial = 0
@@ -1031,7 +1036,7 @@ class Combat {
     this.lastStriker = by
     this.sequence.push({
       by: by.unit.id,
-      damage,
+      damage: shown,
       special,
       shield,
       potent: potent !== undefined,
