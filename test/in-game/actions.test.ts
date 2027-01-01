@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twenty-six battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twenty-eight battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1798,5 +1798,148 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       true,
       false,
     ])
+  })
+
+  it("counts the Spur of an ally for Guardian's Bow, and -8 before the reductions", () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Igrene',
+          heroId: 'PID_イグレーヌ',
+          skills: { weapon: 'SID_守護者の烈弓' },
+          stats: { hp: 42, atk: 55, spd: 37, def: 26, res: 21 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Peony',
+          heroId: 'PID_ピアニー2味方',
+          skills: { passivec: 'SID_速さの紋章3' },
+          stats: { hp: 42, atk: 41, spd: 46, def: 29, res: 30 },
+          position: { x: 1, y: 6 },
+        },
+        {
+          id: 'Luke',
+          heroId: 'PID_ルーク',
+          skills: { weapon: 'SID_勇者の剣＋', special: 'SID_緋炎' },
+          stats: { hp: 47, atk: 42, spd: 19, def: 30, res: 20 },
+          build: { engage: { hero: 'PID_紋章マルス', merges: 1 } },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          ...at(RAPHAEL, 0, 1),
+          skills: { weapon: 'SID_鋼の斧' },
+          stats: { hp: 66, atk: 68, spd: 38, def: 60, res: 31 },
+        },
+        {
+          id: 'Mareeta',
+          heroId: 'PID_マリータ',
+          skills: { passiveb: 'SID_回避・一撃離脱3' },
+          stats: { hp: 41, atk: 38, spd: 39, def: 31, res: 23 },
+          position: { x: 5, y: 1 },
+        },
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    move('Igrene', 0, 4)
+    move('Peony', 1, 4)
+    move('Luke', 5, 4)
+    nextTurn()
+
+    // 37 Spd against 38: only the Spd+4 of Spur makes the condition true
+    move('Peony', 1, 3)
+    const bow = engine.preview(state, {
+      type: 'attack',
+      unit: 'Igrene',
+      target: 'Raphael',
+      to: { x: 0, y: 3 },
+    })
+    expect(bow.sequence.map(({ damage }) => damage)).toEqual([11, 11])
+    expect(bow.attacker.combatStats).toMatchObject({ atk: 55, spd: 41 })
+    expect(bow.defender.combatStats).toMatchObject({
+      atk: 63,
+      spd: 33,
+      def: 55,
+    })
+
+    const attack = {
+      type: 'attack',
+      unit: 'Luke',
+      target: 'Mareeta',
+      to: { x: 5, y: 2 },
+    } as const
+    state = engine.apply(state, attack).state
+    nextTurn()
+    expect(state.units.find((u) => u.id === 'Mareeta')!.hp).toBe(27)
+    // 11 + 15 from Bonfire - 8, then reduced by Close Call: 8 the other way round
+    const bonfire = engine.preview(state, attack)
+    expect(bonfire.sequence.map(({ damage }) => damage)).toEqual([11, 7])
+    expect(bonfire.sequence.map(({ special }) => !!special)).toEqual([
+      true,
+      false,
+    ])
+    expect(bonfire.defender.hpAfter).toBe(9)
+  })
+
+  it('leaves the ice in the area of a Special before combat', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(OPHELIA, 4, 6),
+        { ...at(NERGAL, 3, 6), skills: {} },
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: {},
+          stats: { hp: 38, atk: 46, spd: 50, def: 27, res: 18 },
+          position: { x: 1, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Fjorm',
+          heroId: 'PID_救世フィヨルム',
+          skills: { special: 'SID_真氷の聖鏡' },
+          stats: { hp: 40, atk: 46, spd: 52, def: 34, res: 38 },
+          position: { x: 1, y: 1 },
+        },
+        at(FAYE, 4, 0),
+      ],
+    })
+    const ice = () =>
+      state.veins
+        .filter(({ vein }) => vein === 'Icicle')
+        .map(({ at }) => `${at.x},${at.y}`)
+        .sort()
+    const seen = ['0,0', '0,2', '1,3', '2,0', '2,2', '3,1']
+    expect(ice()).toEqual(seen)
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Ophelia',
+      to: { x: 4, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(ice()).toEqual(seen)
+
+    // (3, 1) is in the area of Rising Light
+    const attack = {
+      type: 'attack',
+      unit: 'Ophelia',
+      target: 'Faye',
+      to: { x: 4, y: 2 },
+    } as const
+    expect(engine.preview(state, attack).attacker.aoeDamage).toBeGreaterThan(0)
+    state = engine.apply(state, attack).state
+    expect(state.units.find((u) => u.id === 'Ophelia')!.cooldown).toBe(2)
+    expect(ice()).toEqual(seen)
   })
 })

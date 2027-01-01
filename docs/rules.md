@@ -524,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twenty-six battles about actions and turns:
+`test/in-game/actions.test.ts` replays twenty-eight battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -594,7 +594,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the one of a Special "after combat, if unit's Special triggered" (Time Is Light);
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
   after the Special;
-- "reduces Special damage by 8" (Emblem Marth) lowers what the Special adds: nothing for Noontime, which adds none.
+- "reduces Special damage by 8" (Emblem Marth) lowers what the Special adds: nothing for Noontime, which adds none. It
+  comes before the damage reductions of the foe (Bonfire against Close Call 3);
+- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): the Spd+4 of an ally (Spur Spd 3)
+  counts;
+- an area-of-effect Special leaves the ice in its area.
 
 ## To confirm in the game
 
@@ -626,7 +630,6 @@ The sources above do not settle these points:
   another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
-- whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
 - the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
@@ -637,8 +640,8 @@ The sources above do not settle these points:
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
 - whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
-- whether "reduces Special damage by 8" (Emblem Marth) comes before the damage reductions of the foe (it does here), and
-  whether it also lowers the damage which other skills add to the Special (it does not here);
+- whether "reduces Special damage by 8" (Emblem Marth) also lowers the damage which other skills add to the Special (it
+  does not here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
@@ -674,8 +677,8 @@ The sources above do not settle these points:
 - Vital Astra: its condition "if unit's Spd > foe's Spd" is read at the start of combat here, unlike its difference;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
-- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
-  stats here, for the unit which initiates combat first;
+- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): when both units have
+  it, read for the unit which initiates combat first here;
 - "allies that have "effective against dragons"" (Divine Breath): a skill counts whatever its conditions here;
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
