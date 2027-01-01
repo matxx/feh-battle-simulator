@@ -2339,10 +2339,13 @@ class Compiler {
     const comparison = atoms.find(
       (a) => a.type === 'stat_compare' && a.stat !== 'hp' && !a.plus,
     )
+    const atStart = visible && comparison?.at !== 'combat'
     const reader = (changed?: Side): ValueReader => ({
       variables: ctx.variables,
       compared: comparison?.stat,
-      comparedAtStart: visible && comparison?.at !== 'combat',
+      // the changes of stats come before the stats in combat, the other effects read these
+      comparedAtStart: atStart && changed !== undefined,
+      comparedPositive: atStart,
       changed,
       target: (t) => target(this.asFoe(t)),
       condition: (c) =>

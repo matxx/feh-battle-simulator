@@ -115,6 +115,8 @@ export interface ValueReader {
   compared?: CombatStat
   /** Whether this condition compares the stats of the start of combat. */
   comparedAtStart?: boolean
+  /** Whether the difference can change sign between the condition and the effect: nothing then. */
+  comparedPositive?: boolean
   /** Whose stats the effect changes. */
   changed?: Side
   target(node: Raw): Target | null
@@ -227,7 +229,9 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       start:
         node.at === 'start_of_combat' ||
         (node.difference === 'compared' && !!reader.comparedAtStart),
-      positive: node.min === 0,
+      positive:
+        node.min === 0 ||
+        (node.difference === 'compared' && !!reader.comparedPositive),
     }
   }
   if ('by_giver' in node) {
