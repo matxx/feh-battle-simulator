@@ -45,7 +45,7 @@ Then, for every stat unless written otherwise:
 
 - [Engage](https://feheroes.fandom.com/wiki/Engage): one Emblem Hero for a hero, and one hero for an Emblem Hero. Each merge
   of the Emblem Hero gives +1 to one stat, in the order of the Dragonflowers. It also enhances the Special of the hero:
-  its effect is one more skill, here only when the hero has a Special.
+  its effect is one more skill, which the hero has even without a Special (seen in game).
 - Emblem Edelgard: the other skills of the unit no longer give it another action after its combats or once it has acted,
   nor what comes with it (Gravity, Isolation, Canto again). Galeforce, the statuses, and the skills which only ask for
   an Assist still work (description of the skill).
@@ -247,8 +247,8 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
 [Divine Veins](https://feheroes.fandom.com/wiki/Divine_Vein) are effects on spaces. What each one does is read from its
 definition in the descriptions.
 
-- A space has one vein at most: a new one replaces it. Those applied at the same moment cancel each other out, and the
-  one before stays. Unbreakable walls have none.
+- A space has one vein at most: a new one replaces it. Different ones applied at the same moment cancel each other
+  out, and the one before stays; two of the same kind and team do not (seen in game). Unbreakable walls have none.
 - "For 1 turn": until the start of the next phase of the team which applied it.
 - A vein concerns one team only: Stone the team which applied it, all the others its foes. Its combat effects are for
   whoever fights the unit standing on it.
@@ -524,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twenty battles about actions and turns:
+`test/in-game/actions.test.ts` replays twenty-two battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -582,7 +582,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "150% of unit's Def instead of Atk" comes before effectiveness too: both multiply (Tiki: Dragon's Progeny);
 - Petrify, "the foe with the lowest HP": two equal foes both have the penalties;
 - an effect "as combat begins" which does not stack (New Year Fang) is not added to the one of an ally (Flower of
-  Tribute): 16 and 5 deal 16.
+  Tribute): 16 and 5 deal 16;
+- the "difference between stats" of Vital Astra is read in combat, even if its text starts with "At the start of combat";
+- two Divine Veins of the same kind and team applied at the same moment do not cancel each other out;
+- a hero without a Special also gets the effect of its Emblem Hero: one more space of movement with Sigurd: Of the Holy
+  War.
 
 ## To confirm in the game
 
@@ -625,7 +629,6 @@ The sources above do not settle these points:
 - whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
   such as Time and Light (it does here; only those like Galeforce still work);
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
-- whether a hero without a Special gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
 - whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
@@ -641,8 +644,7 @@ The sources above do not settle these points:
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
 - whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
   near an ally (it does here);
-- whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
-  vein already there stays (it does here);
+- whether the vein already there stays when two others applied at the same moment cancel out (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
 - the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
@@ -665,7 +667,7 @@ The sources above do not settle these points:
 - "a structure that a foe can destroy" (Charging Horn), outside Aether Raids: any breakable space of the map here; the
   ice of a Divine Vein never counts;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- Vital Astra: the "difference between stats" is read at the start of combat here, not in combat;
+- Vital Astra: its condition "if unit's Spd > foe's Spd" is read at the start of combat here, unlike its difference;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of

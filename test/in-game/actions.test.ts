@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twenty battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twenty-two battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1511,5 +1511,103 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     })
     expect(fang.sequence.map(({ damage }) => damage)).toEqual([44])
     expect(fang.defender.hpAfter).toBe(6)
+  })
+
+  it('reads the Spd of Vital Astra in combat', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Mareeta',
+          heroId: 'PID_開花マリータ',
+          skills: { weapon: 'SID_花開く心技の剣', special: 'SID_心流星' },
+          stats: { hp: 40, atk: 53, spd: 43, def: 37, res: 25 },
+          position: { x: 0, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          ...at(RAPHAEL, 0, 1),
+          skills: { weapon: 'SID_鋼の斧' },
+          stats: { hp: 66, atk: 68, spd: 38, def: 60, res: 31 },
+        },
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Mareeta',
+      to: { x: 0, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    const forecast = engine.preview(state, {
+      type: 'attack',
+      unit: 'Mareeta',
+      target: 'Raphael',
+      to: { x: 0, y: 2 },
+    })
+    expect(forecast.attacker).toMatchObject({ damage: 9, strikes: 2 })
+    // 13, reduced by 10 × 3%: 5 of Spd at the start of combat, 10 in combat
+    expect(forecast.sequence.map(({ damage }) => damage)).toEqual([23, 10, 23])
+    expect(forecast.attacker.hpAfter).toBe(30)
+    expect(forecast.defender.hpAfter).toBe(20)
+  })
+
+  it('keeps the same Divine Vein of two units, and engages without a Special', () => {
+    const special = 'SID_真王器'
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Boyd',
+          heroId: 'PID_幼少ボーレ',
+          skills: {},
+          build: { engage: { hero: 'PID_紋章シグルド', merges: 2 } },
+          position: { x: 0, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Opening',
+          heroId: 'PID_救世アルフォンス',
+          skills: { special },
+          position: { x: 1, y: 1 },
+        },
+        {
+          id: 'Sunlit',
+          heroId: 'PID_水着アルフォンス',
+          skills: { special },
+          position: { x: 4, y: 1 },
+        },
+      ],
+    })
+    // the two areas share (2,1) and (3,1)
+    const row = (y: number) => [0, 1, 2, 3, 4, 5].map((x) => `${x},${y}`)
+    expect(state.veins.every(({ vein }) => vein === 'Stone')).toBe(true)
+    expect(keys(state.veins.map((v) => v.at))).toEqual(
+      [...row(0), ...row(1), ...row(2), '1,3', '4,3'].sort(),
+    )
+
+    expect(state.units.find((u) => u.id === 'Boyd')!.stats).toEqual({
+      hp: 51,
+      atk: 44,
+      spd: 36,
+      def: 31,
+      res: 21,
+    })
+    expect(keys(engine.reach(state, 'Boyd').moves.map((m) => m.to))).toEqual(
+      [
+        '0,3',
+        '0,4',
+        '1,4',
+        '0,5',
+        '1,5',
+        '2,5',
+        '0,6',
+        '1,6',
+        '2,6',
+        '3,6',
+      ].sort(),
+    )
   })
 })
