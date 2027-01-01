@@ -519,7 +519,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays ten battles about actions and turns:
+`test/in-game/actions.test.ts` replays twelve battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -544,7 +544,14 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - Canto Control does not limit the warps which an ally gives "even if that movement exceeds the Canto distance limit"
   (Salvage), with Range 1;
 - "foes on the enemy team" (Regal Sunshade): the defeated ones do not count;
-- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both.
+- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both;
+- the "difference between stats" of Foxkit Fang is read at the start of combat;
+- "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonus is turned into a
+  penalty by Panic has none;
+- "nearest ally" (Morph Fimbulvetr): two allies as near are both concerned;
+- the area of Override when the foe is diagonal is a square on its corner, as drawn by the wiki (the map hid its two
+  spaces farthest up);
+- Override gives its other action when one of the two foes hit takes 0 damage.
 
 ## To confirm in the game
 
@@ -618,7 +625,6 @@ The sources above do not settle these points:
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
   near an ally (it does here);
-- the area of Override when the foe is diagonal, with a Style of Range 2 (drawn by the wiki, not seen here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
@@ -638,8 +644,7 @@ The sources above do not settle these points:
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
 - whether the forecast shows the damage which only the first attack deals (it does not here);
-- "the foe with the lowest Spd", "the foe with the lowest HP" and "the closest ally": when several are equal, all of them
-  count here;
+- "the foe with the lowest Spd" and "the foe with the lowest HP": when several are equal, all of them count here;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
 - "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;
@@ -647,10 +652,10 @@ The sources above do not settle these points:
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
 - "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
-  combat here, not in combat;
+- Vital Astra: the "difference between stats" is read at the start of combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
-- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here;
+- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here
+  (seen on a foe, not on the unit itself);
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
   stats here, for the unit which initiates combat first;
@@ -659,8 +664,6 @@ The sources above do not settle these points:
 - Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
-- "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonuses are turned
-  into penalties by Panic has none here;
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
 - Foresight Snare: no Canto and no "after unit acts" effect after the cancelled attack here, its area-of-effect Special

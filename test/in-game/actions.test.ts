@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in ten battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twelve battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -205,6 +205,58 @@ const DUO_PEONY: Hero = {
   id: 'Peony',
   heroId: 'PID_比翼ピアニー',
   build: { boon: 'res', bane: 'hp' },
+  skills: {},
+}
+
+const LIMSTELLA: Hero = {
+  id: 'Limstella',
+  heroId: 'PID_リムステラ',
+  skills: { weapon: 'SID_被造フィンブル' },
+}
+const SELKIE: Hero = {
+  id: 'Selkie',
+  heroId: 'PID_キヌ',
+  build: { boon: 'def', bane: 'res' },
+  skills: { weapon: 'SID_妖狐娘の爪牙' },
+}
+const KANA: Hero = {
+  id: 'Kana',
+  heroId: 'PID_カンナ女',
+  build: { resplendent: true },
+  skills: { weapon: 'SID_白夜の竜石' },
+}
+const MARIA: Hero = {
+  id: 'Maria',
+  heroId: 'PID_マリア',
+  build: { boon: 'spd', bane: 'res' },
+  skills: { weapon: 'SID_パニック＋' },
+}
+// the stats read in the game: 2 merges and 10 Dragonflowers, among others
+const SIGURD: Hero = {
+  id: 'Sigurd',
+  heroId: 'PID_紋章シグルド',
+  stats: { hp: 52, atk: 57, spd: 40, def: 50, res: 24 },
+  skills: { weapon: 'SID_鉄の槍', special: 'SID_オーバードライヴ' },
+}
+const LYN: Hero = {
+  id: 'Lyn',
+  heroId: 'PID_獣人リン',
+  build: { level: 15 },
+  skills: { passivea: 'SID_暴虐への怒り' },
+}
+const MAREETA: Hero = {
+  id: 'Mareeta',
+  heroId: 'PID_マリータ',
+  build: { boon: 'atk', bane: 'spd' },
+  skills: {
+    passiveb: 'SID_回避・一撃離脱3',
+    sacredseal: 'SSID_第101迷宮の覇者3',
+  },
+}
+const RAPHAEL: Hero = {
+  id: 'Raphael',
+  heroId: 'PID_ラファエル',
+  stats: { hp: 66, atk: 60, spd: 38, def: 60, res: 31 },
   skills: {},
 }
 
@@ -756,5 +808,102 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     nextTurn()
     // Dragon's Fist near Edelgard: -10, it would be -7 with one game
     expect(damage('Alear')).toEqual([27, 27])
+  })
+
+  it('reads the Res of Foxkit Fang at the start of combat, ignores a bonus under Panic, and hurts both nearest allies', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(LIMSTELLA, 1, 2),
+        at(SELKIE, 5, 3),
+        at(KANA, 4, 4),
+        at(MARIA, 4, 3),
+        at(
+          {
+            ...PEONY,
+            build: { merges: 10, dragonflowers: 35, boon: 'spd', bane: 'hp' },
+            skills: { passivec: 'SID_魔防の紋章3' },
+          },
+          5,
+          2,
+        ),
+      ],
+      enemy: [
+        at({ ...EST, skills: { passivec: 'SID_攻撃の鼓舞2' } }, 3, 1),
+        at({ ...DAGR, skills: {} }, 4, 1),
+      ],
+    })
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    const attack = (unit: string, target: string, x: number, y: number) =>
+      ({ type: 'attack', unit, target, to: { x, y } }) as const
+    const forecast = (...args: Parameters<typeof attack>) => {
+      const { sequence, defender } = engine.preview(state, attack(...args))
+      return [sequence.map(({ damage }) => damage), defender.hpAfter]
+    }
+    expect(state.units[6]!.bonuses.atk).toBe(3)
+
+    // Res 35 against 31: +2. With the Spur Res 3 of Peony: +4, and 19 damage
+    expect(forecast('Selkie', 'Dagr', 5, 1)).toEqual([[16], 26])
+
+    expect(forecast('Kana', 'Dagr', 4, 2)).toEqual([[8], 34])
+    state = engine.apply(state, attack('Maria', 'Dagr', 4, 3)).state
+    expect(state.units[6]).toMatchObject({ hp: 39 })
+    expect(state.units[6]!.negativeStatuses).toContain('Panic')
+    expect(forecast('Kana', 'Dagr', 4, 2)).toEqual([[11], 28])
+
+    // Maria and Peony are both 3 spaces away
+    expect(forecast('Limstella', 'Est', 2, 2)).toEqual([[49], 0])
+    state = engine.apply(state, attack('Limstella', 'Est', 2, 2)).state
+    expect(state.units.slice(0, 5).map(({ id, hp }) => [id, hp])).toEqual([
+      ['Limstella', 41],
+      ['Selkie', 35],
+      ['Kana', 42],
+      ['Maria', 21],
+      ['Peony', 34],
+    ])
+  })
+
+  it('turns the area of Override when the foe is diagonal', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at({ ...SIGURD, cooldown: 0 }, 1, 3), at(LYN, 1, 4)],
+      enemy: [
+        at(FAYE, 0, 0),
+        at(MAREETA, 0, 1),
+        at(RAPHAEL, 3, 0),
+        at({ ...DAGR, skills: {} }, 4, 0),
+      ],
+    })
+    const attack = (target: string, x: number, y: number) =>
+      ({
+        type: 'attack',
+        unit: 'Sigurd',
+        target,
+        to: { x, y },
+        style: true,
+      }) as const
+
+    // up and to the left: Faye is right behind Mareeta
+    const mareeta = engine.preview(state, attack('Mareeta', 1, 2))
+    expect(mareeta.attacker.aoeDamage).toBe(35)
+    expect(mareeta.sequence.map(({ damage }) => damage)).toEqual([35])
+    expect(mareeta.defender.hpAfter).toBe(0)
+    expect(mareeta.splash.map(({ unit }) => unit)).toEqual(['Faye'])
+
+    // up and to the right: Dagr is next to Raphael
+    const raphael = attack('Raphael', 2, 1)
+    expect(engine.preview(state, raphael).attacker.aoeDamage).toBe(0)
+    state = engine.apply(state, raphael).state
+    expect(state.units.map(({ id, hp }) => [id, hp])).toEqual([
+      ['Sigurd', 52],
+      ['Lyn', 24],
+      ['Faye', 42],
+      ['Mareeta', 47],
+      ['Raphael', 66],
+      ['Dagr', 14],
+    ])
+    // another action: two foes were hit, even though one of them took 0 damage
+    expect(state.units[0]).toMatchObject({ acted: false, cooldown: 2 })
   })
 })
