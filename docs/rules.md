@@ -302,7 +302,8 @@ say ＨＰ減少量, the amount of HP lost.
   with Aurgelmir and Reflex).
 - "Reduces damage to a maximum of X" comes after every other reduction.
 - "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
-  not add up (seen in game). The strongest strike since the last attack of the unit counts.
+  not add up, and the first strike since the last attack of the unit counts, even when a stronger Special follows (seen
+  in game).
 - "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
   wiki takes the whole damage).
 - "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage,
@@ -525,7 +526,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty-two battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -606,7 +607,13 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - En Garde also stops the damage which the unit takes from its own skills (Fury 3);
 - the unit which used Savior is still in the space of its ally for the effects after combat (Savage Blow 3);
 - "reduces damage from foe's first attack" only reduces the first strike of "attacks twice" (Counter Roar 3), unless the
-  text adds that "it means the first and second strikes". The Japanese texts make the same difference.
+  text adds that "it means the first and second strikes". The Japanese texts make the same difference;
+- "30% of foe's attack damage prior to reductions" (Counter Roar 3) is about the first strike, even when the second one is
+  a Special;
+- "if unit's Spd > foe's Spd" of Vital Astra is read in combat, as its difference;
+- "the foe with the most Bonus effects" (Thief): when several foes have as many, all of them count. Their stat bonuses are
+  stolen too: "excluding stat bonuses" is only about the number of effects;
+- the effects "after unit acts" trigger after an attack cancelled by Foresight Snare (Gróa), still without Canto.
 
 ## To confirm in the game
 
@@ -640,8 +647,6 @@ The sources above do not settle these points:
   the end of the damage (it does here);
 - the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
-- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the first one:
-  the last one does not count (Counter Roar 3, in game);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
@@ -655,7 +660,6 @@ The sources above do not settle these points:
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
-- "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
@@ -682,7 +686,7 @@ The sources above do not settle these points:
 - "a structure that a foe can destroy" (Charging Horn), outside Aether Raids: any breakable space of the map here; the
   ice of a Divine Vein never counts;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- Vital Astra: its condition "if unit's Spd > foe's Spd" is read at the start of combat here, unlike its difference;
+- Savage Breath (refined): "if unit's Atk > foe's Res" is read in combat here, as the one of Vital Astra;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): when both units have
@@ -692,8 +696,7 @@ The sources above do not settle these points:
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
-- Foresight Snare: no "after unit acts" effect after the cancelled attack here, and a skill which protects the action of
-  the unit does not prevent it;
+- Foresight Snare: a skill which protects the action of the unit does not prevent it here;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;

@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty-two battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2128,5 +2128,181 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(roar.sequence.map(({ damage }) => damage)).toEqual([25, 11, 30, 22])
     expect(roar.attacker).toMatchObject({ hpAfter: 0, damage: 11, strikes: 2 })
     expect(roar.defender).toMatchObject({ hpAfter: 6, damage: 22, strikes: 2 })
+  })
+
+  it('steals the bonuses of the three foes with the most statuses, stats included', () => {
+    const hero = (
+      id: string,
+      heroId: string,
+      skills: UnitSetup['skills'],
+      [hp, atk, spd, def, res]: [number, number, number, number, number],
+      x: number,
+      y: number,
+    ): UnitSetup => ({
+      id,
+      heroId,
+      skills,
+      stats: { hp, atk, spd, def, res },
+      position: { x, y },
+    })
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        hero(
+          'Luke',
+          'PID_ルーク',
+          { weapon: 'SID_勇者の剣＋', special: 'SID_緋炎' },
+          [46, 42, 19, 30, 20],
+          2,
+          6,
+        ),
+        hero(
+          'Camilla',
+          'PID_紋章カミラ',
+          { weapon: 'SID_暗き妖艶の斧' },
+          [18, 28, 9, 12, 6],
+          1,
+          6,
+        ),
+        hero(
+          'Mareeta',
+          'PID_開花マリータ',
+          { weapon: 'SID_花開く心技の剣', special: 'SID_心流星' },
+          [40, 53, 43, 37, 25],
+          0,
+          6,
+        ),
+        hero(
+          'Tina',
+          'PID_ティナ',
+          { weapon: 'SID_シーフ' },
+          [45, 58, 50, 19, 31],
+          4,
+          6,
+        ),
+      ],
+      enemy: [
+        hero(
+          'Corrin',
+          'PID_総選挙カムイ女',
+          { weapon: 'SID_火炎のブレス', passiveb: 'SID_反撃の咆哮3' },
+          [42, 48, 43, 37, 44],
+          0,
+          1,
+        ),
+        hero(
+          'Medeus',
+          'PID_神階メディウス',
+          { weapon: 'SID_暗黒地竜のブレス' },
+          [40, 63, 18, 38, 43],
+          4,
+          0,
+        ),
+        at(FAYE, 5, 1),
+        { ...at(RAPHAEL, 5, 0), skills: {} },
+      ],
+    })
+    for (const [unit, x, y] of [
+      ['Luke', 0, 5],
+      ['Mareeta', 0, 4],
+    ] as const)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    const none = { atk: 0, spd: 0, def: 0, res: 0 }
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    for (const id of ['Medeus', 'Faye', 'Raphael'])
+      expect(find(id)).toMatchObject({ positiveStatuses: [], bonuses: none })
+    expect(find('Tina')).toMatchObject({
+      positiveStatuses: ['En Garde'],
+      bonuses: { ...none, atk: 6, res: 6 },
+    })
+
+    const attack = (unit: string) =>
+      engine.preview(state, {
+        type: 'attack',
+        unit,
+        target: 'Corrin',
+        to: { x: 0, y: 2 },
+      })
+    // Vital Astra: as much Spd at the start of combat, 5 more during combat
+    const astra = attack('Mareeta')
+    expect(astra.sequence.map(({ damage }) => damage)).toEqual([25, 24, 35])
+    expect(astra.attacker).toMatchObject({ hpAfter: 16, damage: 21 })
+    // Counter Roar 3: 30% of the first strike, not of the Special which follows
+    const brave = attack('Luke')
+    expect(brave.sequence.map(({ damage }) => damage)).toEqual([10, 29, 25, 22])
+    expect(brave.defender.hpAfter).toBe(3)
+  })
+
+  it('triggers the effects "after unit acts" of an attack cancelled by Foresight Snare', () => {
+    // upside down: for the engine, the bottom of the map is the row 0
+    const up = (x: number, y: number) => ({ x, y: 7 - y })
+    const field = map()
+    field.terrain.reverse()
+    let { state } = engine.createBattle({
+      map: field,
+      aetherRaids: { structures: [] },
+      player: [
+        {
+          id: 'Gróa',
+          heroId: 'PID_グロア味方',
+          skills: { weapon: 'SID_グロア' },
+          stats: { hp: 45, atk: 65, spd: 58, def: 36, res: 25 },
+          position: up(4, 6),
+        },
+        {
+          id: 'Mareeta',
+          heroId: 'PID_開花マリータ',
+          skills: {},
+          stats: { hp: 40, atk: 37, spd: 43, def: 37, res: 25 },
+          position: up(1, 6),
+        },
+      ],
+      enemy: [
+        {
+          id: 'Heimdallr',
+          heroId: 'PID_年明ヘイムダル',
+          skills: { weapon: 'SID_一年の計の扇子' },
+          stats: { hp: 41, atk: 63, spd: 16, def: 30, res: 49 },
+          position: up(4, 0),
+        },
+        { ...FAYE, position: up(4, 1) },
+        { ...RAPHAEL, skills: {}, position: up(0, 1) },
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Gróa',
+      to: up(4, 5),
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gróa',
+      target: 'Faye',
+      to: up(4, 3),
+    }).state
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    expect(find('Faye')).toMatchObject({
+      hp: 42,
+      positiveStatuses: [],
+      penalties: { atk: 0, spd: 7, def: 0, res: 7 },
+    })
+    expect([...find('Faye').negativeStatuses].sort()).toEqual([
+      'Exposure',
+      'Sabotage',
+      "Time's Grip",
+    ])
+    // within 2 spaces of Faye, who is the closest foe
+    expect([...find('Heimdallr').negativeStatuses].sort()).toEqual([
+      'Exposure',
+      'Sabotage',
+    ])
+    expect(find('Raphael').negativeStatuses).toEqual([])
+    expect(find('Gróa').acted).toBe(true)
+    expect(state.canto).toBeNull()
   })
 })
