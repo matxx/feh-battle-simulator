@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in six battles.
+ * TESTED IN GAME: what happens around the actions of the units, in eight battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -105,6 +105,27 @@ const CATRIA: Hero = {
   heroId: 'PID_春祭カチュア',
   build: { boon: 'hp', bane: 'def' },
   skills: { weapon: 'SID_サンダー', passiveb: 'SID_魔防の封印3' },
+}
+const BERNADETTA: Hero = {
+  id: 'Bernadetta',
+  heroId: 'PID_総選挙ベルナデッタ',
+  build: { boon: 'spd', bane: 'atk' },
+  skills: {
+    weapon: 'SID_銀の弓',
+    passivec: 'SID_被害妄想',
+    sacredseal: 'SSID_第102迷宮の覇者3',
+  },
+}
+const GULLVEIG: Hero = {
+  id: 'Gullveig',
+  heroId: 'PID_総選挙グルヴェイグ',
+  build: { boon: 'hp', bane: 'spd' },
+  skills: { weapon: 'SID_ライト', passivea: 'SID_鬼神飛燕の炎撃3' },
+}
+const LEDA: Hero = {
+  id: 'Leda',
+  heroId: 'PID_風光レダ',
+  skills: { weapon: 'SID_鉄の弓', passivea: 'SID_刃のセッション3' },
 }
 const RHEA: Hero = {
   id: 'Rhea',
@@ -508,5 +529,101 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect([peony!.hp, catria!.hp, est!.hp]).toEqual([34, 40, 35])
     expect([catria!.bonuses.atk, est!.bonuses.atk]).toEqual([0, 3])
     expect([peony!.acted, est!.acted]).toEqual([true, false])
+  })
+
+  it('compares the current HP of the allies who have acted for the Duo Skill of Peony', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 4, 5),
+        at({ ...EST, skills: {} }, 4, 6),
+        at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 6),
+      ],
+      enemy: [
+        at({ ...FAYE, skills: { weapon: 'SID_鋼の弓' } }, 5, 1),
+        at({ ...DAGR, skills: {} }, 3, 1),
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Catria',
+      target: 'Faye',
+      to: { x: 5, y: 3 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Est',
+      to: { x: 5, y: 5 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Peony',
+      to: { x: 5, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    const [, est, catria, faye] = state.units
+    // Catria has more max HP, Est more HP
+    expect([est!.hp, catria!.hp, faye!.hp]).toEqual([35, 26, 12])
+    expect(Object.values(est!.bonuses)).toEqual([3, 3, 3, 3])
+    expect(Object.values(catria!.bonuses)).toEqual([0, 0, 0, 0])
+  })
+
+  it('copies the stat penalties with Paranoia, does not count an ally granted another action as having acted, and burns the other diagonal with Flared Sparrow', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 1, 6),
+        at({ ...EST, skills: {} }, 2, 6),
+        at(BERNADETTA, 3, 6),
+        at(GULLVEIG, 4, 6),
+        at(LEDA, 5, 6),
+      ],
+      enemy: [
+        at(FAYE, 5, 1),
+        at({ ...DAGR, skills: { sacredseal: 'SSID_攻撃の封印3' } }, 3, 1),
+      ],
+    })
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    move('Gullveig', 4, 4)
+    move('Leda', 5, 5)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(penalties(state.units)).toEqual({
+      Peony: [0, 0, 0, 0],
+      Est: [0, 0, 0, 0],
+      Bernadetta: [0, 0, 0, 0],
+      Gullveig: [0, 0, 0, 0],
+      Leda: [0, 0, 0, 0],
+      Faye: [7, 0, 0, 0],
+      Dagr: [7, 0, 0, 0],
+    })
+
+    move('Est', 2, 6)
+    move('Peony', 1, 6)
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    // Blade Session 3 with one ally who has acted: Peony. 9 more damage with Est.
+    const forecast = engine.preview(state, {
+      type: 'attack',
+      unit: 'Leda',
+      target: 'Faye',
+      to: { x: 5, y: 3 },
+    })
+    expect(forecast.sequence.map(({ by, damage }) => [by, damage])).toEqual([
+      ['Leda', 31],
+      ['Leda', 31],
+    ])
+
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 4, y: 2 },
+    }).state
+    expect(state.veins.map((v) => v.at)).toEqual([
+      { x: 4, y: 0 },
+      { x: 5, y: 1 },
+    ])
   })
 })

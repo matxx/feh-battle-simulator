@@ -193,6 +193,31 @@ describe('the spaces of a Divine Vein', () => {
       'Stone 1,1 2,1 1,2 2,2 1,3 2,3',
     )
   })
+  it('in a line on the other diagonal when the foe is diagonal', () => {
+    const diagonal = (x: number, y: number, rows: number) =>
+      spaces(
+        attack(
+          start(
+            [
+              unit('a', 2, 3, {
+                weapon: bow,
+                passiveb: veins(
+                  'Stone',
+                  { of: 'foe', line: 5, rows },
+                  { scope: 'after_combat' },
+                ),
+              }),
+            ],
+            [unit('d', x, y)],
+          ),
+          'a',
+          'd',
+        ),
+      )
+    expect(diagonal(3, 4, 1)).toBe('Stone 5,2 4,3 3,4 2,5 1,6')
+    expect(diagonal(1, 4, 1)).toBe('Stone 0,3 1,4 2,5 3,6')
+    expect(diagonal(3, 4, 2)).toBe('Stone 5,2 4,3 3,4 5,4 2,5 4,5 1,6 3,6 2,7')
+  })
   it('around the nearest foes with the lowest stat', () => {
     const skills = {
       passiveb: veins(

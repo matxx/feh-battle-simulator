@@ -507,7 +507,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays six battles about actions and turns:
+`test/in-game/actions.test.ts` replays eight battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -523,7 +523,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "foe with the lowest Res": two equal foes both have the penalty;
 - the highest and second highest stats of an ally: when two are equal in second place, three stats are lowered;
 - an ally "from a different title than unit" has one title the unit does not have, even when they share another one;
-- the Duo Skill of Peony: Álfar Dream Duo only looks at the allies who have already acted, as in the Japanese text.
+- the Duo Skill of Peony: Álfar Dream Duo only looks at the allies who have already acted, as in the Japanese text;
+- "the highest HP" is the current HP, not the max HP;
+- "inflicts Penalty effects active on unit on closest foes" (Paranoia) also copies the stat penalties;
+- "allies who have already acted" (Blade Session 3): those granted another action do not count;
+- a line of spaces "centered on target" (Flared Sparrow) is on the other diagonal when the foe is diagonal.
 
 ## To confirm in the game
 
@@ -571,7 +575,6 @@ The sources above do not settle these points:
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
-- whether "the highest HP" is the current HP (it is here, as other skills write "the highest max HP");
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
 - whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
@@ -594,14 +597,11 @@ The sources above do not settle these points:
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
-- whether "inflicts Penalty effects active on unit on closest foes" also copies the stat penalties (it does here, as the
-  Japanese text covers both);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
-- the direction of a line of spaces when the foe is diagonal (across the vertical here);
 - the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
@@ -631,7 +631,6 @@ The sources above do not settle these points:
 - Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
   combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
-- "allies who have already acted" (Mirage Falchion, Mirage Feather): those granted another action do not count here;
 - "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of

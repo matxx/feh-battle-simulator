@@ -1796,8 +1796,20 @@ function inVein(
   if (area.cross !== undefined) return Math.min(dx, dy) <= (area.cross - 1) / 2
   if (area.diagonal) return dx === dy && dx <= 1
   if (area.line === undefined) return false
-  // a line across the direction of the attack; diagonally, the unit faces up or down
+  // a line across the direction of the attack
   const ahead = { x: center.x - from.x, y: center.y - from.y }
+  if (ahead.x !== 0 && Math.abs(ahead.x) === Math.abs(ahead.y)) {
+    // a diagonal attack: the line is the other diagonal
+    const x = (p.x - center.x) * Math.sign(ahead.x)
+    const y = (p.y - center.y) * Math.sign(ahead.y)
+    const row = (x + y) / 2
+    return (
+      Number.isInteger(row) &&
+      row >= 0 &&
+      row < (area.rows ?? 1) &&
+      Math.abs(x - row) <= (area.line - 1) / 2
+    )
+  }
   const vertical = Math.abs(ahead.y) >= Math.abs(ahead.x)
   const depth = vertical
     ? (p.y - center.y) * Math.sign(ahead.y)
