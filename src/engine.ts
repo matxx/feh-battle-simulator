@@ -169,11 +169,9 @@ export function createEngine(db: Database): Engine {
     new World(db, state.units, state.turn, state.map, state.veins, state)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
-  /** Engage enhances a Special: without one, nothing. */
-  function emblemSkill(skills: SkillSet, { engage }: Build): string | null {
-    if (!skills.special || !engage) return null
-    return db.hero(engage.hero).emblemSkill ?? null
-  }
+  /** Even without a Special to enhance. */
+  const emblemSkill = ({ engage }: Build): string | null =>
+    (engage && db.hero(engage.hero).emblemSkill) ?? null
 
   function stats(
     heroId: string,
@@ -189,7 +187,7 @@ export function createEngine(db: Database): Engine {
     const result = baseStats
       ? { ...baseStats }
       : add(grow(hero, build), ownBoosts(hero, build))
-    const emblem = emblemSkill(skills, build)
+    const emblem = emblemSkill(build)
     for (const id of [...Object.values(skills), ...(emblem ? [emblem] : [])]) {
       const skill = db.skill(id)
       if (skill.slot === 'weapon') result.atk += skill.might
@@ -410,7 +408,7 @@ export function createEngine(db: Database): Engine {
       partner: null,
       partnerRank: null,
       entwined: entwinedOf(db.hero(setup.heroId), setup.build ?? {}),
-      emblemSkill: emblemSkill(skills, setup.build ?? {}),
+      emblemSkill: emblemSkill(setup.build ?? {}),
       chosenPower: false,
       duoSkill: db.hero(setup.heroId).duoSkill ?? null,
       duoUsed: false,
@@ -1690,10 +1688,19 @@ export function createEngine(db: Database): Engine {
     }
   }
 
-  /** A vein replaces the one of the space; several at the same moment cancel each other. */
+  /** A vein replaces the one of the space; different ones at the same moment cancel each other. */
   function applyVeins(state: BattleState, veins: VeinSpace[]) {
-    const alone = veins.filter(
-      (v) => !veins.some((o) => o !== v && distance(o.at, v.at) === 0),
+    const isSame = (a: VeinSpace, b: VeinSpace) =>
+      a.vein === b.vein && a.team === b.team
+    const alone = veins.filter((v, i) =>
+      veins.every(
+        (o, j) =>
+          o === v ||
+          distance(o.at, v.at) > 0 ||
+          // one of them is enough: the one which lasts longer, or the first
+          (isSame(o, v) &&
+            (o.turns < v.turns || (o.turns === v.turns && j > i))),
+      ),
     )
     state.veins = [
       ...state.veins.filter(

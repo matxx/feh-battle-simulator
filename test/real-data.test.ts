@@ -195,14 +195,13 @@ describe.skipIf(!available)('real data', () => {
   })
 
   it('gives the stats of an Emblem Hero', () => {
-    const { special } = db.kit(ike, 'base')
     const roy = { hero: 'PID_紋章ロイ' }
+    const sigurd = { hero: 'PID_紋章シグルド' }
     const stats = (skills: object, build: object) =>
       engine.stats(ike, skills, build)
     const alone = stats({}, {})
-    expect(stats({}, { engage: roy })).toEqual(alone)
-    expect(stats({ special }, { engage: roy }).hp).toBe(alone.hp + 3)
-    expect(stats({}, { engage: { ...roy, merges: 7 } })).toEqual(
+    expect(stats({}, { engage: roy }).hp).toBe(alone.hp + 3)
+    expect(stats({}, { engage: { ...sigurd, merges: 7 } })).toEqual(
       stats({}, { dragonflowers: 7 }),
     )
   })
