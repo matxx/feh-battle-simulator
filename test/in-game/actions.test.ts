@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty-two battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty-four battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2304,5 +2304,152 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(find('Raphael').negativeStatuses).toEqual([])
     expect(find('Gróa').acted).toBe(true)
     expect(state.canto).toBeNull()
+  })
+
+  it('rounds two "calculates damage at X%" once, and performs after the other action of a weapon', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      aetherRaids: { structures: [] },
+      player: [
+        {
+          id: 'Celica',
+          heroId: 'PID_双界セリカ',
+          skills: { weapon: 'SID_敬虔なる信徒の供物' },
+          stats: { hp: 40, atk: 63, spd: 47, def: 20, res: 24 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Leda',
+          heroId: 'PID_風光レダ',
+          skills: { assist: 'SID_即興' },
+          stats: { hp: 42, atk: 47, spd: 52, def: 39, res: 34 },
+          position: { x: 4, y: 6 },
+        },
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Buccar',
+          heroId: 'PID_バッカニア',
+          skills: { weapon: 'SID_歴戦の武の斧' },
+          stats: { hp: 55, atk: 66, spd: 30, def: 49, res: 25 },
+          position: { x: 0, y: 1 },
+        },
+        { ...at(RAPHAEL, 5, 1), skills: {} },
+        at(FAYE, 4, 0),
+        at(DAGR, 5, 0),
+      ],
+    })
+    for (const [unit, x, y] of [
+      ['Leda', 4, 5],
+      ['Gullveig', 5, 5],
+    ] as const)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    // 38 - 15 = 23, at 60% and 80%
+    const echo = engine.preview(state, {
+      type: 'attack',
+      unit: 'Celica',
+      target: 'Buccar',
+      to: { x: 0, y: 4 },
+      style: true,
+    })
+    expect(echo.sequence.map(({ damage }) => damage)).toEqual([11, 11, 11, 11])
+    expect(echo.attacker).toMatchObject({ hpAfter: 40, damage: 38, strikes: 4 })
+    expect(echo.defender.hpAfter).toBe(11)
+
+    const gullveig = () => state.units.find(({ id }) => id === 'Gullveig')!
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Leda',
+      target: 'Gullveig',
+      to: { x: 4, y: 5 },
+    }).state
+    const statuses = ['Anathema', 'Creation Pulse']
+    const granted = () => [...gullveig().positiveStatuses].sort()
+    expect(granted()).toEqual([...statuses, 'Perform'])
+    // the weapon gives the second action, and Perform waits
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Raphael',
+      to: { x: 5, y: 3 },
+    }).state
+    expect(gullveig()).toMatchObject({
+      acted: false,
+      negativeStatuses: ['Gravity'],
+    })
+    expect(granted()).toEqual([...statuses, 'Perform'])
+    // Perform gives the third one
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Dagr',
+      to: { x: 5, y: 2 },
+    }).state
+    expect(gullveig()).toMatchObject({ acted: false, negativeStatuses: [] })
+    expect(granted()).toEqual(statuses)
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Gullveig',
+      to: { x: 5, y: 1 },
+    }).state
+    expect(gullveig().acted).toBe(true)
+  })
+
+  it('ends the extra movement of Emblem Sigurd with the one of a skill under Stall', () => {
+    const field = map()
+    // the structure at the bottom of this column can be crossed
+    field.terrain[7]![3] = 'plain'
+    let { state } = engine.createBattle({
+      map: field,
+      player: [
+        {
+          id: 'Eliwood',
+          heroId: 'PID_響心エリウッド',
+          skills: { weapon: 'SID_戦友との絆の斧' },
+          stats: { hp: 41, atk: 67, spd: 45, def: 42, res: 18 },
+          build: { engage: { hero: 'PID_紋章シグルド', merges: 2 } },
+          position: { x: 1, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Riev',
+          heroId: 'PID_アーヴ',
+          skills: { weapon: 'SID_アルジローレ' },
+          stats: { hp: 43, atk: 53, spd: 25, def: 23, res: 40 },
+          position: { x: 4, y: 0 },
+        },
+      ],
+    })
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(state.units[0]!.negativeStatuses).toEqual(['Stall'])
+    // 3 spaces
+    const spaces = engine.reach(state, 'Eliwood').moves.map(({ to }) => to)
+    expect(keys(spaces)).toEqual(
+      keys([
+        { x: 0, y: 4 },
+        { x: 0, y: 5 },
+        { x: 1, y: 5 },
+        { x: 2, y: 5 },
+        { x: 3, y: 5 },
+        { x: 0, y: 6 },
+        { x: 1, y: 6 },
+        { x: 2, y: 6 },
+        { x: 3, y: 6 },
+        { x: 4, y: 6 },
+        { x: 3, y: 7 },
+      ]),
+    )
   })
 })

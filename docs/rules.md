@@ -306,8 +306,8 @@ say ＨＰ減少量, the amount of HP lost.
   in game).
 - "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
   wiki takes the whole damage).
-- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage,
-  rounded down (seen in game with 60%).
+- "Calculates damage from foe's attacks at X%" and Potent Follow multiply each other on the final damage, which is
+  rounded down once (seen in game: 23 at 60% and 80% is 11).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
 - "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
@@ -526,7 +526,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty-two battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty-four battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -613,7 +613,13 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "if unit's Spd > foe's Spd" of Vital Astra is read in combat, as its difference;
 - "the foe with the most Bonus effects" (Thief): when several foes have as many, all of them count. Their stat bonuses are
   stolen too: "excluding stat bonuses" is only about the number of effects;
-- the effects "after unit acts" trigger after an attack cancelled by Foresight Snare (Gróa), still without Canto.
+- the effects "after unit acts" trigger after an attack cancelled by Foresight Snare (Gróa), still without Canto;
+- two "calculates damage at X%" (Echo Style of Pious Offering and Veteran's Axe) multiply, and the damage is rounded down
+  once;
+- Perform does not trigger after an action which another effect already renewed (Quietus Gullveig), but it does after the
+  next one: three actions;
+- "neutralizes the unit can move 1 extra space effect of this skill" with Stall (Comrade's Axe): the extra movement given
+  by Emblem Sigurd ends too, so Stall does not limit the unit to 1 space.
 
 ## To confirm in the game
 
@@ -668,7 +674,7 @@ The sources above do not settle these points:
   near an ally (it does here);
 - whether the vein already there stays when two others applied at the same moment cancel out (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
-- the rounding of several "calculates damage at X%" (rounded down after each percentage here);
+- Potent Follow with a "calculates damage at X%": rounded down once here, as two of the latter;
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
@@ -697,10 +703,8 @@ The sources above do not settle these points:
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
 - Foresight Snare: a skill which protects the action of the unit does not prevent it here;
-- Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
-- "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;
 - another action given after the combat of an ally: it comes after Galeforce and before Canto here;
 - "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
   phases of the turn count here;
