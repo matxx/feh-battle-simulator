@@ -128,6 +128,24 @@ describe('captain skills', () => {
     expect(battle(lead(order), foes).stats('far')).toEqual(plain.stats('far'))
   })
 
+  it('ignores them under a condition on the whole, rather than forget it', () => {
+    const conditional = skill('c-conditional', captain, [
+      {
+        if: { type: 'turn', op: '≥', value: 2 },
+        gain: around,
+        skill: [{ scope: 'combat', effects: [stat(['atk', 'def'], 5)] }],
+      },
+    ])
+    const { engine, state, stats } = battle(lead(conditional))
+    expect(stats('near')).toEqual(battle(undefined).stats('near'))
+    const { ignored } = engine.preview(state, {
+      type: 'attack',
+      unit: 'near',
+      target: 'foe',
+    })
+    expect(ignored.map(({ skillId }) => skillId)).toEqual([conditional])
+  })
+
   it('acts at the start of its turns', () => {
     const { engine, state } = battle(lead(cry), [unit('foe', 5, 7)])
     const atk = (s: typeof state) => s.units.map((u) => u.bonuses.atk)

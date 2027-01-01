@@ -1854,10 +1854,12 @@ class Compiler {
       this.group(node, parent)
       return
     }
-    // "Allies within 2 spaces gain: ...": these sentences already have the point of view of the ally
+    // "Allies within 2 spaces gain: ...": these sentences already have the point of view of the ally.
+    // A condition on the whole would be about the unit, not about the ally: it is ignored below.
     const gaining = node.gain && !parent.group ? target(node.gain) : null
     if (
       gaining?.who === 'allies' &&
+      Object.keys(node).every((k) => k === 'gain' || k === 'skill') &&
       (gaining.include === undefined || gaining.include === 'unit')
     ) {
       this.inGroup = true
