@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the end of an action, in one battle.
+ * TESTED IN GAME: what happens around the actions of the units, in two battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -46,7 +46,7 @@ const BYLETH: Hero = {
 // her other skills do nothing here
 const PEONY: Hero = {
   id: 'Peony',
-  heroId: 'PID_ピアニー2味方',
+  heroId: 'PID_神階ピアニー',
   skills: { assist: 'SID_引き戻し' },
 }
 const FAYE: Hero = {
@@ -60,6 +60,43 @@ const DAGR: Hero = {
   heroId: 'PID_ダグ2味方',
   build: { merges: 1 },
   skills: { passivec: 'SID_再移動制限3' },
+}
+
+const LENA: Hero = {
+  id: 'Lena',
+  heroId: 'PID_闇レナ',
+  build: { boon: 'hp', bane: 'res' },
+  skills: { assist: 'SID_マジックシールド＋' },
+}
+const DWYER: Hero = {
+  id: 'Dwyer',
+  heroId: 'PID_ディーア',
+  build: { boon: 'res', bane: 'def' },
+  skills: { weapon: 'SID_エイド＋' },
+}
+const EST: Hero = {
+  id: 'Est',
+  heroId: 'PID_春祭エスト',
+  build: { boon: 'def', bane: 'hp' },
+  skills: { weapon: 'SID_サンダー', passivea: 'SID_獅子奮迅3' },
+}
+const FIORA: Hero = {
+  id: 'Fiora',
+  heroId: 'PID_フィオーラ',
+  build: { boon: 'res', bane: 'atk', merges: 1 },
+  skills: { weapon: 'SID_鉄の槍', passivea: 'SID_獅子奮迅3' },
+}
+const CLAIR: Hero = {
+  id: 'Clair',
+  heroId: 'PID_クレア',
+  build: { boon: 'spd', bane: 'atk', merges: 1, resplendent: true },
+  skills: { weapon: 'SID_銀の槍＋', passiveb: 'SID_一撃離脱' },
+}
+const DORCAS: Hero = {
+  id: 'Dorcas',
+  heroId: 'PID_ドルカス',
+  build: { boon: 'def', bane: 'atk' },
+  skills: { passivea: 'SID_鬼神の構え3' },
 }
 
 /** The structures are walls here: nobody goes near them. */
@@ -167,5 +204,57 @@ describe.skipIf(!available)('TESTED IN GAME: the end of actions', () => {
       expect.objectContaining({ unit: 'Byleth', status: 'Canto Control' }),
     )
     expect(after.units[2]).toMatchObject({ acted: true, negativeStatuses: [] })
+  })
+
+  it('gives the other action of Magic Shield+ on the turns 2 and 4', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(DWYER, 1, 6), at(LENA, 2, 6)],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    const turns: number[] = []
+    while (state.turn <= 5) {
+      const { turn } = state
+      state = engine.apply(state, {
+        type: 'assist',
+        unit: 'Lena',
+        target: 'Dwyer',
+      }).state
+      if (!state.units[1]!.acted) turns.push(turn)
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    expect(turns).toEqual([2, 4])
+  })
+
+  it('moves after a victory, and heals two allies equally damaged', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(EST, 0, 4),
+        at(FIORA, 5, 4),
+        at(CLAIR, 4, 3),
+        at(DWYER, 1, 6),
+        at(LENA, 2, 6),
+      ],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    const hp = () => state.units.map((u) => u.hp)
+    const fight = (unit: string, target: string, x: number, y: number) => {
+      const action = { type: 'attack', unit, target, to: { x, y } } as const
+      const { attacker } = engine.preview(state, action)
+      state = engine.apply(state, action).state
+      return [attacker.damage, attacker.strikes]
+    }
+    expect(hp()).toEqual([35, 39, 40, 40, 48, 45, 42])
+    expect(fight('Est', 'Dorcas', 0, 3)).toEqual([12, 2])
+    expect(fight('Fiora', 'Faye', 5, 2)).toEqual([15, 2])
+    expect(fight('Clair', 'Faye', 4, 1)).toEqual([17, 2])
+    expect(hp()).toEqual([29, 33, 40, 40, 48, 21, 0])
+    // Hit and Run
+    expect(state.units[2]!.position).toEqual({ x: 3, y: 1 })
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(hp()).toEqual([35, 39, 40, 40, 48, 21, 0])
   })
 })

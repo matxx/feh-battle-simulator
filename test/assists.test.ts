@@ -448,5 +448,5 @@ it('another action from an Assist, "not again for 2 turns after triggering"', ()
     state = engine.apply(state, { type: 'end_phase' }).state
     state = engine.apply(state, { type: 'end_phase' }).state
   }
-  expect(turns).toEqual([2, 5])
+  expect(turns).toEqual([2, 4, 6])
 })

@@ -302,6 +302,7 @@ say ＨＰ減少量, the amount of HP lost.
   rounded down (seen in game with 60%).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
+- "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
 - [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
   Pavise: "if foe's attack can trigger unit's Special" is true for both.
 - "Unit's next attack" after such a Special: the first strike of the unit after the one it reduced.
@@ -485,7 +486,7 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
-`test/in-game/passives.test.ts` replays ten forecasts, one question each, and one movement range:
+`test/in-game/passives.test.ts` replays eleven forecasts, one question each, and one movement range:
 
 - a 25% reduction halved is 13%;
 - two "deals 7 damage as combat begins" add up: 14;
@@ -497,13 +498,17 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "calculates damage using the lower of foe's Def or Res" also counts for an area-of-effect Special;
 - infantry with Gravity can enter a forest;
 - with Vantage and both follow-ups: foe, unit, foe, unit;
-- "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon.
+- "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon;
+- "damage = 30% of foe's Atk as combat begins" reads Atk in combat.
 
-`test/in-game/actions.test.ts` replays one battle about the end of actions:
+`test/in-game/actions.test.ts` replays two battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
-- Canto Control given as Canto triggers ends with this action.
+- Canto Control given as Canto triggers ends with this action;
+- a skill which does "not trigger again for 2 turns after triggering" is back two turns later: the turns 2 and 4;
+- "moves 1 space away after combat" also works when the foe is defeated;
+- "ally that has been dealt the most damage": two equal allies are both healed.
 
 ## To confirm in the game
 
@@ -514,8 +519,6 @@ The sources above do not settle these points:
   (the highest of the two here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
-- when a skill which does "not trigger again for 2 turns after triggering" is back: used on the turn 2, it is ready on the
-  turn 5 here;
 - "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
   not in line;
 - "consecutive attacks": attacks of the foe without one of the unit in between (here);
@@ -523,7 +526,6 @@ The sources above do not settle these points:
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
 - whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
-- whether "X% of foe's Atk" in "deals damage as combat begins" reads Atk in combat (it does here);
 - whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
   here);
 - whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
@@ -550,7 +552,8 @@ The sources above do not settle these points:
 - whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
 - the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
   prevents Specials;
-- when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5 here;
+- when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5
+  here, but the skills which do "not trigger again for 2 turns" are on the turn 4;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
@@ -597,13 +600,11 @@ The sources above do not settle these points:
   unit does not have;
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
-- movements after combat when the foe is defeated (the other unit still moves here), or when the units are neither in a
-  row nor in a column ("1 space away" does nothing here);
+- movements after combat when the units are neither in a row nor in a column ("1 space away" does nothing here);
 - whether "…, and also, if unit's Spd > foe's Spd" after "At start of combat, if unit's HP ≥ 25%" reads the stats in
   combat (so here, except for the changes of stats) or those from before;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
 - the highest and second highest stats of an ally when some are equal (all those equal to them are lowered here);
-- "ally that has been dealt the most damage" when several are equal (all of them are healed here);
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createEngine,
   type BattleMap,
+  type Element,
   type UnitSetup,
 } from '../../src/index.js'
 import { defaultPaths, loadDatabase } from '../../src/node.js'
@@ -64,7 +65,11 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
     attacker: Hero,
     defender: Hero,
     distance: number,
-    { allies = [], style }: { allies?: UnitSetup[]; style?: boolean } = {},
+    {
+      allies = [],
+      style,
+      seasons,
+    }: { allies?: UnitSetup[]; style?: boolean; seasons?: Element[] } = {},
   ) => {
     const { state } = engine.createBattle({
       player: [
@@ -72,6 +77,7 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
         ...allies,
       ],
       enemy: [{ ...defender, id: 'defender', position: { x: 5, y: 1 } }],
+      ...(seasons && { seasons }),
     })
     const result = engine.preview(state, {
       type: 'attack',
@@ -286,6 +292,53 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       damage: 15,
       sequence: [11, 11, 17, 13],
     })
+  })
+
+  // the game shows "11+55×2": 30% of 32 + 6 Atk. Without Fierce Stance it would be 9.
+  it("Selena against Dorcas: 30% of foe's Atk as combat begins reads Atk in combat", () => {
+    const selena: Hero = {
+      heroId: 'PID_愛の祭セライナ',
+      build: { boon: 'res', bane: 'atk', blessing: 'Light' },
+      skills: { weapon: 'SID_愛の祭の花籠＋' },
+    }
+    const dorcas: Hero = {
+      heroId: 'PID_ドルカス',
+      build: { boon: 'def', bane: 'atk' },
+      skills: { passivea: 'SID_鬼神の構え3' },
+    }
+    // she gives HP+5 and Spd+4 to Selena, in a Light season
+    const peony: UnitSetup = {
+      id: 'Peony',
+      heroId: 'PID_神階ピアニー',
+      skills: {},
+      position: { x: 1, y: 5 },
+    }
+    expect(
+      forecast(selena, dorcas, 2, { allies: [peony], seasons: ['Light'] }),
+    ).toEqual({
+      pages: [
+        [45, 54, 50, 20, 25],
+        [45, 32, 23, 38, 24],
+      ],
+      hp: [45, 0],
+      damage: 55,
+      sequence: [55],
+    })
+    // he is defeated at once: with 150 HP, the 11 can be read
+    const { state } = engine.createBattle({
+      player: [{ ...selena, id: 'selena', position: { x: 5, y: 3 } }],
+      enemy: [{ ...dorcas, id: 'dorcas', position: { x: 5, y: 1 } }],
+    })
+    const target = state.units[1]!
+    target.hp = target.stats.hp = 150
+    const { attacker, defender } = engine.preview(state, {
+      type: 'attack',
+      unit: 'selena',
+      target: 'dorcas',
+    })
+    expect(150 - defender.hpAfter - attacker.damage! * attacker.strikes).toBe(
+      11,
+    )
   })
 })
 

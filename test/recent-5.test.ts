@@ -175,7 +175,7 @@ describe('another action after combat', () => {
     expect(run(2)).toMatchObject({ acted: false, cooldown: 3 })
   })
 
-  it('not again for two turns', () => {
+  it('not again on the next turn', () => {
     const setup = {
       player: [
         player(register([after('three_turns')]), {
@@ -188,8 +188,8 @@ describe('another action after combat', () => {
     }
     const hit = attack('a', 'd')
     expect(play(setup, hit).get('a').acted).toBe(false)
-    expect(play(setup, hit, 4, hit).get('a').acted).toBe(true)
-    expect(play(setup, hit, 6, hit).get('a').acted).toBe(false)
+    expect(play(setup, hit, 2, hit).get('a').acted).toBe(true)
+    expect(play(setup, hit, 4, hit).get('a').acted).toBe(false)
   })
 })
 

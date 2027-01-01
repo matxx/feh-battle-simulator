@@ -2551,7 +2551,8 @@ class Compiler {
             moment === 'after_combat' && { afterMoves: true }),
           ...(galeforce && { charged: true }),
           ...(rests === 'map' && { oncePerMap: true }),
-          ...(rests === 'three_turns' && { restTurns: 3 }),
+          // used on the turn 2, it is back on the turn 4 (seen in game)
+          ...(rests === 'three_turns' && { restTurns: 2 }),
         })
       }
     }
