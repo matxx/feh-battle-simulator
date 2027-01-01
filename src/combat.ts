@@ -69,8 +69,8 @@ interface Fighter {
   reducedDamage: { first: number; all: number }
   /** By its Special, from the attacks which triggered it since the last attack of the unit. */
   reducedBySpecial: number
-  /** The strongest strike of the same attacks, before any reduction. */
-  fullDamage: { first: number; all: number }
+  /** The first strike of the same attacks, before any reduction. */
+  fullDamage: { first: number | null; all: number | null }
 }
 
 /** The end of the keys which the next phase clears, not the next turn. */
@@ -273,7 +273,7 @@ class Combat {
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
       reducedBySpecial: 0,
-      fullDamage: { first: 0, all: 0 },
+      fullDamage: { first: null, all: null },
     }
   }
 
@@ -974,12 +974,12 @@ class Combat {
     by.reducedDamage = { first: 0, all: 0 }
     by.reducedBySpecial = 0
     if (shield) to.reducedBySpecial += kept
-    by.fullDamage = { first: 0, all: 0 }
+    by.fullDamage = { first: null, all: null }
     to.reducedDamage.all += kept
-    to.fullDamage.all = Math.max(to.fullDamage.all, before)
+    to.fullDamage.all ??= before
     if (kind === 'first') {
       to.reducedDamage.first += kept
-      to.fullDamage.first = Math.max(to.fullDamage.first, before)
+      to.fullDamage.first ??= before
     }
     const dealt = to.hp - left
     to.hp = left
@@ -1338,7 +1338,7 @@ class Combat {
       else
         highest = Math.max(
           highest,
-          percentOf(by.fullDamage[effect.strikes], effect.percent),
+          percentOf(by.fullDamage[effect.strikes] ?? 0, effect.percent),
         )
     fixed += highest
     const total = Math.max(0, damage) + fixed

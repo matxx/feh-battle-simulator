@@ -3039,6 +3039,7 @@ export function createEngine(db: Database): Engine {
             { unit: target, when: 'first_foe_attack', foe: unit },
           ])
           endStyle(state, unit, events)
+          actionOver(state, unit, events)
           break
         }
         const { unit, target, made, spaces, savior, forecast, view, used } =

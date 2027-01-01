@@ -2362,7 +2362,13 @@ class Compiler {
           ? { type: 'special_now', who: c.who }
           : condition(c, visible, reader()),
     })
-    const conditions = atoms.map((atom) => condition(atom, visible, reader()))
+    // Vital Astra: compared in combat, as the difference it is about
+    const inCombat =
+      !['grant', 'inflict'].includes(node.type) &&
+      JSON.stringify(node).includes('"difference":"compared"')
+    const conditions = atoms.map((atom) =>
+      condition(atom, visible && !(inCombat && atom === comparison), reader()),
+    )
     const told = [...ctx.notes, ...((node.notes ?? []) as Node[])].flatMap(
       partsOf,
     )
