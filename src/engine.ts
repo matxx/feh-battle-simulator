@@ -356,6 +356,22 @@ export function createEngine(db: Database): Engine {
     a!.partnerRank = b!.partnerRank = rank
   }
 
+  function appoint(state: BattleState, setup: BattleSetup, team: Team) {
+    const captain = setup.captains?.[team]
+    if (!captain) return
+    const unit = state.units.find((u) => u.id === captain.unit)
+    if (unit?.team !== team)
+      throw new IllegalActionError(
+        `the captain ${captain.unit} is not in the team ${team}`,
+      )
+    const category = db.skill(captain.skill).slot
+    if (category !== 'captain')
+      throw new IllegalActionError(
+        `${captain.skill} is a ${category}, not a captain skill`,
+      )
+    unit.captainSkill = captain.skill
+  }
+
   function createUnit(
     setup: UnitSetup,
     team: Team,
@@ -455,6 +471,7 @@ export function createEngine(db: Database): Engine {
       throw new IllegalActionError('two units have the same id')
     for (const support of setup.supports ?? [])
       if (!setup.brigades) pair(state.units, support)
+    for (const team of ['player', 'enemy'] as const) appoint(state, setup, team)
     if (setup.reinforcements?.length) {
       const later = createTeam(
         // "reinforcements do not gain boosts from Legendary Effects"

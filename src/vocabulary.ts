@@ -350,10 +350,11 @@ export const VOCABULARY: Vocabulary = {
   '.gain': {
     columns: ['number'],
     fighting: ['=unit'],
+    include: ['=unit'],
     move: ['@move'],
     rows: ['number'],
     text: ['*'],
-    who: ['=allies', '=foes', '=text'],
+    who: ['=allies', '=foes', '=text', '=unit_and_allies'],
     within: ['number'],
   },
   '.greatest': {
@@ -464,6 +465,7 @@ export const VOCABULARY: Vocabulary = {
     if: ['object'],
     notes: ['[]', 'object'],
     scope: ['=combat'],
+    variables: ['object'],
   },
   '.sum': {
     among: ['object'],

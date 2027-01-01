@@ -1856,7 +1856,10 @@ class Compiler {
     }
     // "Allies within 2 spaces gain: ...": these sentences already have the point of view of the ally
     const gaining = node.gain && !parent.group ? target(node.gain) : null
-    if (gaining?.who === 'allies' && gaining.include === undefined) {
+    if (
+      gaining?.who === 'allies' &&
+      (gaining.include === undefined || gaining.include === 'unit')
+    ) {
       this.inGroup = true
       for (const sentence of node.skill as Node[])
         this.clause(sentence, { ...parent, group: gaining })

@@ -306,6 +306,7 @@ export class World {
         ? [chosenPower(this.hero(unit).color === 'Colorless')]
         : []),
       ...(unit.duoSkill ? [this.db.skill(unit.duoSkill)] : []),
+      ...(unit.captainSkill ? [this.db.skill(unit.captainSkill)] : []),
       ...(this.activeStyle(unit) ? [this.activeStyle(unit)!.skill] : []),
       ...this.activeStatuses(unit),
     ]

@@ -90,6 +90,9 @@ side: 'offense', at }], traps: [{ kind: 'Hex', at }] }`. The team `player` raids
   the highest one by default. `reinforcements: { offense, defense }` holds the heroes the Calling Circles call.
   `RAID_STRUCTURES` and `TRAP_LEVELS` list what can be placed, with the highest levels.
 - `supports` in the setup lists the Ally Support of each team: `{ units: ['player-1', 'player-2'], rank: 'S' }`.
+- `captains` in the setup gives a captain skill of Summoner Duels to one unit of each team:
+  `{ player: { unit: 'player-1', skill: 'CAPTAIN_叱咤激励' } }`. The rest of this mode (Capture Area, score, alternate
+  actions) is not simulated.
 - `{ type: 'duo', unit }` uses the Duo or Harmonized Skill of a unit; `engine.reach` tells whether it can.
 - `style: true` on an `attack`, `assist` or `break` action uses the Style of the unit. `reach(state, unit).style` is null
   without one; else it has its `name`, whether it is `ready`, and the `moves`, `attacks`, `assists` and `breaks` it allows.

@@ -216,6 +216,8 @@ export interface BattleSetup {
   aetherRaids?: RaidSetup
   /** At most one for each unit. */
   supports?: AllySupport[]
+  /** Summoner Duels: the captain of each team, by its id, and the captain skill it has. */
+  captains?: Partial<Record<Team, { unit: string; skill: string }>>
   player: UnitSetup[]
   enemy: UnitSetup[]
   /** Enemies which come at the start of a turn, from the second one. */
@@ -250,6 +252,8 @@ export interface UnitState {
   /** Its Duo or Harmonized Skill, and whether it was used. */
   duoSkill: string | null
   duoUsed: boolean
+  /** Of the captain of a team, in Summoner Duels. */
+  captainSkill?: string
   /** The first turn its Style can be used again. */
   styleReady: number
   /** Its Style is used for the action under way. */
