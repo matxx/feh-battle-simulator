@@ -160,6 +160,10 @@ skill neutralizes it at that moment, only the healing and damage it stopped come
 When it is inflicted at the same moment as these skills trigger, only their healing, damage and Divine Veins are stopped
 (description of Staff of the Saint).
 
+"If unit transforms, grants Atk+2": the game adds it to the stats shown on the map (seen in game), even when the sentence
+goes on with changes "during combat". It is not a bonus. So it counts for area-of-effect Specials and when a skill
+compares Atk outside of combat.
+
 ## Great Talent
 
 [Great Talent](https://feheroes.fandom.com/wiki/Great_Talent) raises the stats of the unit until the end of the battle.
@@ -520,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays seventeen battles about actions and turns:
+`test/in-game/actions.test.ts` replays eighteen battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -567,7 +571,13 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "foes on the enemy team with the lowest Spd" (Argent Aura): two equal foes both have the penalties;
 - Essence Drain: the bonuses of a target defeated in the combat are stolen too;
 - Rally Spectrum still works in the combat right after the area-of-effect Special of the unit triggered;
-- "the ally with the second-lowest current HP" (Ymir, Everliving): with two equal allies, it is this HP itself.
+- "the ally with the second-lowest current HP" (Ymir, Everliving): with two equal allies, it is this HP itself;
+- the Atk+2 of a transformed beast is a part of the stats shown on the map;
+- an additional bonus "after start-of-turn skills trigger" (Quieting Antler, Delivering Antler) does not see the one of
+  another skill which acts at the same moment: 6 + 3 = 9 for both;
+- "unit and allies with the 【Coax】 effect active" (Maiden of Light): the unit itself does not need the status;
+- "action without entering combat" (Lone Wolf) also counts an action which breaks a structure;
+- the forecast does not show the damage which only the first attack deals (Large War Axe): "12×2" for 22, then 12.
 
 ## To confirm in the game
 
@@ -585,10 +595,6 @@ The sources above do not settle these points:
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
 - whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness (it does here, as before the weapon
   triangle);
-- whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
-  here);
-- whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
-  same moment (it does not here);
 - whether "unit has triggered Cadenza" stays true after the Cadenza combat, for example with another action (it does not
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
@@ -612,7 +618,6 @@ The sources above do not settle these points:
 - the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
-- whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
@@ -653,7 +658,6 @@ The sources above do not settle these points:
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
-- whether the forecast shows the damage which only the first attack deals (it does not here);
 - "the foe with the lowest HP": when several are equal, all of them count here, as with the lowest Spd or Res;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);

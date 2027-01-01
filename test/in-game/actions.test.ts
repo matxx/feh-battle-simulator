@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in seventeen battles.
+ * TESTED IN GAME: what happens around the actions of the units, in eighteen battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -18,13 +18,15 @@ import {
   type UnitState,
 } from '../../src/index.js'
 import { defaultPaths, loadDatabase } from '../../src/node.js'
+import { World } from '../../src/world.js'
 
 const paths = defaultPaths()
 const available =
   existsSync(join(paths.fehData, 'units.json')) &&
   existsSync(paths.skillEffects)
 
-const engine = available ? createEngine(loadDatabase(paths)) : null!
+const db = available ? loadDatabase(paths) : null!
+const engine = available ? createEngine(db) : null!
 
 type Hero = Omit<UnitSetup, 'position'>
 
@@ -322,6 +324,35 @@ const RIEV: Hero = {
   id: 'Riev',
   heroId: 'PID_アーヴ',
   skills: { weapon: 'SID_アルジローレ' },
+}
+// the stats read in the game: 6 merges and 10 Dragonflowers, among others
+const GROA: Hero = {
+  id: 'Gróa',
+  heroId: 'PID_グロア味方',
+  stats: { hp: 45, atk: 55, spd: 58, def: 36, res: 25 },
+  skills: { weapon: 'SID_ライト', passiveb: 'SID_光の女神の娘' },
+}
+const FELIX: Hero = {
+  id: 'Felix',
+  heroId: 'PID_総選挙フェリクス',
+  stats: { hp: 46, atk: 60, spd: 52, def: 35, res: 29 },
+  skills: { weapon: 'SID_鉄の剣', passiveb: 'SID_一匹狼' },
+}
+const BOYD: Hero = {
+  id: 'Boyd',
+  heroId: 'PID_幼少ボーレ',
+  skills: { weapon: 'SID_戦神の大斧' },
+}
+const QUIETING: Hero = {
+  id: 'Quieting',
+  heroId: 'PID_エイクスルニル味方',
+  build: { merges: 1, boon: 'def', bane: 'spd' },
+  skills: { weapon: 'SID_体の葬り手の角' },
+}
+const BLESSED: Hero = {
+  id: 'Blessed',
+  heroId: 'PID_冬祭エイクスルニル',
+  skills: { weapon: 'SID_冬鍛える体の角' },
 }
 // her other skills do nothing here
 const CELICA: Hero = {
@@ -1239,5 +1270,79 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(attacker.combatStats.atk - attacker.visibleStats.atk).toBe(21)
     expect(attacker.damage).toBe(27)
     expect(defender.hpAfter).toBe(15)
+  })
+
+  it('shows the Atk+2 of transformed beasts, and lets a unit act again after breaking a structure with Lone Wolf', () => {
+    const pots = map()
+    pots.terrain[3]![2] = 'breakable'
+    let { state } = engine.createBattle({
+      map: pots,
+      player: [
+        at(BOYD, 0, 6),
+        at(GROA, 1, 6),
+        at(FELIX, 2, 6),
+        at(QUIETING, 4, 6),
+        at(BLESSED, 5, 6),
+      ],
+      enemy: [at(RAPHAEL, 0, 1), at({ ...FAYE, skills: {} }, 1, 0)],
+    })
+    const unit = (id: string) => state.units.find((u) => u.id === id)!
+    const shown = (id: string) =>
+      new World(db, state.units, state.turn).visibleStats(unit(id))
+
+    // 6, and 3 more: each of them does not see the 3 of the other
+    const nine = { atk: 9, spd: 0, def: 9, res: 0 }
+    for (const id of ['Felix', 'Quieting', 'Blessed'])
+      expect(unit(id).bonuses).toEqual(nine)
+    expect(shown('Felix')).toEqual({ atk: 69, spd: 52, def: 44, res: 29 })
+    expect(shown('Quieting')).toEqual({ atk: 73, spd: 16, def: 60, res: 30 })
+    expect(shown('Blessed')).toEqual({ atk: 73, spd: 20, def: 60, res: 28 })
+
+    const move = (id: string, x: number, y: number) => {
+      state = engine.apply(state, {
+        type: 'move',
+        unit: id,
+        to: { x, y },
+      }).state
+    }
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    move('Boyd', 0, 4)
+    move('Gróa', 1, 4)
+    move('Felix', 2, 5)
+    nextTurn()
+
+    // Gróa does not have Coax: 55 - 26 + 10, twice per attack
+    const groa = engine.preview(state, {
+      type: 'attack',
+      unit: 'Gróa',
+      target: 'Faye',
+      to: { x: 1, y: 2 },
+    })
+    expect(groa.attacker).toMatchObject({ damage: 39, strikes: 4 })
+    expect(groa.sequence.map(({ damage }) => damage)).toEqual([39, 39])
+
+    state = engine.apply(state, {
+      type: 'break',
+      unit: 'Felix',
+      at: { x: 2, y: 3 },
+      to: { x: 2, y: 4 },
+    }).state
+    expect(unit('Felix').acted).toBe(false)
+    expect(unit('Felix').negativeStatuses).toEqual(['Isolation'])
+    nextTurn()
+
+    // turn 3: the forecast leaves out what only the first attack deals
+    const boyd = engine.preview(state, {
+      type: 'attack',
+      unit: 'Boyd',
+      target: 'Raphael',
+      to: { x: 0, y: 2 },
+    })
+    expect(boyd.attacker).toMatchObject({ damage: 12, strikes: 2 })
+    expect(boyd.sequence.map(({ damage }) => damage)).toEqual([22, 12])
+    expect(boyd.defender.hpAfter).toBe(32)
   })
 })
