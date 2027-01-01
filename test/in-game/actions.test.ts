@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twelve battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirteen battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -257,6 +257,25 @@ const RAPHAEL: Hero = {
   id: 'Raphael',
   heroId: 'PID_ラファエル',
   stats: { hp: 66, atk: 60, spd: 38, def: 60, res: 31 },
+  skills: {},
+}
+
+const OPHELIA: Hero = {
+  id: 'Ophelia',
+  heroId: 'PID_オフェリア',
+  build: { merges: 2, boon: 'spd', bane: 'hp', resplendent: true },
+  skills: { weapon: 'SID_魔書ミステルトィン', special: 'SID_砕光' },
+}
+const NAGA: Hero = {
+  id: 'Naga',
+  heroId: 'PID_神階ナーガ',
+  build: { resplendent: true },
+  skills: { weapon: 'SID_神竜王のブレス', passivec: 'SID_神竜王の牙' },
+}
+// her other skills do nothing here
+const CELICA: Hero = {
+  id: 'Celica',
+  heroId: 'PID_双界セリカ',
   skills: {},
 }
 
@@ -884,6 +903,11 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         style: true,
       }) as const
 
+    // 3 spaces: the extra one which Emblem Sigurd gives needs to be engaged
+    const moves = keys(engine.reach(state, 'Sigurd').moves.map(({ to }) => to))
+    expect(moves).toContain('1,0')
+    expect(moves).not.toContain('2,0')
+
     // up and to the left: Faye is right behind Mareeta
     const mareeta = engine.preview(state, attack('Mareeta', 1, 2))
     expect(mareeta.attacker.aoeDamage).toBe(35)
@@ -905,5 +929,57 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     ])
     // another action: two foes were hit, even though one of them took 0 damage
     expect(state.units[0]).toMatchObject({ acted: false, cooldown: 2 })
+  })
+  it('reduces an area Special on the other foes, and counts a status "effective against dragons"', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(OPHELIA, 0, 6),
+        at(NAGA, 1, 6),
+        at({ ...LIMSTELLA, skills: {} }, 3, 6),
+        at(CELICA, 4, 6),
+      ],
+      enemy: [at(RAPHAEL, 1, 1), at(MAREETA, 2, 0)],
+    })
+    // 4, 1 less with Missiletainn, 3 less with three units with a tome
+    expect(state.units[0]!.cooldown).toBe(0)
+    const move = (unit: string, x: number, y: number) => {
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    }
+    move('Ophelia', 0, 4)
+    move('Naga', 1, 4)
+    move('Celica', 4, 4)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    const area = {
+      type: 'attack',
+      unit: 'Ophelia',
+      target: 'Raphael',
+      to: { x: 1, y: 3 },
+    } as const
+    const { attacker, sequence } = engine.preview(state, area)
+    expect(attacker.aoeDamage).toBe(23)
+    expect(sequence.map(({ damage }) => damage)).toEqual([13])
+    state = engine.apply(state, area).state
+    expect(state.units[0]!.cooldown).toBe(2)
+    expect(state.units[4]!.hp).toBe(30)
+    // 31 - 16% with Close Call 3, although Mareeta is not the target
+    expect(state.units[5]!.hp).toBe(20)
+
+    // Ophelia only has the status of Divine Fang: +3 to each stat
+    const naga = engine.preview(state, {
+      type: 'attack',
+      unit: 'Naga',
+      target: 'Raphael',
+      to: { x: 1, y: 2 },
+    })
+    expect(naga.attacker).toMatchObject({
+      damage: 13,
+      strikes: 1,
+      visibleStats: { atk: 51, spd: 38, def: 35, res: 28 },
+      combatStats: { atk: 54, spd: 41, def: 38, res: 31 },
+    })
+    expect(naga.defender.hpAfter).toBe(17)
   })
 })

@@ -519,7 +519,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twelve battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirteen battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -551,7 +551,10 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "nearest ally" (Morph Fimbulvetr): two allies as near are both concerned;
 - the area of Override when the foe is diagonal is a square on its corner, as drawn by the wiki (the map hid its two
   spaces farthest up);
-- Override gives its other action when one of the two foes hit takes 0 damage.
+- Override gives its other action when one of the two foes hit takes 0 damage;
+- an Emblem Hero does not have its own effect without engaging: Sigurd: Of the Holy War moves 3 spaces;
+- the damage reductions of the other foes hit by an area-of-effect Special count (Close Call 3);
+- "allies that have "effective against dragons"" (Divine Breath): a status is enough (the one of Divine Fang).
 
 ## To confirm in the game
 
@@ -595,8 +598,7 @@ The sources above do not settle these points:
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
 - whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
-- the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
-  prevents Specials;
+- the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
@@ -606,8 +608,7 @@ The sources above do not settle these points:
 - whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
   such as Time and Light (it does here; only those like Galeforce still work);
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
-- whether an Emblem Hero has its own effect without engaging (it does not here), and whether a hero without a Special
-  gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
+- whether a hero without a Special gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
 - whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
@@ -659,8 +660,7 @@ The sources above do not settle these points:
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
   stats here, for the unit which initiates combat first;
-- "allies that have "effective against dragons"" (Divine Breath): from a skill, whatever its conditions, not from a
-  status;
+- "allies that have "effective against dragons"" (Divine Breath): a skill counts whatever its conditions here;
 - Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;

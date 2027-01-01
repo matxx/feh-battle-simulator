@@ -965,7 +965,7 @@ export class World {
     return found
   }
 
-  /** With a skill effective against this class, whatever its conditions. */
+  /** With a skill or a status effective against this class, whatever its conditions. */
   private slays(unit: UnitState, name: string): boolean {
     return this.rules(unit).some(
       ({ effect, group }) =>
