@@ -1553,12 +1553,18 @@ export class World {
       case 'near_structure': {
         const { map } = this
         if (!map) return undefined
+        // those of the foes are for the unit to destroy, not for them
+        const side = subject.team === 'player' ? 'defense' : 'offense'
+        const theirs = (this.history.raid?.structures ?? []).filter(
+          (s) => s.side === side,
+        )
         return (
           spacesOf(
             map,
             (p) =>
               distance(subject.position, p) <= condition.within &&
-              terrainAt(map, p).broken !== undefined,
+              terrainAt(map, p).broken !== undefined &&
+              !theirs.some((s) => distance(s.at, p) === 0),
           ).length > 0
         )
       }
