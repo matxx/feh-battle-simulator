@@ -1322,13 +1322,17 @@ class Combat {
       if (effect.afterSpecial ? by.afterSpecial.own : by.defended)
         fixed += this.whole(effect.value, by)
     fixed += this.vulnerability(to)
-    // two of these skills do not deal the same damage twice
-    const reflected = this.effects(by, 'reflect').map(({ effect }) =>
-      effect.percent === undefined
-        ? by.reducedDamage[effect.strikes]
-        : percentOf(by.fullDamage[effect.strikes], effect.percent),
-    )
-    fixed += Math.max(0, ...reflected)
+    // the damage reduced adds up over the skills, of a percentage "only highest value applied"
+    let highest = 0
+    for (const { effect } of this.effects(by, 'reflect'))
+      if (effect.percent === undefined)
+        fixed += by.reducedDamage[effect.strikes]
+      else
+        highest = Math.max(
+          highest,
+          percentOf(by.fullDamage[effect.strikes], effect.percent),
+        )
+    fixed += highest
     const total = Math.max(0, damage) + fixed
     // "sets damage before damage reduction as foe's HP - 1"
     const least = [
