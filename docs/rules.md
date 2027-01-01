@@ -520,7 +520,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays fifteen battles about actions and turns:
+`test/in-game/actions.test.ts` replays seventeen battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -563,7 +563,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "a bonus granted by a skill like Rally or Hone" (Tropical Treats+): the unit itself has none when Panic turns it into a
   penalty;
 - "the closest foes in cardinal directions" (Future-Guided): the nearest among the foes in line, even when another foe is
-  nearer.
+  nearer;
+- "foes on the enemy team with the lowest Spd" (Argent Aura): two equal foes both have the penalties;
+- Essence Drain: the bonuses of a target defeated in the combat are stolen too;
+- Rally Spectrum still works in the combat right after the area-of-effect Special of the unit triggered;
+- "the ally with the second-lowest current HP" (Ymir, Everliving): with two equal allies, it is this HP itself.
 
 ## To confirm in the game
 
@@ -629,8 +633,6 @@ The sources above do not settle these points:
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
-- whether "if unit's attack can trigger unit's Special" stays true in the combat right after the area-of-effect Special
-  triggered (true here);
 - whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
   near an ally (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
@@ -652,10 +654,9 @@ The sources above do not settle these points:
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
 - whether the forecast shows the damage which only the first attack deals (it does not here);
-- "the foe with the lowest Spd" and "the foe with the lowest HP": when several are equal, all of them count here;
+- "the foe with the lowest HP": when several are equal, all of them count here, as with the lowest Spd or Res;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
-- "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;
 - Petrify, "the foe with the lowest HP" (or another stat): when several are equal, all of them are inflicted here;
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
 - "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
@@ -673,7 +674,6 @@ The sources above do not settle these points:
   a skill neutralizes Schism;
 - Foresight Snare: no Canto and no "after unit acts" effect after the cancelled attack here, its area-of-effect Special
   does not trigger, and a skill which protects the action of the unit does not prevent it;
-- Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
 - En Garde: it also stops the damage the unit would take from its own skills here;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;

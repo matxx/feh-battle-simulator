@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in fifteen battles.
+ * TESTED IN GAME: what happens around the actions of the units, in seventeen battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -304,6 +304,24 @@ const ZELGIUS: Hero = {
   heroId: 'PID_ゼルギウス',
   build: { merges: 2, boon: 'spd', bane: 'hp' },
   skills: { passivec: 'SID_恐慌の奇策3' },
+}
+// the stats read in the game, with the weapon
+const NERGAL: Hero = {
+  id: 'Nergal',
+  heroId: 'PID_闇ネルガル',
+  stats: { hp: 41, atk: 64, spd: 16, def: 39, res: 43 },
+  skills: { weapon: 'SID_エレシュキガル' },
+}
+const EIR: Hero = {
+  id: 'Eir',
+  heroId: 'PID_開花エイル味方',
+  stats: { hp: 36, atk: 60, spd: 49, def: 16, res: 35 },
+  skills: { weapon: 'SID_永生ユーミル' },
+}
+const RIEV: Hero = {
+  id: 'Riev',
+  heroId: 'PID_アーヴ',
+  skills: { weapon: 'SID_アルジローレ' },
 }
 // her other skills do nothing here
 const CELICA: Hero = {
@@ -1114,5 +1132,112 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       expect.arrayContaining(["Time's Grip", 'Gravity']),
     )
     expect(negative('Faye')).toEqual([])
+  })
+
+  it('lowers both foes with the lowest Spd, steals the bonuses of a defeated foe, and keeps Rally Spectrum after an area Special', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(NERGAL, 0, 6),
+        at(OPHELIA, 1, 6),
+        at(EXALT_ROBIN, 2, 6),
+        at(RIEV, 4, 6),
+      ],
+      enemy: [
+        at({ ...MARIA, skills: { passivec: 'SID_魔防の鼓舞3' } }, 0, 0),
+        at(CELICA, 0, 1),
+        at({ ...DAGR, skills: {} }, 2, 1),
+        at({ ...ZELGIUS, skills: {} }, 5, 1),
+      ],
+    })
+    const unit = (id: string) => state.units.find((u) => u.id === id)!
+    const five = { atk: 5, spd: 5, def: 5, res: 5 }
+    const none = { atk: 0, spd: 0, def: 0, res: 0 }
+
+    // Spd 37 both; Celica is next to Maria
+    expect(unit('Maria').stats.spd).toBe(37)
+    expect(unit('Zelgius').stats.spd).toBe(37)
+    for (const id of ['Maria', 'Celica', 'Zelgius']) {
+      expect(unit(id).penalties).toEqual(five)
+      expect(unit(id).negativeStatuses).toEqual(['Stall'])
+    }
+    expect(unit('Dagr').penalties).toEqual(none)
+
+    const move = (id: string, x: number, y: number) => {
+      state = engine.apply(state, {
+        type: 'move',
+        unit: id,
+        to: { x, y },
+      }).state
+    }
+    move('Nergal', 0, 4)
+    move('Ophelia', 1, 4)
+    move('Robin', 2, 5)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    expect(unit('Celica').bonuses).toEqual({ ...none, res: 4 })
+    const drain = {
+      type: 'attack',
+      unit: 'Nergal',
+      target: 'Celica',
+      to: { x: 0, y: 3 },
+    } as const
+    expect(
+      engine.preview(state, drain).sequence.map(({ damage }) => damage),
+    ).toEqual([66])
+    state = engine.apply(state, drain).state
+    expect(unit('Celica').hp).toBe(0)
+    // the Res+4 of Celica, for both units with Essence Drain
+    expect(unit('Nergal').bonuses).toEqual({ ...none, atk: 6, res: 4 })
+    expect(unit('Ophelia').bonuses).toEqual({ ...none, atk: 6, res: 4 })
+
+    const area = {
+      type: 'attack',
+      unit: 'Ophelia',
+      target: 'Dagr',
+      to: { x: 1, y: 2 },
+    } as const
+    const { attacker, sequence } = engine.preview(state, area)
+    expect(attacker.aoeDamage).toBe(29)
+    expect(sequence.map(({ damage }) => damage)).toEqual([47])
+    state = engine.apply(state, area).state
+    // back to 3, then 1 less with Rally Spectrum and 1 less with the attack
+    expect(unit('Ophelia').cooldown).toBe(1)
+  })
+
+  it('takes the HP of two allies who are equally the lowest as the second-lowest', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at({ ...EMBLEM_ROY, skills: {} }, 0, 6),
+        at({ ...EXALT_ROBIN, skills: {} }, 1, 6),
+        at({ ...HANS, skills: {} }, 2, 6),
+        at(EIR, 5, 6),
+      ],
+      enemy: [
+        at({ ...FAYE, skills: {} }, 1, 1),
+        at({ ...DAGR, skills: {} }, 5, 1),
+      ],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Eir',
+      to: { x: 5, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    expect(state.units.slice(0, 3).map(({ hp }) => hp)).toEqual([40, 40, 46])
+
+    const { attacker, defender } = engine.preview(state, {
+      type: 'attack',
+      unit: 'Eir',
+      target: 'Dagr',
+      to: { x: 5, y: 3 },
+    })
+    // 5, and 40% of 40
+    expect(attacker.combatStats.atk - attacker.visibleStats.atk).toBe(21)
+    expect(attacker.damage).toBe(27)
+    expect(defender.hpAfter).toBe(15)
   })
 })
