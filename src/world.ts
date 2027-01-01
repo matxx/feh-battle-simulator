@@ -937,8 +937,11 @@ export class World {
           [target.status].flat().some((name) => this.countsWith(u, name))),
     )
     if (target.closest_to) {
-      const lowest = Math.min(...pool.map((u) => u.position.y))
-      return pool.filter((u) => u.position.y === lowest)
+      const inside = pool.filter((u) =>
+        this.inArea(center.position, u.position, target),
+      )
+      const lowest = Math.min(...inside.map((u) => u.position.y))
+      return inside.filter((u) => u.position.y === lowest)
     }
     if (target.closest_to_foes) {
       const foes = this.foes(owner)
