@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in two battles.
+ * TESTED IN GAME: what happens around the actions of the units, in three battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -97,6 +97,30 @@ const DORCAS: Hero = {
   heroId: 'PID_ドルカス',
   build: { boon: 'def', bane: 'atk' },
   skills: { passivea: 'SID_鬼神の構え3' },
+}
+
+const CATRIA: Hero = {
+  id: 'Catria',
+  heroId: 'PID_春祭カチュア',
+  build: { boon: 'hp', bane: 'def' },
+  skills: { weapon: 'SID_サンダー', passiveb: 'SID_魔防の封印3' },
+}
+const RHEA: Hero = {
+  id: 'Rhea',
+  heroId: 'PID_伝承レア',
+  skills: { weapon: 'SID_火のブレス', passiveb: 'SID_長距離ブレス' },
+}
+const TAKUMI: Hero = {
+  id: 'Takumi',
+  heroId: 'PID_タクミ',
+  build: { boon: 'res', bane: 'atk' },
+  skills: { weapon: 'SID_風神弓' },
+}
+const PLUMERIA: Hero = {
+  id: 'Plumeria',
+  heroId: 'PID_魔器プルメリア味方',
+  build: { merges: 1 },
+  skills: { assist: 'SID_あまいみつのゆめ' },
 }
 
 /** The structures are walls here: nobody goes near them. */
@@ -256,5 +280,74 @@ describe.skipIf(!available)('TESTED IN GAME: the end of actions', () => {
     state = engine.apply(state, { type: 'end_phase' }).state
     state = engine.apply(state, { type: 'end_phase' }).state
     expect(hp()).toEqual([35, 39, 40, 40, 48, 21, 0])
+  })
+
+  it('lowers the Res of two foes with the same highest Res', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(CATRIA, 1, 6)],
+      enemy: [at(DORCAS, 0, 1), at(DAGR, 1, 1), at(FAYE, 5, 1)],
+    })
+    const res = state.units
+      .slice(1)
+      .map(({ stats, penalties }) => [stats.res, penalties.res])
+    expect(res).toEqual([
+      [24, 0],
+      [31, 7],
+      [31, 7],
+    ])
+  })
+
+  it('brings the Style of Distant Breath back on the turn 3', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(RHEA, 0, 6)],
+      enemy: [at(DORCAS, 0, 1), at(FAYE, 5, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Rhea',
+      target: 'Dorcas',
+      style: true,
+    }).state
+    const ready = []
+    while (state.turn < 3) {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+      ready.push([state.turn, engine.reach(state, 'Rhea').style!.ready])
+    }
+    expect(ready).toEqual([
+      [2, false],
+      [3, true],
+    ])
+  })
+
+  it('does not let Charge go through a foe, even with Pass', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [at(TAKUMI, 5, 3), at(PLUMERIA, 4, 3)],
+      enemy: [at(DORCAS, 0, 1), at(DAGR, 1, 1), at(FAYE, 5, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Takumi',
+      to: { x: 5, y: 3 },
+    }).state
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Plumeria',
+      target: 'Takumi',
+    }).state
+    const { moves } = engine.reach(state, 'Takumi')
+    // 5,6 is the one of Charge; 5,0 is behind Faye
+    expect(keys(moves.map(({ to }) => to))).toEqual([
+      '4,2',
+      '4,4',
+      '5,2',
+      '5,3',
+      '5,4',
+      '5,5',
+      '5,6',
+    ])
   })
 })

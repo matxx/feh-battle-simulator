@@ -340,6 +340,47 @@ describe.skipIf(!available)('TESTED IN GAME: passives', () => {
       11,
     )
   })
+
+  // 150% of 56 is 84, 100 with the weapon triangle: 62, and 44 for 80% of Def. Without the triangle it would be 90.
+  it('Timerra against Dagr: the weapon triangle boosts the 150% of Def of Sandstorm', () => {
+    const { state } = engine.createBattle({
+      player: [
+        {
+          id: 'Timerra',
+          heroId: 'PID_響心ミスティラ',
+          build: { boon: 'def', bane: 'hp', merges: 10, dragonflowers: 5 },
+          skills: { weapon: 'SID_鉄の槍', special: 'SID_砂陣' },
+          position: { x: 1, y: 3 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Dagr',
+          heroId: 'PID_ダグ2味方',
+          build: { boon: 'spd', bane: 'def', merges: 1 },
+          skills: {},
+          position: { x: 1, y: 1 },
+        },
+      ],
+    })
+    const preview = () =>
+      engine.preview(state, {
+        type: 'attack',
+        unit: 'Timerra',
+        target: 'Dagr',
+        to: { x: 1, y: 2 },
+      })
+    const first = preview()
+    expect(Object.values(state.units[0]!.stats)).toEqual([45, 45, 52, 56, 36])
+    expect(Object.values(state.units[1]!.stats)).toEqual([42, 47, 52, 38, 31])
+    expect(first.sequence.map((s) => s.damage)).toEqual([16, 16])
+    state.units[0]!.cooldown = 0
+    state.units[1]!.hp = 10
+    const { attacker, sequence } = preview()
+    expect([attacker.damage, attacker.strikes]).toEqual([16, 2])
+    expect(sequence).toHaveLength(1)
+    expect(sequence[0]).toMatchObject({ damage: 106, special: true })
+  })
 })
 
 describe.skipIf(!available)('TESTED IN GAME: Gravity', () => {

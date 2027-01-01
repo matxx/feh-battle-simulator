@@ -1686,12 +1686,12 @@ function readStyle(style: CompiledStyle, sentence: Node): boolean {
       case 'style_once_per_turn':
         style.cooldown = 1
         break
-      // the two turns after the one where it was used
+      // the turn when it was used and the next one (seen in game)
       case 'style_cooldown_2_turns':
-        style.cooldown = 3
+        style.cooldown = 2
         break
       case 'style_cooldown_2_turns_if_action':
-        style.cooldown = 3
+        style.cooldown = 2
         style.cooldownIfAction = true
         break
       // the effect which its condition is about

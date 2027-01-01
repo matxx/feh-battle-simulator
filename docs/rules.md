@@ -182,7 +182,7 @@ It is not a bonus. Each stat stops at the limit of the skill, and at 99. With se
 - [Leap](https://feheroes.fandom.com/wiki/Leap): over one space which only flying units can enter.
 - [Warps](https://feheroes.fandom.com/wiki/Warp) ignore costs, Gravity and Obstruct. Only effects against warps stop
   them, unless the unit has Pass. The space must be free and one the unit can stand on. Charge is a warp in a line, which
-  foes, blocking terrain and Obstruct stop.
+  foes (even with Pass, seen in game), blocking terrain and Obstruct stop.
 - Defensive terrain adds 30% of the Def or Res which is attacked, rounded down (seen in game).
 
 ### Canto
@@ -303,6 +303,7 @@ say ＨＰ減少量, the amount of HP lost.
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
 - "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
+  Same for a Style which "cannot be used for two turns" (seen in game).
 - [Miracle](https://feheroes.fandom.com/wiki/Miracle) counts as a Special which the attack of the foe triggers, like
   Pavise: "if foe's attack can trigger unit's Special" is true for both.
 - "Unit's next attack" after such a Special: the first strike of the unit after the one it reduced.
@@ -486,7 +487,7 @@ unit at the start of three turns, and the nine forecasts of the player.
 `test/in-game/rounding.test.ts` replays five forecasts chosen to settle the rounding of fixed damage and of fixed
 reductions: the same attack with one then two effects "X% of unit's Spd".
 
-`test/in-game/passives.test.ts` replays eleven forecasts, one question each, and one movement range:
+`test/in-game/passives.test.ts` replays twelve forecasts, one question each, and one movement range:
 
 - a 25% reduction halved is 13%;
 - two "deals 7 damage as combat begins" add up: 14;
@@ -499,16 +500,20 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - infantry with Gravity can enter a forest;
 - with Vantage and both follow-ups: foe, unit, foe, unit;
 - "30% of foe's attack damage prior to reductions" does not add up the two strikes of a Brave weapon;
-- "damage = 30% of foe's Atk as combat begins" reads Atk in combat.
+- "damage = 30% of foe's Atk as combat begins" reads Atk in combat;
+- "150% of unit's Def instead of Atk" comes before the weapon triangle.
 
-`test/in-game/actions.test.ts` replays two battles about actions and turns:
+`test/in-game/actions.test.ts` replays three battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
 - Canto Control given as Canto triggers ends with this action;
 - a skill which does "not trigger again for 2 turns after triggering" is back two turns later: the turns 2 and 4;
 - "moves 1 space away after combat" also works when the foe is defeated;
-- "ally that has been dealt the most damage": two equal allies are both healed.
+- "ally that has been dealt the most damage": two equal allies are both healed;
+- "foe with the highest Res": two equal foes both have the penalty;
+- a Style which "cannot be used for two turns" is back two turns later: the turns 1 and 3;
+- Charge does not go through a foe, even with Pass.
 
 ## To confirm in the game
 
@@ -525,7 +530,8 @@ The sources above do not settle these points:
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
-- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness and the weapon triangle (it does here);
+- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness (it does here, as before the weapon
+  triangle);
 - whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
   here);
 - whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
@@ -552,8 +558,6 @@ The sources above do not settle these points:
 - whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
 - the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
   prevents Specials;
-- when a Style which "cannot be used for two turns" is back: used on the turn 2, it is ready on the turn 5
-  here, but the skills which do "not trigger again for 2 turns" are on the turn 4;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
 - whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
 - whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
@@ -585,7 +589,6 @@ The sources above do not settle these points:
   Japanese text covers both);
 - whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether "foe suffers +X damage" is halved by a staff like other fixed damage (halved here);
-- whether Pass lets Charge go through foes (it does not here);
 - whether Canto Control stops the Cantos which warp for a unit with Range 1 (it does here);
 - whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
   vein already there stays (it does here);
