@@ -153,6 +153,13 @@ const SPRING_PLUMERIA: Hero = {
   build: { dragonflowers: 5 },
   skills: {},
 }
+const DUO_PEONY: Hero = {
+  id: 'Peony',
+  heroId: 'PID_比翼ピアニー',
+  build: { boon: 'res', bane: 'hp' },
+  skills: {},
+}
+
 /** The structures are walls here: nobody goes near them. */
 const TERRAIN: Record<string, Terrain> = {
   '.': 'plain',
@@ -474,5 +481,32 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       Faye: [5, 0, 5, 0],
       Dagr: [5, 0, 5, 0],
     })
+  })
+
+  it('gives the Duo Skill of Peony to the ally who has acted, not to the one with more HP who has not', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(DUO_PEONY, 5, 4),
+        at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 3),
+        at({ ...EST, skills: {} }, 5, 6),
+      ],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Est',
+      to: { x: 5, y: 5 },
+    }).state
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Peony',
+      to: { x: 5, y: 4 },
+    }).state
+    state = engine.apply(state, { type: 'duo', unit: 'Peony' }).state
+    const [peony, catria, est] = state.units
+    expect([peony!.hp, catria!.hp, est!.hp]).toEqual([34, 40, 35])
+    expect([catria!.bonuses.atk, est!.bonuses.atk]).toEqual([0, 3])
+    expect([peony!.acted, est!.acted]).toEqual([true, false])
   })
 })

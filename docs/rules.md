@@ -522,7 +522,8 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "nearest foes within 4 spaces of both unit and target ally": the nearest ones to each of the two units;
 - "foe with the lowest Res": two equal foes both have the penalty;
 - the highest and second highest stats of an ally: when two are equal in second place, three stats are lowered;
-- an ally "from a different title than unit" has one title the unit does not have, even when they share another one.
+- an ally "from a different title than unit" has one title the unit does not have, even when they share another one;
+- the Duo Skill of Peony: Álfar Dream Duo only looks at the allies who have already acted, as in the Japanese text.
 
 ## To confirm in the game
 
