@@ -524,7 +524,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays eighteen battles about actions and turns:
+`test/in-game/actions.test.ts` replays twenty battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -577,7 +577,12 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   another skill which acts at the same moment: 6 + 3 = 9 for both;
 - "unit and allies with the 【Coax】 effect active" (Maiden of Light): the unit itself does not need the status;
 - "action without entering combat" (Lone Wolf) also counts an action which breaks a structure;
-- the forecast does not show the damage which only the first attack deals (Large War Axe): "12×2" for 22, then 12.
+- the forecast does not show the damage which only the first attack deals (Large War Axe): "12×2" for 22, then 12;
+- "a structure that a foe can destroy" (Charging Horn): in Aether Raids, the ones of the other team do not count;
+- "150% of unit's Def instead of Atk" comes before effectiveness too: both multiply (Tiki: Dragon's Progeny);
+- Petrify, "the foe with the lowest HP": two equal foes both have the penalties;
+- an effect "as combat begins" which does not stack (New Year Fang) is not added to the one of an ally (Flower of
+  Tribute): 16 and 5 deal 16.
 
 ## To confirm in the game
 
@@ -586,15 +591,11 @@ The sources above do not settle these points:
 - captain skills: whether "all allies" of Secret Maneuver includes the captain (it does here); whether what disables the
   skills of a unit, such as Feud or False Start, also disables its captain skill (it does here);
 - whether the other effects of a defensive Special also happen twice when it "triggers twice" (only its reduction here);
-- whether an effect "as combat begins" which does not stack replaces the others or is added to those without this note
-  (the highest of the two here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
-- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness (it does here, as before the weapon
-  triangle);
 - whether "unit has triggered Cadenza" stays true after the Cadenza combat, for example with another action (it does not
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
@@ -658,12 +659,11 @@ The sources above do not settle these points:
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
-- "the foe with the lowest HP": when several are equal, all of them count here, as with the lowest Spd or Res;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
-- Petrify, "the foe with the lowest HP" (or another stat): when several are equal, all of them are inflicted here;
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
-- "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
+- "a structure that a foe can destroy" (Charging Horn), outside Aether Raids: any breakable space of the map here; the
+  ice of a Divine Vein never counts;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
 - Vital Astra: the "difference between stats" is read at the start of combat here, not in combat;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;

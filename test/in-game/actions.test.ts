@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in eighteen battles.
+ * TESTED IN GAME: what happens around the actions of the units, in twenty battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1344,5 +1344,172 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(boyd.attacker).toMatchObject({ damage: 12, strikes: 2 })
     expect(boyd.sequence.map(({ damage }) => damage)).toEqual([22, 12])
     expect(boyd.defender.hpAfter).toBe(32)
+  })
+
+  it('only counts the structures which the foes can destroy', () => {
+    const pots = map()
+    pots.terrain[3]![2] = 'plain'
+    const hero = (
+      id: string,
+      heroId: string,
+      skills: UnitSetup['skills'],
+      stats: UnitSetup['stats'],
+    ) => ({ id, heroId, skills, stats })
+    let { state } = engine.createBattle({
+      map: pots,
+      aetherRaids: {
+        structures: [
+          {
+            name: 'Pots',
+            side: 'defense',
+            kind: 'ornament',
+            at: { x: 2, y: 3 },
+          },
+        ],
+      },
+      player: [
+        at(
+          hero(
+            'Gatekeeper',
+            'PID_総選挙門番',
+            { weapon: 'SID_突撃の角笛' },
+            { hp: 43, atk: 53, spd: 19, def: 45, res: 38 },
+          ),
+          0,
+          6,
+        ),
+        at(
+          hero(
+            'Tiki',
+            'PID_響心若年チキ',
+            { weapon: 'SID_古の神竜姫のブレス', special: 'SID_蛍火' },
+            { hp: 37, atk: 47, spd: 49, def: 53, res: 41 },
+          ),
+          4,
+          6,
+        ),
+        at(
+          hero(
+            'Camilla',
+            'PID_紋章カミラ',
+            { weapon: 'SID_暗き妖艶の斧' },
+            { hp: 18, atk: 28, spd: 9, def: 12, res: 6 },
+          ),
+          5,
+          6,
+        ),
+        at(
+          hero(
+            'Boyd',
+            'PID_幼少ボーレ',
+            { passivec: 'SID_歩行の鼓動3' },
+            { hp: 50, atk: 43, spd: 36, def: 31, res: 21 },
+          ),
+          3,
+          6,
+        ),
+      ],
+      enemy: [at(FAYE, 0, 1), at(NAGA, 4, 1)],
+    })
+    const moves = [
+      ['Gatekeeper', 0, 4],
+      ['Tiki', 4, 4],
+      ['Camilla', 5, 4],
+      ['Boyd', 2, 5],
+    ] as const
+    for (const [unit, x, y] of moves)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    // two allies in the area: the pots of the defenders do not make them 3
+    const horn = engine.preview(state, {
+      type: 'attack',
+      unit: 'Gatekeeper',
+      target: 'Faye',
+      to: { x: 0, y: 3 },
+    })
+    expect(horn.defender.combatStats).toMatchObject({ atk: 23, res: 27 })
+    expect(horn.attacker.damage).toBe(26)
+    expect(horn.defender.hpAfter).toBe(16)
+
+    // 150% of Def, then effective against dragons, then the weapon triangle
+    const tiki = engine.preview(state, {
+      type: 'attack',
+      unit: 'Tiki',
+      target: 'Naga',
+      to: { x: 4, y: 2 },
+    })
+    expect(tiki.attacker).toMatchObject({ damage: 91, strikes: 2 })
+    expect(tiki.sequence.map(({ damage }) => damage)).toEqual([211])
+  })
+
+  it('inflicts Petrify on two equal foes, and keeps the highest damage as combat begins', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Veld',
+          heroId: 'PID_ベルド',
+          skills: { weapon: 'SID_ストーン' },
+          stats: { hp: 43, atk: 52, spd: 26, def: 22, res: 39 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Triandra',
+          heroId: 'PID_スカビオサ2',
+          skills: { weapon: 'SID_犠牲の花', assist: 'SID_踊る' },
+          stats: { hp: 41, atk: 62, spd: 48, def: 28, res: 22 },
+          position: { x: 4, y: 6 },
+        },
+        {
+          id: 'Níðhöggr',
+          heroId: 'PID_年明ニーズヘッグ',
+          skills: { weapon: 'SID_巳年の毒の牙' },
+          stats: { hp: 53, atk: 68, spd: 18, def: 51, res: 46 },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [at(FAYE, 0, 0), at(DAGR, 2, 0), at(RAPHAEL, 5, 1)],
+    })
+    const unit = (id: string) => state.units.find((u) => u.id === id)!
+    for (const id of ['Faye', 'Dagr']) {
+      expect(unit(id).penalties).toMatchObject({ atk: 7, spd: 7 })
+      expect(unit(id).negativeStatuses).toEqual(['Gravity'])
+    }
+    expect(unit('Raphael').negativeStatuses).toEqual([])
+
+    const move = (x: number, y: number) => {
+      state = engine.apply(state, {
+        type: 'move',
+        unit: 'Níðhöggr',
+        to: { x, y },
+      }).state
+    }
+    const dance = (x: number, y: number) => {
+      state = engine.apply(state, {
+        type: 'assist',
+        unit: 'Triandra',
+        target: 'Níðhöggr',
+        to: { x, y },
+      }).state
+    }
+    move(5, 5)
+    dance(4, 5)
+    move(5, 4)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    move(5, 3)
+    dance(4, 3)
+
+    // 16 as combat begins, without the 5 of Flower of Tribute, then 44
+    const fang = engine.preview(state, {
+      type: 'attack',
+      unit: 'Níðhöggr',
+      target: 'Raphael',
+      to: { x: 5, y: 2 },
+    })
+    expect(fang.sequence.map(({ damage }) => damage)).toEqual([44])
+    expect(fang.defender.hpAfter).toBe(6)
   })
 })
