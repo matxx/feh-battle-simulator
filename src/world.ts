@@ -585,9 +585,10 @@ export class World {
     return unit.stats[stat] - unit.allyBoosts[stat] - talent
   }
 
-  private shareTitle(a: UnitState, b: UnitState): boolean {
-    const { titles } = this.hero(a)
-    return this.hero(b).titles.some((title) => titles.includes(title))
+  /** One title `unit` does not have is enough, even when they share another one (seen in game). */
+  private hasOtherTitle(ally: UnitState, unit: UnitState): boolean {
+    const { titles } = this.hero(unit)
+    return this.hero(ally).titles.some((title) => !titles.includes(title))
   }
 
   transforms(unit: UnitState): boolean {
@@ -1190,7 +1191,7 @@ export class World {
             (!condition.classes ||
               condition.classes.some((c) => isOfClass(this.hero(u), c))) &&
             (!condition.range || this.range(u) === condition.range) &&
-            !(condition.differentTitle && this.shareTitle(u, subject)) &&
+            (!condition.differentTitle || this.hasOtherTitle(u, subject)) &&
             !condition.otherThan?.some((c) => isOfClass(this.hero(u), c)) &&
             (!limit || compare(u.hp * 100, limit.op, limit.value * u.stats.hp)),
         )

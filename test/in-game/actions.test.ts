@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in four battles.
+ * TESTED IN GAME: what happens around the actions of the units, in six battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -15,6 +15,7 @@ import {
   type Position,
   type Terrain,
   type UnitSetup,
+  type UnitState,
 } from '../../src/index.js'
 import { defaultPaths, loadDatabase } from '../../src/node.js'
 
@@ -130,6 +131,28 @@ const KYLE: Hero = {
   skills: { weapon: 'SID_鉄の槍', passiveb: 'SID_攻撃守備の干渉3' },
 }
 
+const ROBIN: Hero = {
+  id: 'Robin',
+  heroId: 'PID_伝承ルフレ男',
+  skills: { weapon: 'SID_神軍師の書' },
+}
+const LUCINA: Hero = {
+  id: 'Lucina',
+  heroId: 'PID_紋章ルキナ',
+  skills: { assist: 'SID_入れ替え' },
+}
+const ASKR: Hero = {
+  id: 'Askr',
+  heroId: 'PID_比翼アスク',
+  build: { boon: 'res', bane: 'hp' },
+  skills: { passivec: 'SID_みんなが繋がる世界' },
+}
+const SPRING_PLUMERIA: Hero = {
+  id: 'Plumeria',
+  heroId: 'PID_双界プルメリア',
+  build: { dragonflowers: 5 },
+  skills: {},
+}
 /** The structures are walls here: nobody goes near them. */
 const TERRAIN: Record<string, Terrain> = {
   '.': 'plain',
@@ -377,5 +400,79 @@ describe.skipIf(!available)('TESTED IN GAME: the end of actions', () => {
       { x: 5, y: 1 },
     ])
     expect(after.units[2]!.penalties).toMatchObject({ atk: 6, def: 6 })
+  })
+})
+
+describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
+  const penalties = (units: UnitState[]) =>
+    Object.fromEntries(
+      units.map(({ id, penalties: { atk, spd, def, res } }) => [
+        id,
+        [atk, spd, def, res],
+      ]),
+    )
+
+  it("lowers the two equal second highest stats with Master's Tactics, then gives Snag to the foes nearest to each unit", () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        at(ROBIN, 1, 6),
+        // 38 Atk - 15 = 23 Res
+        at({ ...CATRIA, skills: { weapon: 'SID_エルサンダー' } }, 2, 6),
+        at(KYLE, 4, 6),
+        at(LUCINA, 5, 6),
+      ],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    expect(Object.values(state.units[1]!.stats)).toEqual([40, 38, 35, 14, 23])
+    expect(penalties(state.units)).toEqual({
+      Robin: [4, 4, 4, 4],
+      Catria: [6, 6, 0, 6],
+      Kyle: [0, 0, 0, 0],
+      Lucina: [0, 0, 0, 0],
+      Faye: [3, 3, 3, 3],
+      Dagr: [3, 3, 3, 3],
+    })
+    state = engine.apply(state, {
+      type: 'move',
+      unit: 'Kyle',
+      to: { x: 4, y: 4 },
+    }).state
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Lucina',
+      target: 'Kyle',
+      to: { x: 5, y: 4 },
+    }).state
+    // Faye is 3 spaces from Kyle and 4 from Lucina, Dagr 4 from Lucina
+    expect(penalties(state.units.slice(4))).toEqual({
+      Faye: [6, 3, 6, 3],
+      Dagr: [6, 3, 6, 3],
+    })
+  })
+
+  it('counts an ally from two games, one of them the game of the unit, as from a different title', () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at(ASKR, 1, 6), at(SPRING_PLUMERIA, 2, 6), at(EST, 5, 6)],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    const both = ['Resonance: Blades', 'Resonance: Shields']
+    expect(
+      state.units.slice(0, 3).map((u) => [...u.positiveStatuses].sort()),
+    ).toEqual([both, both, []])
+  })
+
+  it("inflicts the penalties of Huginn's Egg on the two foes with the lowest Res", () => {
+    const { state } = engine.createBattle({
+      map: map(),
+      player: [at({ ...CATRIA, skills: { weapon: 'SID_フギンの魔卵' } }, 5, 6)],
+      enemy: [at(FAYE, 5, 1), at(DAGR, 3, 1)],
+    })
+    expect(state.units.slice(1).map((u) => u.stats.res)).toEqual([31, 31])
+    expect(penalties(state.units.slice(1))).toEqual({
+      Faye: [5, 0, 5, 0],
+      Dagr: [5, 0, 5, 0],
+    })
   })
 })

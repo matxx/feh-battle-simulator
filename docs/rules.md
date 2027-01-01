@@ -507,7 +507,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays four battles about actions and turns:
+`test/in-game/actions.test.ts` replays six battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -518,7 +518,11 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - "foe with the highest Res": two equal foes both have the penalty;
 - a Style which "cannot be used for two turns" is back two turns later: the turns 1 and 3;
 - Charge does not go through a foe, even with Pass;
-- "within X spaces of both unit and target ally" (Snag 3): around either unit, not around the two at once.
+- "within X spaces of both unit and target ally" (Snag 3): around either unit, not around the two at once;
+- "nearest foes within 4 spaces of both unit and target ally": the nearest ones to each of the two units;
+- "foe with the lowest Res": two equal foes both have the penalty;
+- the highest and second highest stats of an ally: when two are equal in second place, three stats are lowered;
+- an ally "from a different title than unit" has one title the unit does not have, even when they share another one.
 
 ## To confirm in the game
 
@@ -601,15 +605,13 @@ The sources above do not settle these points:
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
-- whether an ally "from a different title than unit" has no title in common with unit (so here), or only one title which
-  unit does not have;
+- whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
   count here, read from the space of the ally);
 - movements after combat when the units are neither in a row nor in a column ("1 space away" does nothing here);
 - whether a change of stats after "…, and also, if unit's Spd > foe's Spd" reads the stats from before the combat (so
   here) or those in combat, as the other effects do;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
-- the highest and second highest stats of an ally when some are equal (all those equal to them are lowered here);
 - "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
   after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
@@ -647,8 +649,6 @@ The sources above do not settle these points:
 - Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
 - En Garde: it also stops the damage the unit would take from its own skills here;
-- "nearest foes within 4 spaces of both unit and target ally" (Spd/Def Snag 4): the nearest ones to each of the two units
-  here, as in the Japanese text, not the nearest ones to the pair;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
 - "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;
