@@ -423,3 +423,30 @@ it('gives another action after combat, once per turn', () => {
   expect(get(first, 'a').acted).toBe(false)
   expect(get(engine.apply(first, attack).state, 'a').acted).toBe(true)
 })
+
+it('another action from an Assist, "not again for 2 turns after triggering"', () => {
+  const shield = assist([], {
+    clauses: [
+      {
+        if: { type: 'turn', op: '≥', value: 2 },
+        effects: [again('unit')],
+        uses: 1,
+        uses_per: 'three_turns',
+      },
+    ],
+  })
+  let state = start([unit('a', 2, 2, { assist: shield }), unit('b', 2, 3)])
+  const turns: number[] = []
+  while (state.turn < 7) {
+    const { turn } = state
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'a',
+      target: 'b',
+    }).state
+    if (!get(state, 'a').acted) turns.push(turn)
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+  }
+  expect(turns).toEqual([2, 5])
+})

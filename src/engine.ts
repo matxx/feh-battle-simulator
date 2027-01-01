@@ -904,6 +904,7 @@ export function createEngine(db: Database): Engine {
           (r) =>
             r.when === when &&
             !isFalseStart(w, unit, r) &&
+            !w.isSpent(r, unit) &&
             (!only || only.includes(r.effect.type)),
         )
       return [
