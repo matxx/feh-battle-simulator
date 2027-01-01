@@ -288,6 +288,7 @@ say ＨＰ減少量, the amount of HP lost.
   counter follow-up before the follow-up (seen in game); Desperation puts the follow-up right after the first attack;
   "disables skills that change attack priority" cancels both.
 - "Attacks twice" doubles each attack. "First attack" then covers both strikes, also in "unit's first attack deals damage".
+  In "reduces damage from foe's first attack", it does so only when the text says it.
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
 - [Potent Follow](https://feheroes.fandom.com/wiki/Potent_Follow): one more strike right after the follow-up, or in its
@@ -524,7 +525,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays twenty-eight battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -598,7 +599,14 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   comes before the damage reductions of the foe (Bonfire against Close Call 3);
 - "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): the Spd+4 of an ally (Spur Spd 3)
   counts;
-- an area-of-effect Special leaves the ice in its area.
+- an area-of-effect Special leaves the ice in its area;
+- Foresight Snare leaves nothing of the cancelled attack: no area-of-effect Special, and no Canto;
+- "allies closest to the bottom of the map within 3 columns" (New Year's Fan): the lowest ones among those in the columns;
+- "boosts Special damage by X" (Emblem Sigurd) also counts for an area-of-effect Special, unless the text excludes them;
+- En Garde also stops the damage which the unit takes from its own skills (Fury 3);
+- the unit which used Savior is still in the space of its ally for the effects after combat (Savage Blow 3);
+- "reduces damage from foe's first attack" only reduces the first strike of "attacks twice" (Counter Roar 3), unless the
+  text adds that "it means the first and second strikes". The Japanese texts make the same difference.
 
 ## To confirm in the game
 
@@ -632,7 +640,8 @@ The sources above do not settle these points:
   the end of the damage (it does here);
 - the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
-- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
+- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the first one:
+  the last one does not count (Counter Roar 3, in game);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
@@ -657,7 +666,6 @@ The sources above do not settle these points:
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
 - the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
-- that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
@@ -684,10 +692,9 @@ The sources above do not settle these points:
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
-- Foresight Snare: no Canto and no "after unit acts" effect after the cancelled attack here, its area-of-effect Special
-  does not trigger, and a skill which protects the action of the unit does not prevent it;
+- Foresight Snare: no "after unit acts" effect after the cancelled attack here, and a skill which protects the action of
+  the unit does not prevent it;
 - Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
-- En Garde: it also stops the damage the unit would take from its own skills here;
 - an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
 - "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;

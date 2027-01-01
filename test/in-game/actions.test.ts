@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in twenty-eight battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -1941,5 +1941,192 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     state = engine.apply(state, attack).state
     expect(state.units.find((u) => u.id === 'Ophelia')!.cooldown).toBe(2)
     expect(ice()).toEqual(seen)
+  })
+
+  it('leaves nothing of an attack cancelled by Foresight Snare', () => {
+    // for the engine, the bottom of the map is the row 0: this battle is upside down
+    const up = (x: number, y: number) => ({ x, y: 7 - y })
+    const field = map()
+    field.terrain.reverse()
+    const hero = (
+      id: string,
+      heroId: string,
+      skills: UnitSetup['skills'],
+      [hp, atk, spd, def, res]: [number, number, number, number, number],
+      x: number,
+      y: number,
+    ): UnitSetup => ({
+      id,
+      heroId,
+      skills,
+      stats: { hp, atk, spd, def, res },
+      position: up(x, y),
+    })
+    let { state } = engine.createBattle({
+      map: field,
+      aetherRaids: { structures: [] },
+      player: [
+        {
+          ...hero(
+            'Ophelia',
+            'PID_オフェリア',
+            { weapon: 'SID_魔書ミステルトィン', special: 'SID_砕光' },
+            [42, 54, 40, 22, 26],
+            4,
+            6,
+          ),
+          build: { engage: { hero: 'PID_紋章シグルド', merges: 2 } },
+        },
+        hero('Nergal', 'PID_闇ネルガル', {}, [46, 53, 16, 39, 43], 3, 6),
+        hero(
+          'Est',
+          'PID_春祭エスト',
+          { weapon: 'SID_サンダー', passivea: 'SID_獅子奮迅3' },
+          [35, 45, 38, 23, 29],
+          0,
+          6,
+        ),
+        hero(
+          'Medeus',
+          'PID_神階メディウス',
+          { weapon: 'SID_暗黒地竜のブレス' },
+          [40, 63, 18, 38, 43],
+          1,
+          6,
+        ),
+      ],
+      enemy: [
+        hero(
+          'Heimdallr',
+          'PID_年明ヘイムダル',
+          { weapon: 'SID_一年の計の扇子' },
+          [41, 63, 16, 30, 49],
+          4,
+          0,
+        ),
+        { ...FAYE, position: up(4, 1) },
+        { ...RAPHAEL, skills: {}, position: up(0, 1) },
+      ],
+    })
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    // Raphael is as low, outside the 3 columns
+    expect(find('Faye').positiveStatuses).toEqual(['Foresight Snare'])
+    expect(find('Raphael').positiveStatuses).toEqual([])
+
+    for (const [unit, x, y] of [
+      ['Est', 0, 4],
+      ['Medeus', 0, 5],
+    ] as const)
+      state = engine.apply(state, { type: 'move', unit, to: up(x, y) }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+    state = engine.apply(state, { type: 'end_phase' }).state
+
+    const light = {
+      type: 'attack',
+      unit: 'Ophelia',
+      target: 'Faye',
+      to: up(4, 3),
+    } as const
+    // 23, and 3 spaces × 2 from Emblem Sigurd
+    const forecast = engine.preview(state, light)
+    expect(forecast.attacker.aoeDamage).toBe(29)
+    expect(forecast.sequence.map(({ damage }) => damage)).toEqual([18])
+    state = engine.apply(state, light).state
+    expect(find('Faye')).toMatchObject({ hp: 42, positiveStatuses: [] })
+    expect(find('Ophelia')).toMatchObject({ cooldown: 0, acted: true })
+    expect(find('Ophelia').negativeStatuses).toEqual([
+      'Isolation',
+      'Unit cannot counterattack',
+    ])
+    expect(state.canto).toBeNull()
+
+    // En Garde stops the damage of her own Fury
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Est',
+      target: 'Raphael',
+      to: up(0, 3),
+    }).state
+    expect(find('Raphael').hp).toBe(56)
+    expect(find('Est').hp).toBe(35)
+  })
+
+  it('keeps the savior in the space of its ally for the effects after combat', () => {
+    let { state } = engine.createBattle({
+      map: map(),
+      player: [
+        {
+          id: 'Luke',
+          heroId: 'PID_ルーク',
+          skills: { weapon: 'SID_勇者の剣＋', special: 'SID_緋炎' },
+          stats: { hp: 46, atk: 42, spd: 19, def: 30, res: 20 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Camilla of Revelation',
+          heroId: 'PID_紋章カミラ',
+          skills: { weapon: 'SID_暗き妖艶の斧' },
+          stats: { hp: 18, atk: 28, spd: 9, def: 12, res: 6 },
+          position: { x: 1, y: 6 },
+        },
+        {
+          id: 'Camilla',
+          heroId: 'PID_伝承カミラ',
+          skills: { weapon: 'SID_レクスカリバー', passivec: 'SID_死の吐息3' },
+          stats: { hp: 43, atk: 51, spd: 46, def: 22, res: 25 },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Corrin',
+          heroId: 'PID_総選挙カムイ女',
+          skills: { weapon: 'SID_火炎のブレス', passiveb: 'SID_反撃の咆哮3' },
+          stats: { hp: 42, atk: 48, spd: 43, def: 37, res: 44 },
+          position: { x: 0, y: 1 },
+        },
+        {
+          id: 'Fjorm',
+          heroId: 'PID_比翼フィヨルム',
+          skills: { passivec: 'SID_刃の護り手・遠間3' },
+          stats: { hp: 43, atk: 42, spd: 47, def: 35, res: 40 },
+          position: { x: 3, y: 1 },
+        },
+        at(FAYE, 5, 1),
+        { ...at(RAPHAEL, 5, 0), skills: {} },
+      ],
+    })
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+    for (const [unit, x, y] of [
+      ['Luke', 0, 5],
+      ['Camilla', 5, 4],
+    ] as const)
+      state = engine.apply(state, { type: 'move', unit, to: { x, y } }).state
+    nextTurn()
+    state = engine.apply(state, {
+      type: 'attack',
+      unit: 'Camilla',
+      target: 'Faye',
+      to: { x: 5, y: 3 },
+    }).state
+    // Savage Blow: Raphael is near the space of Faye, and far from the one of Fjorm
+    expect(
+      Object.fromEntries(state.units.map(({ id, hp }) => [id, hp])),
+    ).toMatchObject({ Corrin: 42, Fjorm: 22, Faye: 42, Raphael: 59 })
+    nextTurn()
+
+    // Counter Roar 3 reduces the first strike only, and gives back 30% of it
+    const roar = engine.preview(state, {
+      type: 'attack',
+      unit: 'Luke',
+      target: 'Corrin',
+      to: { x: 0, y: 2 },
+    })
+    expect(roar.sequence.map(({ damage }) => damage)).toEqual([25, 11, 30, 22])
+    expect(roar.attacker).toMatchObject({ hpAfter: 0, damage: 11, strikes: 2 })
+    expect(roar.defender).toMatchObject({ hpAfter: 6, damage: 22, strikes: 2 })
   })
 })
