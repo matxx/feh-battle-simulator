@@ -460,7 +460,10 @@ export interface VeinArea {
 
 export type Strikes =
   | 'all'
+  /** The first attack, with both strikes of "attacks twice". */
   | 'first'
+  /** Only the first strike, even of "attacks twice". */
+  | 'first_strike'
   | 'follow_up'
   | 'second_onward'
   /** The second strike of "attacks twice", in the first attack. */
@@ -664,6 +667,8 @@ export type Effect =
       potentFollow?: boolean
       /** Only the damage of the Special before combat. */
       areaOnly?: boolean
+      /** When the Special triggers, "excluding area-of-effect Specials". */
+      notArea?: true
     }
   | { type: 'ignore_reduction'; strikes?: 'follow_up' }
   | { type: 'pierce_reduction'; percent: Value }
@@ -1514,6 +1519,9 @@ const HARMLESS_NOTES = [
 const NOT_AREA = /^excluding area-of-effect Specials$/i
 /** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
 const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
+/** The newer texts say it; without it, "foe's first attack" is the first strike only. */
+const BOTH_STRIKES =
+  /for effects that grant \\"unit attacks twice,\\" it means the first and second strikes/i
 const ALONE =
   /does not stack with other "deals X damage as combat begins" effects/i
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
@@ -2869,6 +2877,8 @@ class Compiler {
           ...(node.on === 'first_follow_up' && { firstFollowUp: true }),
           ...(node.on === 'potent_follow' && { potentFollow: true }),
           ...(node.on === 'area_special' && { areaOnly: true }),
+          ...(ctx.when === 'on_special' &&
+            (ctx.notArea || noted(node, NOT_AREA)) && { notArea: true }),
         })
       }
 
@@ -3409,7 +3419,10 @@ class Compiler {
         ? { type: 'special_shield', percent, ...(anyRange && { anyRange }) }
         : null
     }
-    const strikes: Strikes | undefined = node.strikes
+    const strikes: Strikes | undefined =
+      node.strikes === 'first' && !BOTH_STRIKES.test(JSON.stringify(this.input))
+        ? 'first_strike'
+        : node.strikes
     if (!strikes || node.strikes === 'adjacent') return null
     // "foe's next attack" from the moment the condition is met, so many times
     if (strikes === 'next' && !ctx.uses && !node.after) return null

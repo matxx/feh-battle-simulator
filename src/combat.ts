@@ -590,6 +590,10 @@ class Combat {
       if (effect.specialOnly || effect.areaOnly || effect.value.aoe)
         fixed += this.whole(effect.value, a)
     }
+    // "boosts Special damage by X", from another skill
+    for (const { rule, effect } of this.effects(a, 'damage', 'on_special'))
+      if (rule.skillId !== a.unit.skills.special && !effect.notArea)
+        fixed += Math.max(0, this.whole(effect.value, a))
     const reductions = this.effects(d, 'reduce')
       .map(({ effect }) => effect)
       .filter((effect) => effect.aoe)
@@ -1389,6 +1393,11 @@ class Combat {
       if (effect.fromSpecial && !special) continue
       if (effect.afterSpecial && !to.afterSpecial.foe) continue
       if (effect.strikes === 'first' && kind !== 'first') continue
+      if (
+        effect.strikes === 'first_strike' &&
+        (kind !== 'first' || by.strikes > 0)
+      )
+        continue
       if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
       if (effect.strikes === 'second_onward' && by.strikes === 0) continue
       if (
