@@ -734,6 +734,7 @@ class Combat {
         stats[stat] = Math.max(
           0,
           f.unit.stats[stat] +
+            world.transformation(f.unit, stat) +
             bonuses[stat] -
             penalties[stat] +
             changes.get(f)![stat] +

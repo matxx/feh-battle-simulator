@@ -913,6 +913,8 @@ export type Effect =
   | { type: 'destroy_structure'; structure: string }
   /** Without the condition to transform. */
   | { type: 'always_transform' }
+  /** Shown on the map, as a part of the stats: not a bonus. */
+  | { type: 'transformed_stats'; stats: CombatStat[]; value: number }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
   | { type: 'special_damage_percent'; percent: number }
@@ -3327,6 +3329,21 @@ class Compiler {
       )
       if (!value || item.stats.includes('hp')) return null
       const formula = typeof item.value === 'object'
+      if (
+        isTransformation(item, conditions) &&
+        node.type === 'grant' &&
+        to.who === 'unit'
+      ) {
+        effects.push({
+          effect: {
+            type: 'transformed_stats',
+            stats: item.stats,
+            value: item.value,
+          },
+          when: 'passive',
+        })
+        continue
+      }
       if (item.type === 'stat_change') {
         effects.push({
           effect: {
@@ -3746,6 +3763,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'permanent_stats':
     case 'max_cooldown':
     case 'special_aoe':
+    case 'transformed_stats':
       return when === 'passive'
     case 'neutralize':
       return when === (effect.what === 'panic' ? 'passive' : 'combat')
@@ -4212,6 +4230,15 @@ function hasLimit(node: Node): boolean {
 function hasNoStack(node: Node): boolean {
   return (node.notes ?? []).some((n: Node) => n.type === 'no_stack')
 }
+
+/** "If unit transforms, grants Atk+2": the one change which every transformed beast has. */
+const isTransformation = (item: Node, conditions: Node[]): boolean =>
+  item.type === 'stat_change' &&
+  item.value === 2 &&
+  item.stats.length === 1 &&
+  item.stats[0] === 'atk' &&
+  conditions.length === 1 &&
+  conditions[0]!.type === 'transforms'
 
 const ALLIES = ['allies', 'support_partner', 'partner_or_ally']
 

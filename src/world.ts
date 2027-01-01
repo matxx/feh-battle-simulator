@@ -558,11 +558,28 @@ export class World {
     }
   }
 
+  /** The Atk+2 of a transformed beast, which the game shows with its stats. */
+  transformation(unit: UnitState, stat: CombatStat): number {
+    if (!unit.transformed) return 0
+    return this.rules(unit).reduce(
+      (sum, { effect, group }) =>
+        !group &&
+        effect.type === 'transformed_stats' &&
+        effect.stats.includes(stat)
+          ? sum + effect.value
+          : sum,
+      0,
+    )
+  }
+
   visibleStats(unit: UnitState): CombatStats {
     const value = (stat: CombatStat) =>
       Math.max(
         0,
-        unit.stats[stat] + this.bonus(unit, stat) - unit.penalties[stat],
+        unit.stats[stat] +
+          this.transformation(unit, stat) +
+          this.bonus(unit, stat) -
+          unit.penalties[stat],
       )
     return {
       atk: value('atk'),
