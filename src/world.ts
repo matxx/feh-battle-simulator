@@ -1570,8 +1570,7 @@ export class World {
         if (special.special !== 'none')
           return (
             special.special === 'offensive' ||
-            // before a combat, the area-of-effect Specials count too
-            (!combat && special.special === 'aoe') ||
+            (special.special === 'aoe' && !condition.notArea) ||
             (condition.who === 'unit_or_foe' && special.special === 'defensive')
           )
         // Miracle; otherwise a Special which is not understood

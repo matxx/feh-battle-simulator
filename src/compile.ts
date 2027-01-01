@@ -423,6 +423,8 @@ export type Condition =
   | {
       type: 'can_trigger_special'
       who: Side | 'unit_or_foe'
+      /** "Excluding area-of-effect Specials". */
+      notArea?: true
       /** The Special which reduces the damage of the foe's attacks. */
       on?: 'defense'
     }
@@ -4245,6 +4247,16 @@ function readInCombat(node: Node): Node {
     : node
 }
 
+const noted = (node: Node, pattern: RegExp): boolean =>
+  (node.notes ?? []).some((n: Node | string) =>
+    pattern.test(typeof n === 'string' ? n : (n.text ?? '')),
+  )
+
+const withoutAreaSpecials = (node: Node): Node =>
+  node.type === 'can_trigger_special'
+    ? { ...node, notes: ['excluding area-of-effect Specials'] }
+    : node
+
 function condition(
   node: Node,
   visible: boolean,
@@ -4257,6 +4269,9 @@ function condition(
     )
     if (texts.some((t) => !HARMLESS_NOTES.some((p) => p.test(t))))
       return unknown
+    // the note of a whole condition is about the one on the Special
+    if (node.all && texts.some((t) => NOT_AREA.test(t)))
+      node = { ...node, all: node.all.map(withoutAreaSpecials) }
   }
   if (node.any) {
     const items = (node.any as Node[]).map((n) => condition(n, visible, reader))
@@ -4292,7 +4307,12 @@ function condition(
       return isSide(who) ? { type: node.type, who } : unknown
     case 'can_trigger_special':
       return isSide(who) || who === 'unit_or_foe'
-        ? { type: node.type, who, ...(node.on && { on: node.on }) }
+        ? {
+            type: node.type,
+            who,
+            ...(node.on && { on: node.on }),
+            ...(noted(node, NOT_AREA) && { notArea: true }),
+          }
         : unknown
     case 'first_special':
       return isSide(who)
