@@ -437,7 +437,7 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   (game files). A skill about "defensive structures" does not count the ones which are destroyed.
 - A [trap](https://feheroes.fandom.com/wiki/Traps) triggers when a raider ends a movement on it: its own, or the one an
   Assist, a combat or a skill makes it do, once all the movements are over. A defender never triggers it.
-  - Its action ends, without attack, Assist, Canto or "after unit acts" effect. An ally moved by an Assist has the effect
+  - Its action ends, without attack, Assist or Canto, but the effects "after unit acts" trigger (seen in game). An ally moved by an Assist has the effect
     of the trap, but can still act (seen in game). A trap works once.
   - Bolt Trap: damage to both teams within 3 spaces, 1 HP is left. Heavy Trap: Gravity on both teams within 2 spaces,
     with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65, but it is
@@ -528,7 +528,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty-nine battles about actions and turns:
+`test/in-game/actions.test.ts` replays forty-two battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -633,7 +633,12 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - the forecast shows the HP lost for the strike which a unit survives with 1 HP: "32 → 7" for 40 HP;
 - a raider moved onto a trap by an Assist can still act. With Heavy Trap it moves 1 space in this action, not in the one
   of the next turn, unlike an ally nearby which had already acted;
-- a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped.
+- a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped;
+- the effects "after unit acts" trigger after an action ended by a trap (Gróa);
+- Heavy Trap: a raider which walks onto it still moves 1 space on its next turn;
+- a hero called while a raider stands on the Calling Circle comes on the space above it, rather than on the one to its
+  right;
+- the other action of a called hero comes before its Canto, and a trap leaves it.
 
 ## To confirm in the game
 
@@ -657,9 +662,6 @@ The sources above do not settle these points:
   here);
 - whether a Shrine lowers the stats of all the foes with the same highest total (it does here), and whether this total
   has the bonuses and penalties shown on the map (it does here);
-- whether the other action of a hero called by a Calling Circle comes before Canto (it does here), and whether a trap
-  leaves it (it does here);
-- which free space a called hero takes when several are as near of the Calling Circle;
 - whether a Fortress gives stats when the other team has none (it does not here);
 - whether Share Spoils+ is counted for each team (it is here);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
@@ -733,7 +735,7 @@ The sources above do not settle these points:
 - the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
   the traps, resources and ornaments do not;
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
-- Heavy Trap: the Gravity it inflicts on the raider which triggers it lasts through its next action here, not only
-  through the one it has just cancelled;
+- the effects "after unit acts" when the trap is reached with Canto, or by the movement of an Assist or a combat of the
+  unit: they trigger here, as when it walks onto it;
 - a raider moved onto a trap by the combat of an ally, or by a Duo or Harmonized Skill: it can still act here, as with an
   Assist, unless it used this skill itself.

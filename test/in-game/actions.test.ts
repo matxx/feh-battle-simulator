@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty-nine battles.
+ * TESTED IN GAME: what happens around the actions of the units, in forty-two battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2854,5 +2854,126 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     move('Raphael', 0, 3)
     // the trap is not there anymore
     expect(move('Mareeta', 0, 4)).toEqual([])
+  })
+
+  describe('a hero called by a Calling Circle', () => {
+    // Gullveig walks onto the Heavy Trap, or waits; Rune stands on the circle
+    const thirdTurn = (trapped: boolean) => {
+      const field = map()
+      field.terrain[4]![3] = 'plain' // under the fountain
+      field.terrain[7]![3] = 'plain' // under the circle
+      let { state } = engine.createBattle({
+        map: field,
+        seasons: ['Light'],
+        aetherRaids: {
+          structures: [
+            {
+              name: 'Fountain',
+              side: 'defense',
+              kind: 'ornament',
+              at: { x: 3, y: 4 },
+            },
+            {
+              name: 'Calling Circle (O)',
+              side: 'offense',
+              at: { x: 3, y: 7 },
+            },
+          ],
+          traps: [
+            { kind: 'Heavy', level: 5, at: { x: 4, y: 4 } },
+            { kind: 'Hex', level: 6, at: { x: 4, y: 5 } },
+          ],
+          reinforcements: {
+            offense: {
+              id: 'Gróa',
+              heroId: 'PID_グロア味方',
+              skills: { weapon: 'SID_グロア' },
+            },
+          },
+        },
+        player: [
+          {
+            id: 'Gullveig',
+            heroId: 'PID_グルヴェイグ味方',
+            skills: {},
+            stats: { hp: 38, atk: 46, spd: 50, def: 27, res: 18 },
+            position: { x: 4, y: 6 },
+          },
+          {
+            id: 'Rune',
+            heroId: 'PID_ルーン',
+            skills: {},
+            stats: { hp: 48, atk: 52, spd: 39, def: 25, res: 56 },
+            position: { x: 3, y: 6 },
+          },
+        ],
+        enemy: [at(FAYE, 3, 1), at({ ...DAGR, skills: {} }, 5, 1)],
+      })
+      const nextTurn = () => {
+        state = engine.apply(state, { type: 'end_phase' }).state
+        state = engine.apply(state, { type: 'end_phase' }).state
+      }
+      const move = (unit: string, x: number, y: number) => {
+        const action = { type: 'move', unit, to: { x, y } } as const
+        state = engine.apply(state, action).state
+      }
+      if (trapped) move('Gullveig', 4, 4)
+      move('Rune', 3, 7)
+      nextTurn()
+      const second = state
+      nextTurn()
+      return { second, third: state }
+    }
+    const find = (state: { units: UnitState[] }, id: string) =>
+      state.units.find((u) => u.id === id)!
+    const weakened = {
+      penalties: { atk: 0, spd: 7, def: 0, res: 7 },
+      negativeStatuses: expect.arrayContaining(['Exposure']),
+    }
+
+    it('comes next to a taken circle, and Heavy Trap lasts one more turn', () => {
+      const { second, third } = thirdTurn(true)
+      expect(find(second, 'Gullveig').negativeStatuses).toEqual(['Gravity'])
+      expect(
+        keys(engine.reach(second, 'Gullveig').moves.map(({ to }) => to)),
+      ).toEqual(['4,3', '4,4', '4,5', '5,4'])
+      expect(find(third, 'Gullveig').negativeStatuses).toEqual([])
+      expect(find(third, 'Gróa').position).toEqual({ x: 3, y: 6 })
+    })
+
+    it.each([
+      [true, { x: 3, y: 6 }],
+      [false, { x: 2, y: 5 }],
+    ])('has its other action before Canto', (trapped, to) => {
+      const { state } = engine.apply(thirdTurn(trapped).third, {
+        type: 'break',
+        unit: 'Gróa',
+        at: { x: 3, y: 4 },
+        to,
+      })
+      expect(state.canto).toBeNull()
+      expect(find(state, 'Gróa')).toMatchObject({ acted: false, position: to })
+      for (const foe of ['Faye', 'Dagr'])
+        expect(find(state, foe)).toMatchObject(weakened)
+    })
+
+    it('keeps its other action on a trap, which triggers the effects "after unit acts"', () => {
+      const to = { x: 4, y: 5 }
+      const { state, events } = engine.apply(thirdTurn(true).third, {
+        type: 'move',
+        unit: 'Gróa',
+        to,
+      })
+      expect(events).toContainEqual({
+        type: 'trap',
+        unit: 'Gróa',
+        at: to,
+        kind: 'Hex',
+        result: 'triggered',
+      })
+      expect(find(state, 'Gróa').acted).toBe(false)
+      for (const foe of ['Faye', 'Dagr'])
+        expect(find(state, foe)).toMatchObject(weakened)
+    })
   })
 })
