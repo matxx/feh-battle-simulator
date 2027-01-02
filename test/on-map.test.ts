@@ -12,7 +12,7 @@ const keyword = (name: string) => ({
 })
 const again = (who: string) => ({ type: 'another_action', target: { who } })
 const once = {
-  notes: [{ type: 'text', text: 'once per turn' }],
+  notes: [{ type: 'reminder', text: 'once per turn' }],
   uses: 1,
   uses_per: 'turn',
 }

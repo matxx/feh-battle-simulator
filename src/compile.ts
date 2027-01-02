@@ -1231,274 +1231,17 @@ type NoteType =
   | 'no_stack_precombat_damage'
   | 'only_if_can_attack'
   | 'after_special_combat'
+  /** Nothing to do: an explanation, a rule of the game, or what the node has as data. */
+  | 'reminder'
 
 type Note = Node | string
 
 const hasNote = (notes: Note[] | undefined, type: NoteType): boolean =>
   (notes ?? []).some((note) => typeof note !== 'string' && note.type === type)
 
-/** What is left to read of a note: nothing once it is typed. */
-const textOf = (note: Note): string =>
-  typeof note === 'string' ? note : note.type === 'text' ? note.text : ''
-
-const HARMLESS_NOTES = [
-  // Canto reads the HP once the combat is over
-  /^also activates if conditions are met due to effects after combat$/,
-  /^Skill cannot be inherited$/i,
-  // the in-combat stat is read, which a Special does not change
-  /^Ignores reductions to (Def|Res) from Special skills( like .+)?$/i,
-  // the maximum cooldown is 0 without a Special
-  /^minimum penalty of 1; if unit does not have a Special skill, penalty = 1$/,
-  /^if unit does not have a Special skill, penalty = 1$/,
-  /^minimum penalty of 1$/,
-  // the nearest allies: the highest value of each stat
-  /^if multiple allies meet the above conditions, only highest value applied$/,
-  /^stacks with other damage reduction effects, like that from ?【Deep Star】$/,
-  // read as data by the parser
-  /^excludes warp spaces in Rival Domains$/,
-  // read as data, or always so here
-  /^once per map$/,
-  /^If a Divine Vein effect is applied, destroyed, and neutralized at the same time, application, destruction, and neutralization of the effect are processed in order$/,
-  /^((this effect|effects that can trigger on turn 2( onward)?) )?(will )?not (trigger )?again for 2 turns after triggering$/i,
-  /^once per turn on player phase and enemy phase$/,
-  /^once per turn for the entire map$/,
-  /^only twice per turn for player's whole team$/,
-  // a trap ends the action: nothing comes after
-  /^does not trigger when affected by effects of traps in Aether Raids during Canto$/,
-  // Share Spoils comes before the others
-  /^this effect has priority over other similar effects/i,
-  /^if this status and Share Spoils are both active at the same time, they are both treated as having been triggered$/,
-  /^other similar effects aside from Share Spoils are treated as not having triggered$/,
-  /^in such cases, these other similar effects are treated as not having triggered$/,
-  /^effect only triggers for player's team once per map$/,
-  /^when this effect triggers, other similar effects granted to allies are considered triggered and vice-versa$/,
-  /^does not prevent effects that designate a specific status to be canceled$/,
-  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/,
-  /^includes effects such as the "once per combat" from Armored Floe and "twice per combat" from Armored Ice Cap$/,
-  /^does not include damage reductions for the "first attack," etc$/,
-  /^rounded down$/,
-  /^triggers only when X ≥ 1$/,
-  /^excluding when deployed as a cohort using Pair Up$/,
-  /^including when (unit|unit or ally|they) attacks? twice or performs? a follow-up attack$/,
-  /^does not affect skill effects that trigger based on attribute/i,
-  /^Effect only active if team includes three or fewer Mythic Heroes, including unit$/,
-  /^Stacks with effects of skills like Sol$/i,
-  /^"max HP before entering battle" means unit's max HP excluding HP increases from/,
-  /^effects that reduce damage during combat do not apply$/,
-  /^excluding certain foes, such as Røkkr$/,
-  /^effects do not stack even if ally conditions overlap$/,
-  /^for staff Assist skills, stat value is determined after Assist skill is used$/,
-  // read as data, or always so here
-  /^(once|twice) per combat, excluding area-of-effect Specials$/,
-  /^resets at end of combat$/i,
-  /^excluding guaranteed or prevented follow-ups$/,
-  /^calculates each stat independently$/,
-  /^does not stack with (other )?non-Special effects that allow unit to survive with 1 HP if foe's attack would reduce (unit's )?HP to 0$/i,
-  /^Special cooldown charge granted even if foe's attack deals 0 damage$/i,
-  /^unless space is impassable terrain$/,
-  /^cannot exceed the foe's maximum Special cooldown$/,
-  // Feud disables the skill itself
-  /^when an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
-  // Assists: always so here
-  /^if another effect that grants action to (unit|ally) has been activated at the same time, this effect is also considered to have been triggered$/,
-  /^Additional action granted( and Isolation inflicted)? once per turn only$/,
-  /^Neither can go above their max HP$/,
-  /^if any$/,
-  // Duo Skills: read as data, or always so here
-  /^Allies with Sing or Dance can be granted this effect as well$/,
-  /^If multiple (units|allies) meet the (above )?conditions, effect will not trigger$/,
-  /^Unit can move 1 extra space even if adjacent ally is not a flying ally$/,
-  /^neutralizes the first applicable ?【Bonus】 ?effects on foe's list of active effects$/,
-  /^Does not neutralize stat bonuses of foes inflicted with Panic$/,
-  /^excludes boosted Special effects from engaging$/,
-  // Summoner Duels are not simulated
-  /^for foes who have not yet taken an action in Summoner Duels, instead of inflicting this effect, ends their action immediately$/,
-  // support partners: read as data, and a unit has only one of them here
-  /^if support partner( other than cavalry with a Range = 2)? is on player team, (targets|target ally is) any support partner( within \d+ spaces of unit)?$/i,
-  /^otherwise, (targets|target ally is) (any ally|(the )?ally with (the )?highest (max )?(HP|Atk|Spd|Def|Res)( on player team)?( at start of battle)?( within \d+ spaces of unit)?(, excluding unit( and cavalry allies with Range = 2)?)?)$/,
-  /^"at start of battle" excludes increases to (HP|Atk|Spd|Def|Res) granted after ally is deployed/,
-  /^if number of allies that qualify ≥ 2, it's treated as though there is no target ally$/,
-  /^if more than one support partner is present, effect is not granted$/i,
-  /^if unit is within \d+ spaces of more than one support partner, swap does not occur$/i,
-  // read as data
-  /^triggers only when unit's Range = 1$/,
-  /^does not trigger when equipped with an area-of-effect Special$/,
-  /^excludes cavalry with Range = 2$/,
-  /^counts as if damage reduction is from a Special$/,
-  // a unit survives only once in a combat, and their use is shared: see survives in combat.ts
-  /^does not stack with other similar effects$/,
-  /^when this effect triggers, other similar effects granted to unit are considered triggered and vice-versa$/,
-  /^including unit and (target|that ally)$/,
-  /^Excludes unit$/i,
-  /^Using this skill has no effect on Special cooldown charge/,
-  // movement: see movement.ts
-  /^(in either case, )?[dD]oes not affect foes with Pass skills( or warp effects from structures, like camps and fortresses in Rival Domains)?$/,
-  /^that turn only$/i,
-  // Styles: read as data, or always so here
-  /^unit cannot attack (adjacent foes|foes 2 spaces away)$/,
-  /^Røkkr take at least 1 damage\.?$/,
-  /^This changes unit's and foe's weapon-triangle-advantage state by one stage/,
-  /^only applies to first combat per turn when Style is used by unit$/,
-  // Savior: see savior.ts; the conditions are read as data
-  /^triggers only if unit is not equipped with a skill that can trigger (the|another) Savior effect$/,
-  /^if unit is granted multiple statuses that enable ?["【]Savior["】] ?effects to trigger, ?【?Savior】? ?will not trigger$/,
-  /^Only the Undefended status is neutralized, does not neutralize effects such as/,
-  /^excluding when (unit's Savior effect triggers|foe triggers "Savior")$/i,
-  /^if unit triggers Savior, value is treated as \d+$/,
-  /^only highest value applied$/i,
-  /^does not stack$/i,
-  /^moving over (this|these) spaces? costs \+1 movement$/,
-  /^does not apply to "cannot be slowed by terrain" effects$/,
-  /^movement cost cannot exceed unit's allowed movement$/,
-  // Canto: see `canto_assist`
-  /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
-  /^if similar effects are active, this effect does not trigger$/,
-  // what an ally already has is not given again, and the other skills of the moment all count as used
-  /^if a skill (not )?belonging to that ally triggers an effect that grants (them|that ally) another action\b/i,
-  // reversed by Panic, a bonus is not one
-  /^granted bonuses exclude stat bonuses inverted by Panic$/i,
-  // no experience nor points here
-  /^using this skill has no effect on Special cooldown charge and unit does not gain EXP or SP$/i,
-  /^While unit lives, all .+ allies on team get 2x (EXP|SP)( after combat or after using healing Assist skills)?$/,
-  /^While unit survives, gets 1\.5x \S+ from a Training Tower map$/,
-  /^While unit (lives|survives)(, all| and uses) .+ gets? \d(\.\d)?x (EXP|SP)( after combat or after using (a )?healing Assist skills?)?$/,
-  // the number of turns is only for display
-  /^If the Turn Limit is \d+, it will increase to \d+, etc$/,
-  // the engine knows the structures which stay, and removes the others
-  /^Does not affect structures that cannot be destroyed$/,
-  /^Destroyed defensive structures are not counted$/i,
-  // the cooldown never goes over it
-  /^Cannot exceed the unit's maximum Special cooldown$/i,
-  // the arena scores
-  /^If unit is 5★(, | and )level 40\b.* treats unit's stats as \d+ in modes like Arena$/,
-  // the effects of a moment are all decided on the same state
-  /^If False Start is inflicted at the same time that start-of-turn effects trigger for the opponent\b/i,
-  /^"?first attack"? normally means/i,
-  // the "difference" of values.ts counts them
-  /^Combos with Phantom (Spd|Res)$/,
-  /^Calculates reduction before combat$/,
-  /^Bonus granted to unit even if no allies are within \d spaces$/,
-  /^If that ally does not have a Special skill, this skill has no effect$/,
-  // see `reset_cooldown` and the changes of stats which are `late`
-  /^Neutralizes Special cooldown count reductions after combat, but skills that Accelerate and Slow Specials? are still effective$/,
-  /^If unit and foe both have this weapon equipped, effect is calculated first for whoever initiates combat$/,
-  // the Def or Res read for fixed damage is never the one a Special reduces
-  /^Ignores reductions to Def from special skills like Lunar Flash$/,
-  /^Ignores reductions to Res from Special skills$/,
-  // so is every reduction of area-of-effect Specials
-  /^If area-of-effect Special triggers outside of combat, checks stats and conditions for damage reduction at time of trigger and again at start of combat$/,
-  // Petrify: read as data
-  /^Specified stats: Turn 1 = HP, /,
-  /^from skills like Fortify, Rally, etc\.?$/,
-  /^otherwise, unit reverts$/,
-  /^excluding unit$/,
-  /^bonuses converted into penalties$/,
-  /^Even though the effect is neutralized, the Panic status remains/,
-  /^calculates each stat (bonus|penalty) independently$/,
-  /^excluding effects from ?【Phantom】$/,
-  /^does not apply to impassable terrain$/i,
-  /^including (from )?area-of-effect Specials$/,
-  /^triggers after effects that deal damage as combat begins$/,
-  /^cannot exceed the unit's maximum Special cooldown$/,
-  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/,
-  // the effects of a moment are all decided before any of them applies
-  /^(does not apply to|excludes) ?【?Penalty】? effects (that are|being) applied at the same time$/,
-  /^neutralizes the first applicable Penalty effects on unit's or ally's list of active effects$/,
-  /^even if foe initiates combat, unit attacks twice$/i,
-  /^triggers even if 0 damage is dealt\.?$/i,
-  /^cannot exceed (the )?foe's maximum Special cooldown\.?$/i,
-  /^max \d+%$/,
-  /^unit's Atk (minus|-) foe's Def or Res$/,
-  /^Higher-scoring opponents will appear/,
-  // Divine Veins: read as data, or always true here
-  /^exclud(es|ing) spaces (adjacent to or occupied by unit or target ally, spaces )?(occupied by a foe|(with|that have had) ?【Divine Vein)/,
-  /^with 1 HP$/,
-  /^does not affect units with Pass skills or warp effects from structures like camps and fortresses in Rival Domains$/,
-  /^will not reduce foe's HP below 1$/,
-  /^effects that reduce damage "during combat" do not apply$/,
-  /^excluding Røkkr area-of-effect Specials$/,
-  /^including an area-of-effect Special triggered by unit; excluding Røkkr area-of-effect Specials$/,
-  /^including target; including foes dealt 0 damage$/,
-  // the parser puts it in the damage itself: `aoe`
-  /^including when dealing damage with (a Special triggered before combat|an area-of-effect Special)(, in which case X is calculated using HP before Special triggers)?$/i,
-  // read as data, or always so here
-  /^This skill grants max of ?【Great Talent】 ?\+\d+( for unit and ?【Great Talent】 ?\+\d+ for allies)?$/,
-  /^"at start of battle" excludes increases to (HP|Atk|Spd|Def|Res) granted after (unit|foe) is deployed/,
-  /^otherwise, targets ally with highest max (HP|Atk|Spd|Def|Res) on player team at start of battle, excluding unit: "at start of battle" excludes increases to/i,
-  /^calculates damage from staff after combat damage is added$/i,
-  /^for effects that grant "unit attacks twice," it means the first and second strikes$/i,
-  /^treated as Warp movement$/i,
-  /^stacks with similar skills$/i,
-  /^calculates each stat bonus and penalty independently$/i,
-  /^will not reduce unit's HP below 1$/i,
-  /^does not stack even if effect ranges of unit and ally overlap$/i,
-  /^max = unit's Special cooldown count value at start of combat$/i,
-  /^if another effect that grants action to target ally has been activated at the same time, this effect is also considered to have been triggered$/i,
-  /^by any source, including other skills$/i,
-  /^when any other such effect triggers, this effect will trigger too$/i,
-  /^Spd must be ≥ 25 to make a follow-up attack$/,
-  /^this effect will not trigger again for 2 turns after triggering and does not trigger when affected by effects of traps in Aether Raids during Canto$/i,
-  /^this calculation stacks with other effects that calculate damage at X% such as Potent Follow$/i,
-  /^does not apply to Bonus effects being applied at the same time$/i,
-  /^neutralizes the first applicable Bonus effects on foe's list of active effects$/i,
-  // always so here: what the skills say of themselves, and their examples
-  /^Bonus granted to unit even if no allies are adjacent$/,
-  /^This skill is treated as a Rally Assist skill$/,
-  /^neutralizes the first applicable ?【?Penalty】? ?effects on unit's list of active effects$/i,
-  /^excluding penalties inflicted at (the )?start of (the same )?turn$/i,
-  /^((if the "calculates damage from staff like other weapons" effect is (neutralized|not active), )?damage from staff is calculated after combat damage is added)$/i,
-  /^even if foe initiates combat$/i,
-  /^(calculates each stat penalty independently; )?(for )?example[,:]\s/i,
-  // no such foe here
-  /^excluding damage dealt to Røkkr$/i,
-  // it reads the difference as such
-  /^calculates each stat bonus independently at start of combat$/i,
-  /^if unit's stat is highest, unit's stat will decrease$/i,
-  // read as data
-  /^does not trigger when unit is equipped with "Savior" effects other than ?【P Save】$/i,
-  /^no effect on Special cooldown counts already at maximum$/i,
-  /^does not (apply to|convert|neutralize) ?(【?Bonus】? ?effects|bonuses)( that are)? applied at the same time$/i,
-  /^"follow-up attack" normally means only the second strike$/i,
-  /^for effects that grant "unit attacks twice," it means the third and fourth strikes$/i,
-  /^still inflicts penalty on foe even if foe triggers an effect that neutralizes penalties during combat$/i,
-  /^if another effect that grants additional action to unit has been triggered at the same time, this effect is also considered to have been triggered$/i,
-  /^does not stack even if effect ranges of unit and target overlap$/i,
-  /^including target ally$/i,
-  /^excluding stat bonuses$/i,
-  // the strikes, always so here
-  /^"follow-up attack" normally means the second strike$/i,
-  /^for standard attacks, "first attack" means only the first strike$/i,
-  // what `disable_priority_change` disables
-  /^Vantage, Desperation, etc$/i,
-  // the statuses of a moment are read before any of them applies
-  /^excludes Bonus effects being applied at the same time$/i,
-  /^excluding Bonus effects being granted at the same time$/i,
-  // Hexblade, Inevitable Death: what the engine does
-  /^including damage dealt by Specials before combat$/i,
-  /^not affected by movement-obstruction effects from skills$/i,
-  /^unless space is impassable terrain$/i,
-  // Foresight Snare
-  /^These effects? trigger after Aether Raids traps but before Savior$/,
-  /^does not trigger in Pawns of Loki$/i,
-  // neither mode is simulated
-  /^except for in Summoner Duels and Pawns of Loki$/,
-  // Feud
-  /^excluding unit's$/i,
-  /^excluding (bonuses granted|penalties inflicted) at the start of the same turn$/i,
-  // the area around the target never contains it
-  /^excluding target$/i,
-  // the combats of the phase are counted so
-  /^includes combat instances unit does not participate in$/i,
-  /^battles on player phase and on enemy phase are counted separately$/i,
-  /^does not include this current combat instance$/i,
-  // Aether Raids and the special slot are not simulated
-  /^does not neutralize effects from Aether Raid structures or the special slot$/i,
-  // one heal for a combat
-  /^healing does not stack if triggered more than once per combat$/i,
-  /^max difference between stats: 10$/i,
-  // the skills of the allies are disabled by Feud, this one too
-  /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
-]
+/** Neither typed nor a reminder: what it changes is not known, its effect is not executed. */
+const isUnread = (note: Note): boolean =>
+  typeof note === 'string' || note.type === 'text'
 
 export function compileSkill(
   raw: RawSkill,
@@ -1852,14 +1595,6 @@ class Compiler {
       this.inGroup = false
       return
     }
-    // the limit of a sentence is on its last effect: the others are not concerned
-    const limited = [node, node.also?.at(-1)].some((n) =>
-      hasLimit(n?.effects?.at(-1) ?? {}),
-    )
-    const own = ((node.notes ?? []) as Node[]).filter(
-      (n) =>
-        !limited || n.type !== 'text' || unreadNote(textOf(n), true) !== null,
-    )
     const ctx: Context = {
       timing: node.timing ?? parent.timing,
       scope: node.scope ?? parent.scope,
@@ -1868,7 +1603,7 @@ class Compiler {
         ...(node.if ? [node.if] : []),
         ...exceptions(node),
       ],
-      notes: [...parent.notes, ...own],
+      notes: [...parent.notes, ...((node.notes ?? []) as Node[])],
       afterMoves: parent.afterMoves || hasNote(node.notes, 'after_movements'),
       group: parent.group,
       variables: { ...parent.variables, ...node.variables },
@@ -1905,7 +1640,7 @@ class Compiler {
         { ...ctx, notes: parent.notes },
       )
     }
-    for (const note of node.notes ?? []) this.note(note, limited)
+    for (const note of node.notes ?? []) this.note(note)
   }
 
   private style(node: Node) {
@@ -1962,7 +1697,7 @@ class Compiler {
 
   /** A sentence known by a name: how a skill works, rather than an effect. */
   private rule(node: Node, ctx: Context) {
-    if (node.rule === 'text') this.note(node)
+    if (node.rule === 'text') this.ignore({ text: node.text }, 'note')
     const known = MAP_RULES[node.rule]
     if (known)
       this.skill.rules.push({
@@ -2021,11 +1756,10 @@ class Compiler {
     this.inGroup = false
   }
 
-  /** `limited`: the amount this note is about has a limit, read with it. */
-  private note(note: Node | string, limited = false) {
-    const unread = unreadNote(textOf(note), limited)
-    if (!unread) return
-    this.ignore({ text: unread }, 'note')
+  private note(note: Note) {
+    if (!isUnread(note)) return
+    const text = typeof note === 'string' ? note : note.text
+    this.ignore({ text }, 'note')
   }
 
   /** What an Assist does when it is used, or what its use triggers; null for the other moments. */
@@ -2124,10 +1858,7 @@ class Compiler {
       return
     }
     // a note the engine does not know may restrict the effect
-    const unread = [...ctx.notes, ...((node.notes ?? []) as Node[])].some(
-      (n) => unreadNote(textOf(n), hasLimit(node)) !== null,
-    )
-    if (unread)
+    if ([...ctx.notes, ...((node.notes ?? []) as Node[])].some(isUnread))
       return this.ignore(
         ctx.conditions.length > 0 ? { if: ctx.conditions, effect: node } : node,
         assist !== null || OUTSIDE_COMBAT.has(node.type) ? 'map' : undefined,
@@ -2438,8 +2169,6 @@ class Compiler {
       notArea: hasNote(notes, 'excluding_aoe'),
     })
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
-    // a limit is read with the amount it follows
-    const limited = hasLimit(node)
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     const capPerTeam =
       node.type === 'damage_cap' && ctx.uses?.per === 'map_turn'
@@ -2502,7 +2231,7 @@ class Compiler {
       return ignore()
     // the parts of a condition the engine cannot check: true only when another part of an "or" is
     if (conditions.some(hasUnknown)) ignore('note')
-    for (const note of (node.notes ?? []) as Node[]) this.note(note, limited)
+    for (const note of (node.notes ?? []) as Node[]) this.note(note)
 
     const evenDefeated =
       fallen ||
@@ -4168,50 +3897,6 @@ function signed(value: Value | null, negative?: boolean): Value | null {
   }
 }
 
-/** What the parser gives as data: the definitions of X, Y, Z, their limits, the uses. */
-const READ_NOTES = [
-  /\b[ABXYZ] ?= /,
-  /^calculates [XYZ] based on /i,
-  /^(max|min):? \d+%?(, (max|min):? \d+%?)?$/,
-  /^(only triggers |triggers only |up to )?(once|twice) per (combat|turn)$/i,
-  /, (then the )?(value|[XYZ]) is treated as \d+$/,
-  /^(if .+|otherwise), max \d+%?$/,
-  // "five or more times grants +7, four times grants +6"
-  /^((and )?\w+ (or (more|fewer) )?times? grants \+\d+(, max)?(, |$))+$/i,
-]
-
-/** The parts of a note the engine does not know, or null. */
-function unreadNote(text: string, limited = false): string | null {
-  const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
-  if (!text || HARMLESS_NOTES.some((p) => p.test(text))) return null
-  const parts = text
-    // kept with the amount it limits
-    .split(/; |\. (?=[A-Z])/)
-    .map((part) => part.replace(/\.$/, ''))
-    .filter(
-      (part) =>
-        !HARMLESS_NOTES.some((p) => p.test(part)) &&
-        !(
-          limited && /^(max|min):? \+?\d+%?(, (max|min):? \d+%?)?$/.test(part)
-        ) &&
-        !(defines ? READ_NOTES : READ_NOTES.slice(3)).some((p) =>
-          p.test(part),
-        ) &&
-        // the rows of a table: "1 ally grants +8"
-        !(READ_NOTES[1]!.test(text) && /grants \+\d+$/.test(part)),
-    )
-  return parts.length > 0 ? parts.join('; ') : null
-}
-
-/** An amount with its `max` or `min`. */
-function hasLimit(node: Node): boolean {
-  return [
-    node.value,
-    node.percent,
-    ...(node.items ?? []).map((i: Node) => i.value),
-  ].some((v) => v?.max !== undefined || v?.min !== undefined)
-}
-
 function hasNoStack(node: Node): boolean {
   return (node.notes ?? []).some((n: Node) => n.type === 'no_stack')
 }
@@ -4276,8 +3961,7 @@ function condition(
   if (node.notes?.length && node.type !== 'potent_check') {
     const aoe = hasNote(node.notes, 'excluding_aoe')
     const read = (note: Note) =>
-      hasNote([note], 'excluding_aoe') ||
-      HARMLESS_NOTES.some((p) => p.test(textOf(note)))
+      hasNote([note], 'excluding_aoe') || hasNote([note], 'reminder')
     if (!(node.notes as Note[]).every(read)) return unknown
     // the note of a whole condition is about the one on the Special
     if (node.all && aoe)

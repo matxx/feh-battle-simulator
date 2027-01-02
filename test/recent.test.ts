@@ -160,7 +160,7 @@ describe('statuses', () => {
         type: 'status_active',
         who: 'unit',
         status: 'Panic',
-        notes: ['bonuses converted into penalties'],
+        notes: [{ type: 'reminder', text: 'bonuses converted into penalties' }],
       },
       scope: 'turn',
       effects: [{ type: 'neutralize', what: 'panic' }],
@@ -196,7 +196,7 @@ describe('statuses', () => {
       effects: [change(-5), change(left)],
       notes: [
         {
-          type: 'text',
+          type: 'reminder',
           text: 'min 0; calculates each stat penalty independently',
         },
       ],

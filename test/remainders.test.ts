@@ -118,6 +118,6 @@ describe('Specials', () => {
       return engine.preview(state, attack).defender.hpAfter
     }
     expect(survives({ type: 'non_special' })).toBe(1)
-    expect(survives({ type: 'text', text: 'rounded down' })).toBe(0)
+    expect(survives({ type: 'reminder', text: 'rounded down' })).toBe(0)
   })
 })

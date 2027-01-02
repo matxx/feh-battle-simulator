@@ -40,7 +40,7 @@ describe('the protection of the units with Savior', () => {
         uses_per: 'map_turn',
         notes: [
           {
-            type: 'text',
+            type: 'reminder',
             text: "only twice per turn for player's whole team",
           },
           { type: 'used_without_follow_up' },
@@ -235,7 +235,12 @@ it('gives its bonus to the allies in the enemy phase, except in modes which are 
             { type: 'acted_this_turn', who: 'unit' },
             { type: 'initiates', who: 'foe' },
           ],
-          notes: ['except for in Summoner Duels and Pawns of Loki'],
+          notes: [
+            {
+              type: 'reminder',
+              text: 'except for in Summoner Duels and Pawns of Loki',
+            },
+          ],
         },
         effects: [
           {

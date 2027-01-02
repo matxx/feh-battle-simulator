@@ -32,7 +32,12 @@ const override = skill(
         who: 'unit',
         op: '≥',
         value: 2,
-        notes: ['including target; including foes dealt 0 damage'],
+        notes: [
+          {
+            type: 'reminder',
+            text: 'including target; including foes dealt 0 damage',
+          },
+        ],
       },
       scope: 'after_combat',
       effects: [{ type: 'another_action', target: { who: 'unit' } }],

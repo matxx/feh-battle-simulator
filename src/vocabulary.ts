@@ -129,6 +129,7 @@ export const VOCABULARY: Vocabulary = {
       '=not_with_traps',
       '=range_2',
       '=re_act',
+      '=reminder',
       '=resets_after_combat',
       '=savior_no_movement_effects',
       '=savior_restrictions',
@@ -703,7 +704,7 @@ export const VOCABULARY: Vocabulary = {
   },
   ally_assist_used: {
     kinds: ['=Rally', '=movement', '[]'],
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     status: ['*'],
     type: ['=ally_assist_used'],
   },
@@ -1550,12 +1551,12 @@ export const VOCABULARY: Vocabulary = {
     within: ['number'],
   },
   near_support: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     type: ['=near_support'],
     within: ['number'],
   },
   near_support_pair: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     type: ['=near_support_pair'],
     within: ['number'],
   },
@@ -1757,7 +1758,7 @@ export const VOCABULARY: Vocabulary = {
     who: ['=unit'],
   },
   potent_check: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     spd: ['number'],
     type: ['=potent_check'],
     who: ['=ally', '=unit', '=unit_or_ally'],
@@ -1888,6 +1889,10 @@ export const VOCABULARY: Vocabulary = {
     target: ['object'],
     type: ['=rehabilitate'],
   },
+  reminder: {
+    text: ['*'],
+    type: ['=reminder'],
+  },
   remove_status: {
     status: ['*'],
     target: ['object'],
@@ -1941,7 +1946,7 @@ export const VOCABULARY: Vocabulary = {
     who: ['=initiator', '=unit'],
   },
   special_accelerated: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     type: ['=special_accelerated'],
     who: ['=foe', '=unit'],
   },
@@ -2002,7 +2007,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=special_drain'],
   },
   special_hits: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     op: ['=≥'],
     type: ['=special_hits'],
     value: ['number'],
@@ -2094,7 +2099,7 @@ export const VOCABULARY: Vocabulary = {
     who: ['=foe', '=unit_or_ally'],
   },
   stat_sum_compare: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     op: ['=>', '=≥'],
     other: ['=foe'],
     other_stats: ['@stat', '[]'],
@@ -2121,7 +2126,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=status'],
   },
   status_active: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     status: ['*'],
     type: ['=status_active'],
     who: ['=foe', '=target_ally', '=unit'],
@@ -2181,7 +2186,7 @@ export const VOCABULARY: Vocabulary = {
   },
   target_exists: {
     negated: ['boolean'],
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     target: ['object'],
     type: ['=target_exists'],
   },

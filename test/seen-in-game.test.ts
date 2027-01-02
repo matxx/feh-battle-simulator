@@ -83,8 +83,8 @@ describe('area-of-effect Special', () => {
     expect(cases).toBe(25)
   })
 
-  it('is not boosted by an effect with an exclusion the engine does not know', () => {
-    const text = (text: string) => ({ type: 'text', text })
+  it('is not boosted by an effect with a note the engine does not know', () => {
+    const note = (type: string, text: string) => ({ type, text })
     const boosted = (...notes: object[]) => {
       const passiveb = combat(`g boost ${JSON.stringify(notes)}`, {
         timing: 'special_triggers',
@@ -95,13 +95,13 @@ describe('area-of-effect Special', () => {
     }
     expect(boosted()).toEqual([25, 0])
     expect(boosted(...excluded)).toEqual([20, 0])
-    expect(boosted(text('rounded down'), ...excluded)).toEqual([20, 0])
-    // only the type is read
-    expect(boosted(text('excluding area-of-effect Specials'))).toEqual([20, 1])
-    expect(boosted(text('rounded down; except on a Tuesday'))).toEqual([20, 1])
-    // the text of a note which is typed since, in older data
-    expect(boosted(text('only if unit can attack foe'))).toEqual([20, 1])
-    expect(boosted(text('rounded down'))).toEqual([25, 0])
+    const reminder = note('reminder', 'rounded down')
+    expect(boosted(reminder)).toEqual([25, 0])
+    expect(boosted(reminder, ...excluded)).toEqual([20, 0])
+    // only the type is read, never the text
+    for (const text of ['excluding area-of-effect Specials', 'rounded down'])
+      expect(boosted(note('text', text))).toEqual([20, 1])
+    expect(boosted(note('reminder', 'except on a Tuesday'))).toEqual([25, 0])
   })
 
   it('is reduced by defensive terrain', () => {
@@ -396,7 +396,7 @@ it('lets a foe neutralize the limited reduction of a Special which counts as a n
             strikes: 'all',
           },
         ],
-        notes: [{ type: 'text', text: 'max 30' }, ...notes],
+        notes: [{ type: 'reminder', text: 'max 30' }, ...notes],
       },
     ])
     const passiveb = combat('g deadeye', {
