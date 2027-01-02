@@ -58,6 +58,30 @@ describe('area-of-effect Special', () => {
       .attacker
   }
 
+  it('is boosted by a value which depends on the Special triggering', () => {
+    const boost = (id: string, more: object) =>
+      special(combat(id, { timing: 'special_triggers', ...more })).aoeDamage
+    const plain = boost('g boost 5', {
+      effects: [{ type: 'damage', value: 5 }],
+    })
+    const cases = boost('g boost X', {
+      effects: [{ type: 'damage', value: 'X' }],
+      variables: {
+        X: {
+          cases: [
+            {
+              if: { type: 'special_triggers', who: 'unit' },
+              value: { expr: '5', formula: 5 },
+            },
+            { value: { expr: '0', formula: 0 } },
+          ],
+        },
+      },
+    })
+    expect(plain).toBe(25)
+    expect(cases).toBe(25)
+  })
+
   it('is reduced by defensive terrain', () => {
     expect(special().aoeDamage).toBe(20)
     expect(special(undefined, 'defensive').aoeDamage).toBe(14)
@@ -253,6 +277,34 @@ describe('a condition on stats and the difference it is about', () => {
     expect(dealt(18, 30)).toBe(30)
     expect(dealt(18, 20)).toBe(20)
     expect(dealt(23, 30)).toBe(20)
+  })
+
+  it('reads the comparison of a case and its difference at the same moment', () => {
+    const passivea = reader('g sturdier in combat', 'unit', 'foe', {
+      if: undefined,
+      effects: [{ type: 'damage', value: 'X' }],
+      variables: {
+        X: {
+          cases: [
+            {
+              if: {
+                type: 'stat_compare',
+                who: 'unit',
+                stat: 'spd',
+                op: '>',
+                other: 'foe',
+                other_stat: 'spd',
+              },
+              value: difference,
+            },
+            { value: { expr: '0', formula: 0 } },
+          ],
+        },
+      },
+    })
+    expect(damage(passivea, 18)).toBe(20)
+    expect(damage(passivea, 23)).toBe(23)
+    expect(damage(passivea, 18, faster)).toBe(23)
   })
 
   it('does not take the text of a value for a reference to a variable', () => {

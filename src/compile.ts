@@ -9,6 +9,7 @@ import {
   greater,
   hasUnknown,
   parseValue,
+  readsCompared,
   type Side,
   type Value,
   type ValueReader,
@@ -2354,11 +2355,11 @@ class Compiler {
       comparedPositive: atStart && comparison ? greater(comparison) : undefined,
       changed,
       target: (t) => target(this.asFoe(t)),
-      condition: (c) =>
+      condition: (c, inCombat) =>
         // "X = 5 when Special triggers"
         c.type === 'special_triggers' && isSide(c.who)
           ? { type: 'special_now', who: c.who }
-          : condition(c, visible, reader()),
+          : condition(inCombat ? readInCombat(c) : c, visible, reader()),
     })
     // Vital Astra: compared in combat, as the difference it is about
     const inCombat =
@@ -4312,27 +4313,6 @@ const withoutAreaSpecials = (node: Node): Node =>
         notes: [...(node.notes ?? []), 'excluding area-of-effect Specials'],
       }
     : node
-
-/** Whether an effect uses the difference between the compared stats, itself or through its variables. */
-function readsCompared(
-  node: Node,
-  variables: Record<string, Node>,
-  seen: string[] = [],
-): boolean {
-  // the texts to show are not references
-  const text = JSON.stringify(node, (key, value) =>
-    key === 'expr' || key === 'text' ? undefined : value,
-  )
-  return (
-    text.includes('"difference":"compared"') ||
-    Object.entries(variables).some(
-      ([name, value]) =>
-        !seen.includes(name) &&
-        text.includes(`"${name}"`) &&
-        readsCompared(value, variables, [...seen, name]),
-    )
-  )
-}
 
 function condition(
   node: Node,

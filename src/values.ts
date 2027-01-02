@@ -120,7 +120,8 @@ export interface ValueReader {
   /** Whose stats the effect changes. */
   changed?: Side
   target(node: Raw): Target | null
-  condition(node: Raw): Condition
+  /** `inCombat`: a comparison of stats which is read in combat, whatever the timing. */
+  condition(node: Raw, inCombat?: boolean): Condition
 }
 
 /** Read an amount; null when a part of it is not understood. */
@@ -368,6 +369,27 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
 export const greater = ({ who, other, op }: Raw): Side =>
   (['<', '≤'].includes(op as string) ? other : who) === 'foe' ? 'foe' : 'unit'
 
+/** Whether an effect uses the difference between the compared stats, itself or through its variables. */
+export function readsCompared(
+  node: unknown,
+  variables: Record<string, unknown>,
+  seen: string[] = [],
+): boolean {
+  // the texts to show are not references
+  const text = JSON.stringify(node, (key, value) =>
+    key === 'expr' || key === 'text' ? undefined : value,
+  )
+  return (
+    text.includes('"difference":"compared"') ||
+    Object.entries(variables).some(
+      ([name, value]) =>
+        !seen.includes(name) &&
+        text.includes(`"${name}"`) &&
+        readsCompared(value, variables, [...seen, name]),
+    )
+  )
+}
+
 function variable(name: string, reader: ValueReader): Formula | null {
   const definition = reader.variables[name]
   if (!definition) return null
@@ -398,9 +420,12 @@ function variable(name: string, reader: ValueReader): Formula | null {
       continue
     }
     const test = raw.if as Raw
+    // compared at the same moment as the difference it is about
+    const inCombat =
+      own && !inner.comparedAtStart && readsCompared(raw.value, others)
     const condition: Condition =
       count === undefined
-        ? inner.condition(test)
+        ? inner.condition(test, inCombat)
         : {
             type: 'value',
             value: { formula: count },

@@ -574,7 +574,10 @@ class Combat {
 
   private areaDamage(): number {
     this.beforeCombat = true
+    // "X = 5 when Special triggers": the Special is triggering now
+    this.a.usesSpecial = true
     const damage = this.reducedArea()
+    this.a.usesSpecial = false
     this.beforeCombat = false
     return damage
   }
