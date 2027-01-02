@@ -6,6 +6,7 @@
 import { describe } from './describe.js'
 import type { RawSkill, RawSkillEffects } from './data.js'
 import {
+  greater,
   hasUnknown,
   parseValue,
   type Side,
@@ -4307,17 +4308,16 @@ const withoutAreaSpecials = (node: Node): Node =>
       }
     : node
 
-/** The side which has more when this comparison is true. */
-const greater = ({ who, other, op }: Node): Side =>
-  (['<', '≤'].includes(op) ? other : who) === 'foe' ? 'foe' : 'unit'
-
 /** Whether an effect uses the difference between the compared stats, itself or through its variables. */
 function readsCompared(
   node: Node,
   variables: Record<string, Node>,
   seen: string[] = [],
 ): boolean {
-  const text = JSON.stringify(node)
+  // the texts to show are not references
+  const text = JSON.stringify(node, (key, value) =>
+    key === 'expr' || key === 'text' ? undefined : value,
+  )
   return (
     text.includes('"difference":"compared"') ||
     Object.entries(variables).some(

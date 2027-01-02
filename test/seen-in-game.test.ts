@@ -225,6 +225,44 @@ describe('a condition on stats and the difference it is about', () => {
     expect(damage(passive, 17)).toBe(23)
     expect(damage(passive, 23)).toBe(20)
   })
+
+  it('reads the comparison of a case of the variable before the one of the sentence', () => {
+    const sturdier = {
+      type: 'stat_compare',
+      who: 'unit',
+      stat: 'def',
+      op: '>',
+      other: 'foe',
+      other_stat: 'def',
+    }
+    const zero = { expr: '0', formula: 0 }
+    const passivea = reader('g slower but sturdier', 'foe', 'unit', {
+      effects: [{ type: 'damage', value: 'X' }],
+      variables: {
+        X: { cases: [{ if: sturdier, value: difference }, { value: zero }] },
+      },
+    })
+    const dealt = (spd: number, def: number) =>
+      duel(
+        {
+          skills: { weapon: sword, passivea },
+          stats: { ...stats, spd, def },
+        },
+        { skills: { weapon: sword }, stats },
+      ).forecast.attacker.damage
+    expect(dealt(18, 30)).toBe(30)
+    expect(dealt(18, 20)).toBe(20)
+    expect(dealt(23, 30)).toBe(20)
+  })
+
+  it('does not take the text of a value for a reference to a variable', () => {
+    const passive = reader('g text', 'unit', 'foe', {
+      effects: [{ type: 'damage', value: { expr: 'X', formula: 5 } }],
+      variables: { X: { cases: [{ value: difference }] } },
+    })
+    expect(damage(passive, 23)).toBe(25)
+    expect(damage(passive, 18, faster)).toBe(20)
+  })
 })
 
 it('keeps the unknown notes of a condition under the one about area-of-effect Specials', () => {

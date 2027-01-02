@@ -364,6 +364,10 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   return null
 }
 
+/** The side which has more when this comparison is true. */
+export const greater = ({ who, other, op }: Raw): Side =>
+  (['<', '≤'].includes(op as string) ? other : who) === 'foe' ? 'foe' : 'unit'
+
 function variable(name: string, reader: ValueReader): Formula | null {
   const definition = reader.variables[name]
   if (!definition) return null
@@ -380,11 +384,14 @@ function variable(name: string, reader: ValueReader): Formula | null {
     if (raw.for) return null
     // "if unit's Def > foe's Def, X = ... + difference between stats × 4"
     const compare = raw.if as Raw | undefined
-    const compared =
+    const own =
       compare?.type === 'stat_compare' && compare.stat !== 'hp' && !compare.plus
-        ? (compare.stat as CombatStat)
-        : inner.compared
-    const value = parseValue(raw.value, { ...inner, compared })
+    const value = parseValue(raw.value, {
+      ...inner,
+      ...(own && { compared: compare.stat as CombatStat }),
+      ...(own &&
+        inner.comparedPositive && { comparedPositive: greater(compare) }),
+    })
     if (!value) return null
     if (!raw.if) {
       cases.push({ value })
