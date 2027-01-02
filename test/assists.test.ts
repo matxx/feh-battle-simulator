@@ -35,7 +35,7 @@ const heal = (value: unknown, who = 'target_ally') => ({
   target: { who },
 })
 const singing = { notes: [{ type: 'sing_or_dance' }] }
-const once = { notes: [{ type: 'text', text: 'once per turn' }], uses: 1 }
+const once = { notes: [{ type: 'reminder', text: 'once per turn' }], uses: 1 }
 
 const reposition = assist([move('reposition')])
 const smite = assist([move('push', { spaces: 2 })])

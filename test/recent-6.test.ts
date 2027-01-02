@@ -76,7 +76,7 @@ it('gives another action "up to twice per turn"', () => {
         if: { type: 'initiates', who: 'unit' },
         scope: 'after_combat',
         effects: [{ type: 'another_action', target: { who: 'unit' } }],
-        notes: [{ type: 'text', text: 'up to twice per turn' }],
+        notes: [{ type: 'reminder', text: 'up to twice per turn' }],
         uses: 2,
         uses_per: 'turn',
       },
