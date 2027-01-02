@@ -369,6 +369,10 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
 export const greater = ({ who, other, op }: Raw): Side =>
   (['<', '≤'].includes(op as string) ? other : who) === 'foe' ? 'foe' : 'unit'
 
+/** "If unit's Def > foe's Def": what the difference "between stats" which follows is about. */
+const comparesStats = (test?: Raw): boolean =>
+  test?.type === 'stat_compare' && test.stat !== 'hp' && !test.plus
+
 /** Whether an effect uses the difference in combat between the compared stats, itself or through its variables. */
 export function readsCompared(
   node: unknown,
@@ -382,7 +386,10 @@ export function readsCompared(
     // the one from the start of combat goes with a comparison of that moment
     (value?.difference === 'compared' && value.at === 'start_of_combat')
       ? undefined
-      : value,
+      : key === 'cases'
+        ? // the difference of these cases is about their own comparison
+          (value as Raw[]).filter((c) => !comparesStats(c.if as Raw))
+        : value,
   )
   return (
     text.includes('"difference":"compared"') ||
@@ -411,13 +418,12 @@ function variable(name: string, reader: ValueReader): Formula | null {
     if (raw.for) return null
     // "if unit's Def > foe's Def, X = ... + difference between stats × 4"
     const compare = raw.if as Raw | undefined
-    const own =
-      compare?.type === 'stat_compare' && compare.stat !== 'hp' && !compare.plus
+    const own = comparesStats(compare)
     const value = parseValue(raw.value, {
       ...inner,
-      ...(own && { compared: compare.stat as CombatStat }),
+      ...(own && { compared: compare!.stat as CombatStat }),
       ...(own &&
-        inner.comparedPositive && { comparedPositive: greater(compare) }),
+        inner.comparedPositive && { comparedPositive: greater(compare!) }),
     })
     if (!value) return null
     if (!raw.if) {

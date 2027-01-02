@@ -2466,7 +2466,7 @@ class Compiler {
         : (raw.as_special ?? ctx.asSpecial),
       ifAttacks: notes.some((n: Node) => ONLY_ATTACKING.test(n.text ?? '')),
       alone: notes.some((n: Node) => ALONE.test(n.text ?? '')),
-      notArea: notes.some((n: Node) => NOT_AREA.test(n.text ?? '')),
+      notArea: notes.some(notArea),
     })
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
@@ -2886,7 +2886,7 @@ class Compiler {
           ...(node.on === 'potent_follow' && { potentFollow: true }),
           ...(node.on === 'area_special' && { areaOnly: true }),
           ...(ctx.when === 'on_special' &&
-            (ctx.notArea || noted(node, NOT_AREA)) && { notArea: true }),
+            (ctx.notArea || node.notes?.some(notArea)) && { notArea: true }),
         })
       }
 
@@ -4224,10 +4224,8 @@ const READ_NOTES = [
 function unreadNote(text: string, limited = false): string | null {
   const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
   if (HARMLESS_NOTES.some((p) => p.test(text))) return null
-  const parts = text
+  const parts = noteParts(text)
     // kept with the amount it limits
-    .split(/; |\. (?=[A-Z])/)
-    .map((part) => part.replace(/\.$/, ''))
     .filter(
       (part) =>
         !HARMLESS_NOTES.some((p) => p.test(part)) &&
@@ -4299,9 +4297,13 @@ function readInCombat(node: Node): Node {
     : node
 }
 
-const noted = (node: Node, pattern: RegExp): boolean =>
-  (node.notes ?? []).some((n: Node | string) =>
-    pattern.test(typeof n === 'string' ? n : (n.text ?? '')),
+/** The parts of a note: "rounded down; excluding area-of-effect Specials". */
+const noteParts = (text: string): string[] =>
+  text.split(/; |\. (?=[A-Z])/).map((part) => part.replace(/\.$/, ''))
+
+const notArea = (note: Node | string): boolean =>
+  noteParts(typeof note === 'string' ? note : (note.text ?? '')).some((part) =>
+    NOT_AREA.test(part),
   )
 
 const withoutAreaSpecials = (node: Node): Node =>
@@ -4325,7 +4327,7 @@ function condition(
     if (texts.some((t) => !HARMLESS_NOTES.some((p) => p.test(t))))
       return unknown
     // the note of a whole condition is about the one on the Special
-    if (node.all && texts.some((t) => NOT_AREA.test(t)))
+    if (node.all && texts.some(notArea))
       node = { ...node, all: node.all.map(withoutAreaSpecials) }
   }
   if (node.any) {
@@ -4366,7 +4368,7 @@ function condition(
             type: node.type,
             who,
             ...(node.on && { on: node.on }),
-            ...(noted(node, NOT_AREA) && { notArea: true }),
+            ...(node.notes?.some(notArea) && { notArea: true }),
           }
         : unknown
     case 'first_special':

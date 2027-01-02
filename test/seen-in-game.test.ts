@@ -100,6 +100,9 @@ describe('area-of-effect Special', () => {
     }
     expect(boosted()).toEqual([25, 0])
     expect(boosted('excluding area-of-effect Specials')).toEqual([20, 0])
+    expect(boosted('rounded down; excluding area-of-effect Specials')).toEqual([
+      20, 0,
+    ])
     expect(boosted('excluding area-of effect Specials')).toEqual([20, 1])
     expect(boosted('rounded down; except on a Tuesday')).toEqual([20, 1])
   })
@@ -288,10 +291,10 @@ describe('a condition on stats and the difference it is about', () => {
         X: { cases: [{ if: sturdier, value: difference }, { value: zero }] },
       },
     })
-    const dealt = (spd: number, def: number) =>
+    const dealt = (spd: number, def: number, passiveb?: string) =>
       duel(
         {
-          skills: { weapon: sword, passivea },
+          skills: { weapon: sword, passivea, ...(passiveb && { passiveb }) },
           stats: { ...stats, spd, def },
         },
         { skills: { weapon: sword }, stats },
@@ -299,6 +302,8 @@ describe('a condition on stats and the difference it is about', () => {
     expect(dealt(18, 30)).toBe(30)
     expect(dealt(18, 20)).toBe(20)
     expect(dealt(23, 30)).toBe(20)
+    // the comparison of the sentence stays at the start of combat
+    expect(dealt(18, 30, faster)).toBe(30)
   })
 
   it('reads the comparison of a case and its difference at the same moment', () => {
