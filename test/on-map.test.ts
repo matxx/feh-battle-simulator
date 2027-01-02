@@ -311,13 +311,10 @@ describe('Canto with an Assist', () => {
         keyword('Canto (2)'),
         whenCanto({ type: 'canto_refresh' }, clause),
       ])
-    const songs = {
-      special: special({
-        uses: 1,
-        uses_per: 'turn',
-        notes: [{ type: 'other_canto' }],
-      }),
-    }
+    const song = (note: object) => ({
+      special: special({ uses: 1, uses_per: 'turn', notes: [note] }),
+    })
+    const songs = song({ type: 'other_canto' })
     const after = (skills: object) =>
       run(
         start([unit('a', 2, 2, skills), unit('b', 1, 1)]),
@@ -329,6 +326,12 @@ describe('Canto with an Assist', () => {
     expect(engine.reach(alone, 'a').assists).toEqual([])
     const state = after({ ...songs, passivec: canto })
     expect(get(run(state, help([2, 1])), 'b').acted).toBe(false)
+    // the text of this note, in older data: not executed without its restriction
+    const text =
+      'can be triggered by any Canto effect other than the Canto effect from this Special'
+    const older = after({ ...song({ type: 'text', text }), passivec: canto })
+    expect(older.canto).not.toBeNull()
+    expect(engine.reach(older, 'a').assists).toEqual([])
   })
 })
 

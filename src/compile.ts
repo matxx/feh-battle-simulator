@@ -2123,6 +2123,15 @@ class Compiler {
       )
       return
     }
+    // a note the engine does not know may restrict the effect
+    const unread = [...ctx.notes, ...((node.notes ?? []) as Node[])].some(
+      (n) => unreadNote(textOf(n), hasLimit(node)) !== null,
+    )
+    if (unread)
+      return this.ignore(
+        ctx.conditions.length > 0 ? { if: ctx.conditions, effect: node } : node,
+        assist !== null || OUTSIDE_COMBAT.has(node.type) ? 'map' : undefined,
+      )
     if (
       ctx.timing === 'canto_triggers' ||
       ctx.conditions.some((c) => mentions(c, CANTO_TRIGGERS))
@@ -2431,9 +2440,6 @@ class Compiler {
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
     const limited = hasLimit(node)
-    // a note the engine does not know may restrict the effect
-    if (notes.some((n) => unreadNote(textOf(n), limited) !== null))
-      return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     const capPerTeam =
       node.type === 'damage_cap' && ctx.uses?.per === 'map_turn'
