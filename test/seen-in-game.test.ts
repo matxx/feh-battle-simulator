@@ -171,6 +171,87 @@ it('heals the allies by the difference between their Def and the one of the foe'
   expect(left(22)).toBe(32)
 })
 
+describe('a condition on stats and the difference it is about', () => {
+  const reader = (id: string, who: string, other: string, more: object) =>
+    skill(id, { category: 'passivea' }, [
+      {
+        timing: 'start_of_combat',
+        if: {
+          type: 'stat_compare',
+          who,
+          stat: 'spd',
+          op: '>',
+          other,
+          other_stat: 'spd',
+        },
+        ...more,
+      },
+    ])
+  const difference = { expr: '', formula: { difference: 'compared' } }
+  const inline = { effects: [{ type: 'damage', value: difference }] }
+  const named = {
+    effects: [{ type: 'damage', value: 'X' }],
+    variables: { X: { cases: [{ value: difference }] } },
+  }
+  const faster = combat('g faster', {
+    effects: [
+      {
+        type: 'grant',
+        items: [{ stats: ['spd'], value: 5, type: 'stat_change' }],
+        target: { who: 'unit' },
+      },
+    ],
+  })
+  const damage = (passivea: string, spd: number, passiveb?: string) =>
+    duel(
+      {
+        skills: { weapon: sword, passivea, ...(passiveb && { passiveb }) },
+        stats: { ...stats, spd },
+      },
+      { skills: { weapon: sword }, stats },
+    ).forecast.attacker.damage
+
+  it('is the same through a variable: both are read in combat', () => {
+    for (const [id, more] of Object.entries({ inline, named })) {
+      const passive = reader(`g ${id}`, 'unit', 'foe', more)
+      expect(damage(passive, 18)).toBe(20)
+      expect(damage(passive, 23)).toBe(23)
+      expect(damage(passive, 18, faster)).toBe(23)
+    }
+  })
+
+  it('counts what the foe has more when the condition is about it', () => {
+    const passive = reader('g slower', 'foe', 'unit', inline)
+    expect(damage(passive, 17)).toBe(23)
+    expect(damage(passive, 23)).toBe(20)
+  })
+})
+
+it('keeps the unknown notes of a condition under the one about area-of-effect Specials', () => {
+  const ignored = (id: string, notes: string[]) =>
+    duel(
+      {
+        skills: {
+          weapon: sword,
+          passiveb: combat(id, {
+            if: {
+              all: [
+                { type: 'can_trigger_special', who: 'unit', notes },
+                { type: 'initiates', who: 'unit' },
+              ],
+              notes: ['excluding area-of-effect Specials'],
+            },
+            effects: [{ type: 'damage', value: 5 }],
+          }),
+        },
+        stats,
+      },
+      { skills: { weapon: sword }, stats },
+    ).forecast.ignored.length
+  expect(ignored('g known', [])).toBe(0)
+  expect(ignored('g unknown', ['only on a Tuesday'])).toBe(1)
+})
+
 describe('reinforcements', () => {
   const setup = (x: number): BattleSetup => ({
     player: [unit('a', 0, 0)],

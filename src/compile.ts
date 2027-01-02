@@ -1519,9 +1519,6 @@ const HARMLESS_NOTES = [
 const NOT_AREA = /^excluding area-of-effect Specials$/i
 /** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
 const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
-/** The newer texts say it; without it, "foe's first attack" is the first strike only. */
-const BOTH_STRIKES =
-  /for effects that grant \\"unit attacks twice,\\" it means the first and second strikes/i
 const ALONE =
   /does not stack with other "deals X damage as combat begins" effects/i
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
@@ -2353,7 +2350,7 @@ class Compiler {
       compared: comparison?.stat,
       // the changes of stats come before the stats in combat, the other effects read these
       comparedAtStart: atStart && changed !== undefined,
-      comparedPositive: atStart,
+      comparedPositive: atStart && comparison ? greater(comparison) : undefined,
       changed,
       target: (t) => target(this.asFoe(t)),
       condition: (c) =>
@@ -2365,7 +2362,7 @@ class Compiler {
     // Vital Astra: compared in combat, as the difference it is about
     const inCombat =
       !['grant', 'inflict'].includes(node.type) &&
-      JSON.stringify(node).includes('"difference":"compared"')
+      readsCompared(node, ctx.variables)
     const conditions = atoms.map((atom) =>
       condition(atom, visible && !(inCombat && atom === comparison), reader()),
     )
@@ -3425,8 +3422,9 @@ class Compiler {
         ? { type: 'special_shield', percent, ...(anyRange && { anyRange }) }
         : null
     }
+    // the newer texts say that it is about both strikes of "attacks twice"
     const strikes: Strikes | undefined =
-      node.strikes === 'first' && !BOTH_STRIKES.test(JSON.stringify(this.input))
+      node.strikes === 'first' && !node.both_strikes
         ? 'first_strike'
         : node.strikes
     if (!strikes || node.strikes === 'adjacent') return null
@@ -4303,8 +4301,33 @@ const noted = (node: Node, pattern: RegExp): boolean =>
 
 const withoutAreaSpecials = (node: Node): Node =>
   node.type === 'can_trigger_special'
-    ? { ...node, notes: ['excluding area-of-effect Specials'] }
+    ? {
+        ...node,
+        notes: [...(node.notes ?? []), 'excluding area-of-effect Specials'],
+      }
     : node
+
+/** The side which has more when this comparison is true. */
+const greater = ({ who, other, op }: Node): Side =>
+  (['<', '≤'].includes(op) ? other : who) === 'foe' ? 'foe' : 'unit'
+
+/** Whether an effect uses the difference between the compared stats, itself or through its variables. */
+function readsCompared(
+  node: Node,
+  variables: Record<string, Node>,
+  seen: string[] = [],
+): boolean {
+  const text = JSON.stringify(node)
+  return (
+    text.includes('"difference":"compared"') ||
+    Object.entries(variables).some(
+      ([name, value]) =>
+        !seen.includes(name) &&
+        text.includes(`"${name}"`) &&
+        readsCompared(value, variables, [...seen, name]),
+    )
+  )
+}
 
 function condition(
   node: Node,

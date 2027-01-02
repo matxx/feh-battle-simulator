@@ -31,8 +31,8 @@ export type Formula =
       type: 'difference'
       stat: CombatStat
       start: boolean
-      /** 0 when the foe has more. */
-      positive: boolean
+      /** 0 when this side has less. */
+      positive: Side | false
     }
   /** Rounded down. */
   | { type: 'quotient'; of: Formula; by: number }
@@ -115,8 +115,8 @@ export interface ValueReader {
   compared?: CombatStat
   /** Whether this condition compares the stats of the start of combat. */
   comparedAtStart?: boolean
-  /** Whether the difference can change sign between the condition and the effect: nothing then. */
-  comparedPositive?: boolean
+  /** The side which has more, when this can change between the condition and the effect: nothing then. */
+  comparedPositive?: Side
   /** Whose stats the effect changes. */
   changed?: Side
   target(node: Raw): Target | null
@@ -230,8 +230,10 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
         node.at === 'start_of_combat' ||
         (node.difference === 'compared' && !!reader.comparedAtStart),
       positive:
-        node.min === 0 ||
-        (node.difference === 'compared' && !!reader.comparedPositive),
+        node.min === 0
+          ? 'unit'
+          : (node.difference === 'compared' && reader.comparedPositive) ||
+            false,
     }
   }
   if ('by_giver' in node) {
@@ -505,10 +507,9 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'stat':
       return ctx.stat(node.who, node.stat, node.at) * 100
     case 'difference': {
-      const difference = ctx.difference(node.stat, node.start)
-      return (
-        (node.positive ? Math.max(0, difference) : Math.abs(difference)) * 100
-      )
+      const more = ctx.difference(node.stat, node.start)
+      if (!node.positive) return Math.abs(more) * 100
+      return Math.max(0, node.positive === 'unit' ? more : -more) * 100
     }
     case 'distance':
       return ctx.distance() * 100
