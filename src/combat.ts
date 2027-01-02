@@ -81,7 +81,7 @@ export const PER_TEAM = ' team'
 /** What an effect "once per turn" leaves in `usedThisTurn`. */
 export function onceKey({ skillId, when, perPhase, perTeam }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
-  const key = when === 'would_die' ? when : `${skillId} ${when}`
+  const key = when === 'would_die' && !perTeam ? when : `${skillId} ${when}`
   return key + (perTeam ? PER_TEAM : '') + (perPhase ? PER_PHASE : '')
 }
 
@@ -1085,7 +1085,9 @@ class Combat {
       }
       f.survived = true
       f.survivedBy = rule.skillId
-      this.use(f, rule)
+      // "when any other such effect triggers, this effect will trigger too"
+      for (const other of rules)
+        if (other.rule === rule || !other.special) this.use(f, other.rule)
       this.noDamage()
       return true
     }

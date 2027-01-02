@@ -2497,6 +2497,11 @@ class Compiler {
       (assist === 'assist' &&
         node.type === 'another_action' &&
         node.target?.who !== 'foe')
+    // "for allies within 3 spaces…, ally survives with 1 HP (once per turn)": once for all of them (seen in game)
+    const shared =
+      oncePerTurn &&
+      ctx.group?.who === 'allies' &&
+      !isMapMoment(timing.when[0]!)
     const evenUnused = ctx.notes
       .flatMap(partsOf)
       .some((part) => COUNTED_ANYWAY.test(part))
@@ -2568,7 +2573,7 @@ class Compiler {
           ...(oncePerTurn && { oncePerTurn }),
           ...(twicePerTurn && { timesPerTurn: 2 }),
           ...(perPhase && { perPhase }),
-          ...(perTeam && { perTeam }),
+          ...((perTeam || shared) && { perTeam: true }),
           ...(oncePerTurn && evenUnused && { evenUnused }),
           ...(evenDefeated && { evenDefeated }),
           ...(ctx.afterMoves &&
