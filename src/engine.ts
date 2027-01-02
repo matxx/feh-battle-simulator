@@ -629,6 +629,14 @@ export function createEngine(db: Database): Engine {
     return caught
   }
 
+  /** The trap ends the action of the unit, without Canto, but the effects "after unit acts" trigger (in game). */
+  function trapped(state: BattleState, unit: UnitState, events: BattleEvent[]) {
+    if (state.canto?.curbed) uncurbCanto(unit)
+    state.canto = null
+    endStyle(state, unit, events)
+    actionOver(state, unit, events)
+  }
+
   /** The unit moves before it acts: a trap cancels what it was about to do, and its Canto. */
   function isTrapped(
     state: BattleState,
@@ -639,9 +647,7 @@ export function createEngine(db: Database): Engine {
     const { id } = unit
     if (!springTraps(state, new Map([[id, from]]), events, id).has(id))
       return false
-    if (state.canto?.curbed) uncurbCanto(unit)
-    state.canto = null
-    endStyle(state, unit, events)
+    trapped(state, unit, events)
     return true
   }
 
@@ -2211,7 +2217,7 @@ export function createEngine(db: Database): Engine {
         })
     }
     if (springTraps(state, before, events, unit.id).has(unit.id))
-      endStyle(state, unit, events)
+      trapped(state, unit, events)
     else endAction(state, unit, made, events)
   }
 
@@ -2295,10 +2301,9 @@ export function createEngine(db: Database): Engine {
       events.push({ type: 'another_action', unit: target.id, by, skillId })
     }
     unit.usedThisTurn.push(cantoKey(skillId))
-    if (springTraps(state, before, events, unit.id).has(unit.id)) {
-      if (state.canto?.curbed) uncurbCanto(unit)
-      state.canto = null
-    } else endCanto(state, unit, events)
+    if (springTraps(state, before, events, unit.id).has(unit.id))
+      trapped(state, unit, events)
+    else endCanto(state, unit, events)
   }
 
   function cantoUnit(state: BattleState, id: string): UnitState {
@@ -3126,8 +3131,10 @@ export function createEngine(db: Database): Engine {
         const effects = again ?? cadenzas(state, unit, target, view)
         unit.cadenzaActive = false
         endStyle(state, unit, events)
-        if (caught.has(unit.id)) state.cadenza = null
-        else if (
+        if (caught.has(unit.id)) {
+          state.cadenza = null
+          trapped(state, unit, events)
+        } else if (
           !enableCadenza(state, unit, effects, at, { made, spaces }, events)
         )
           endAction(state, unit, made, events)
