@@ -228,7 +228,7 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
 - A staff skill charges the Special of its user by 1, unless its description, or a skill of the user, says otherwise. A Special "when healing an
   ally with a staff" triggers when it is ready.
 - "For allies within X spaces…, ally survives with 1 HP (once per turn)" (Devoted Breath): once for all of them, not for
-  each (seen in game).
+  each (seen in game). Same when it reduces their damage (All for One, seen in game).
 - "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
   action.
 - [Galeforce](https://feheroes.fandom.com/wiki/Galeforce) and Njörun's Zeal need a Special which is ready once the other
@@ -530,7 +530,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays forty-four battles about actions and turns:
+`test/in-game/actions.test.ts` replays forty-five battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -639,6 +639,8 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - the effects "after unit acts" trigger after an action ended by a trap (Gróa), after Canto when Canto
   reaches it, and after an Assist which moves the unit onto it (Pivot);
 - Devoted Breath keeps one ally at 1 HP per turn: the next one is defeated;
+- All for One reduces the damage of one ally per turn when foes initiate combat;
+- Isolation ends with the action, before Canto: the unit can then use Distant Swap;
 - Heavy Trap: a raider which walks onto it still moves 1 space on its next turn;
 - a hero called while a raider stands on the Calling Circle comes on the space above it, rather than on the one to its
   right;
@@ -678,8 +680,6 @@ The sources above do not settle these points:
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
-- whether an effect "once per turn" which reduces the damage of several allies (All for One, Covenant Blast) is used once
-  for all of them (it is here, as for the one which keeps them at 1 HP);
 - whether "reduces Special damage by 8" (Emblem Marth) also lowers the damage which other skills add to the Special (it
   does not here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
@@ -722,7 +722,8 @@ The sources above do not settle these points:
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
 - Foresight Snare: a skill which protects the action of the unit does not prevent it here;
-- an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
+- an Assist used with Canto: Isolation received during the action, or on the ally, does not prevent it here, and
+  Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
 - "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
   phases of the turn count here;

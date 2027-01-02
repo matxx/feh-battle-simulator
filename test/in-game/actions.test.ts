@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in forty-four battles.
+ * TESTED IN GAME: what happens around the actions of the units, in forty-five battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -3217,5 +3217,127 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
     expect(hits(onDagr)).toEqual([[32, 39], 0])
     play(onDagr)
     expect(state.units.find((u) => u.id === 'Dagr')?.hp ?? 0).toBe(0)
+  })
+
+  it('reduces the damage of one ally per turn with All for One, and ends Isolation before Canto', () => {
+    const field = map()
+    field.terrain[4]![3] = 'plain' // under the fountain
+    const { state: start } = engine.createBattle({
+      map: field,
+      seasons: ['Light'],
+      aetherRaids: {
+        structures: [
+          {
+            name: 'Fountain',
+            side: 'defense',
+            kind: 'ornament',
+            at: { x: 3, y: 4 },
+          },
+        ],
+        traps: [
+          { kind: 'Heavy', at: { x: 4, y: 4 } },
+          { kind: 'Hex', at: { x: 4, y: 5 } },
+        ],
+      },
+      player: [
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Rune',
+          heroId: 'PID_ルーン',
+          skills: {},
+          stats: { hp: 48, atk: 52, spd: 39, def: 25, res: 56 },
+          position: { x: 3, y: 6 },
+        },
+        {
+          id: 'Lapis',
+          heroId: 'PID_水着ラピス',
+          skills: { weapon: 'SID_大漁呼ぶ魚獲りの銛' },
+          stats: { hp: 41, atk: 61, spd: 48, def: 35, res: 30 },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        at(FAYE, 1, 1),
+        {
+          id: 'Lucina',
+          heroId: 'PID_紋章ルキナ',
+          skills: { special: 'SID_オールフォーワン' },
+          stats: { hp: 40, atk: 46, spd: 49, def: 34, res: 30 },
+          position: { x: 3, y: 0 },
+        },
+        {
+          id: 'Mila',
+          heroId: 'PID_神階ミラ',
+          skills: { passivec: 'SID_ミラの歯車' },
+          stats: { hp: 44, atk: 37, spd: 13, def: 40, res: 37 },
+          position: { x: 5, y: 0 },
+        },
+        at({ ...DAGR, skills: {} }, 5, 1),
+      ],
+    })
+    let state = start
+    const play = (action: Parameters<typeof engine.apply>[1]) => {
+      state = engine.apply(state, action).state
+    }
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    play({ type: 'move', unit: 'Gullveig', to: { x: 0, y: 3 } })
+    play({ type: 'move', unit: 'Rune', to: { x: 3, y: 5 } })
+    play({ type: 'move', unit: 'Lapis', to: { x: 5, y: 4 } })
+    play({ type: 'end_phase' })
+    play({ type: 'end_phase' })
+    expect(find('Lapis').negativeStatuses).toEqual(['Isolation'])
+    expect(find('Rune').negativeStatuses).toEqual([])
+
+    const onFaye = {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 0, y: 2 },
+    } as const
+    const onDagr = {
+      type: 'attack',
+      unit: 'Lapis',
+      target: 'Dagr',
+      to: { x: 5, y: 2 },
+    } as const
+    const hits = (action: typeof onFaye | typeof onDagr) =>
+      engine.preview(state, action).sequence.map(({ damage }) => damage)
+    expect(hits(onDagr)).toEqual([41])
+    expect(hits(onFaye)).toEqual([25, 25])
+    play(onFaye)
+    expect(hits(onDagr)).toEqual([68])
+    play(onDagr)
+    expect(find('Mila').hp).toBe(34)
+
+    expect(find('Lapis').negativeStatuses).toEqual([])
+    expect(keys(state.canto!.to)).toEqual(
+      keys([
+        { x: 4, y: 0 },
+        { x: 3, y: 1 },
+        { x: 4, y: 1 },
+        { x: 5, y: 1 },
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+        { x: 4, y: 3 },
+        { x: 5, y: 3 },
+        { x: 4, y: 4 },
+        { x: 5, y: 4 },
+        { x: 5, y: 5 },
+      ]),
+    )
+    play({ type: 'assist', unit: 'Lapis', target: 'Rune', to: { x: 5, y: 5 } })
+    expect(find('Lapis')).toMatchObject({
+      position: { x: 3, y: 5 },
+      acted: true,
+    })
+    expect(find('Rune').position).toEqual({ x: 5, y: 5 })
   })
 })
