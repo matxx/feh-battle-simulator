@@ -307,7 +307,7 @@ say ＨＰ減少量, the amount of HP lost.
 - "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
   wiki takes the whole damage).
 - "Calculates damage from foe's attacks at X%" and Potent Follow multiply each other on the final damage, which is
-  rounded down once (seen in game: 23 at 60% and 80% is 11).
+  rounded down once (seen in game: 23 at 60% and 80% is 11, and 22 at 80% with Potent Follow 40% is 7).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
 - "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
@@ -528,7 +528,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays forty-two battles about actions and turns:
+`test/in-game/actions.test.ts` replays forty-three battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -634,7 +634,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - a raider moved onto a trap by an Assist can still act. With Heavy Trap it moves 1 space in this action, not in the one
   of the next turn, unlike an ally nearby which had already acted;
 - a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped;
-- the effects "after unit acts" trigger after an action ended by a trap (Gróa);
+- the effects "after unit acts" trigger after an action ended by a trap (Gróa), and after Canto when Canto reaches it;
 - Heavy Trap: a raider which walks onto it still moves 1 space on its next turn;
 - a hero called while a raider stands on the Calling Circle comes on the space above it, rather than on the one to its
   right;
@@ -689,7 +689,6 @@ The sources above do not settle these points:
   near an ally (it does here);
 - whether the vein already there stays when two others applied at the same moment cancel out (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
-- Potent Follow with a "calculates damage at X%": rounded down once here, as two of the latter;
 - what reinforcements do when their space is taken (they wait for the next turn here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
@@ -735,7 +734,7 @@ The sources above do not settle these points:
 - the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
   the traps, resources and ornaments do not;
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
-- the effects "after unit acts" when the trap is reached with Canto, or by the movement of an Assist or a combat of the
-  unit: they trigger here, as when it walks onto it;
+- the effects "after unit acts" when the trap is reached by the movement of an Assist or a combat of the unit: they
+  trigger here, as when it walks onto it;
 - a raider moved onto a trap by the combat of an ally, or by a Duo or Harmonized Skill: it can still act here, as with an
   Assist, unless it used this skill itself.

@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in forty-two battles.
+ * TESTED IN GAME: what happens around the actions of the units, in forty-three battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2975,5 +2975,131 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       for (const foe of ['Faye', 'Dagr'])
         expect(find(state, foe)).toMatchObject(weakened)
     })
+  })
+
+  it('rounds Potent Follow at 80% down once, and triggers "after unit acts" on a trap reached with Canto', () => {
+    const field = map()
+    field.terrain[4]![3] = 'plain' // under the fountain
+    const { state: start } = engine.createBattle({
+      map: field,
+      seasons: ['Light'],
+      aetherRaids: {
+        structures: [
+          {
+            name: 'Fountain',
+            side: 'defense',
+            kind: 'ornament',
+            at: { x: 3, y: 4 },
+          },
+        ],
+        traps: [
+          { kind: 'Heavy', at: { x: 4, y: 4 } },
+          { kind: 'Hex', at: { x: 4, y: 5 } },
+        ],
+      },
+      player: [
+        {
+          id: 'Marth',
+          heroId: 'PID_比翼マルス2',
+          skills: { weapon: 'SID_平和の願いの剣' },
+          stats: { hp: 44, atk: 68, spd: 55, def: 39, res: 28 },
+          position: { x: 1, y: 6 },
+        },
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 2, y: 6 },
+        },
+        {
+          id: 'Gróa',
+          heroId: 'PID_グロア味方',
+          skills: { weapon: 'SID_グロア' },
+          stats: { hp: 45, atk: 65, spd: 58, def: 36, res: 25 },
+          position: { x: 3, y: 6 },
+        },
+      ],
+      enemy: [
+        {
+          id: 'Buccar',
+          heroId: 'PID_バッカニア',
+          skills: { weapon: 'SID_歴戦の武の斧' },
+          stats: { hp: 55, atk: 66, spd: 30, def: 49, res: 25 },
+          position: { x: 0, y: 1 },
+        },
+        at(FAYE, 3, 0),
+        at({ ...DAGR, skills: {} }, 5, 0),
+      ],
+    })
+    let state = start
+    const play = (action: Parameters<typeof engine.apply>[1]) => {
+      state = engine.apply(state, action).state
+    }
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    play({ type: 'move', unit: 'Gullveig', to: { x: 0, y: 5 } })
+    play({ type: 'move', unit: 'Marth', to: { x: 1, y: 5 } })
+    play({ type: 'end_phase' })
+    play({ type: 'end_phase' })
+    play({ type: 'move', unit: 'Gullveig', to: { x: 0, y: 4 } })
+    play({ type: 'duo', unit: 'Marth' })
+    expect(find('Gullveig')).toMatchObject({
+      acted: false,
+      positiveStatuses: expect.arrayContaining(['Potent Follow']),
+    })
+
+    // 22 at 80% is 17, and 22 at 80% and 40% is 7: 40% of 17 would be 6
+    const attack = {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Buccar',
+      to: { x: 0, y: 3 },
+    } as const
+    const forecast = engine.preview(state, attack)
+    expect(forecast.sequence.map(({ damage }) => damage)).toEqual([17, 17, 7])
+    expect(forecast.attacker).toMatchObject({
+      damage: 37,
+      hpAfter: 38,
+      combatStats: { atk: 77, spd: 67, def: 32, res: 23 },
+    })
+    expect(forecast.defender).toMatchObject({
+      hpAfter: 14,
+      combatStats: { atk: 81, spd: 45, def: 64, res: 40 },
+    })
+    play(attack)
+    expect(find('Gullveig').acted).toBe(false)
+
+    play({
+      type: 'break',
+      unit: 'Gróa',
+      at: { x: 3, y: 4 },
+      to: { x: 2, y: 5 },
+    })
+    expect(keys(state.canto!.to)).toEqual(
+      keys([
+        { x: 1, y: 4 },
+        { x: 2, y: 4 },
+        { x: 3, y: 4 },
+        { x: 0, y: 5 },
+        { x: 2, y: 5 },
+        { x: 3, y: 5 },
+        { x: 4, y: 5 },
+        { x: 1, y: 6 },
+        { x: 2, y: 6 },
+        { x: 3, y: 6 },
+      ]),
+    )
+    for (const foe of ['Faye', 'Dagr'])
+      expect(find(foe).negativeStatuses).toEqual([])
+    play({ type: 'move', unit: 'Gróa', to: { x: 4, y: 5 } })
+    expect(find('Gróa').acted).toBe(true)
+    for (const foe of ['Faye', 'Dagr']) {
+      expect(find(foe).penalties).toEqual({ atk: 0, spd: 7, def: 0, res: 7 })
+      expect([...find(foe).negativeStatuses].sort()).toEqual([
+        'Exposure',
+        'Sabotage',
+        "Time's Grip",
+      ])
+    }
   })
 })
