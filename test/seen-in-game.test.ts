@@ -43,7 +43,7 @@ const start = (setup: BattleSetup) => {
 }
 
 describe('area-of-effect Special', () => {
-  const special = (passiveb?: string, terrain = 'plain') => {
+  const forecast = (passiveb?: string, terrain = 'plain') => {
     const { engine, state } = start({
       map: { width: 2, height: 1, terrain: [['plain', terrain]] } as never,
       player: [
@@ -55,8 +55,9 @@ describe('area-of-effect Special', () => {
       enemy: [unit('d', 1, 0)],
     })
     return engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
-      .attacker
   }
+  const special = (passiveb?: string, terrain?: string) =>
+    forecast(passiveb, terrain).attacker
 
   it('is boosted by a value which depends on the Special triggering', () => {
     const boost = (id: string, more: object) =>
@@ -80,6 +81,27 @@ describe('area-of-effect Special', () => {
     })
     expect(plain).toBe(25)
     expect(cases).toBe(25)
+  })
+
+  it('is not boosted by an effect with an exclusion the engine does not know', () => {
+    const boosted = (text?: string) => {
+      const passiveb = combat(`g boost ${text}`, {
+        timing: 'special_triggers',
+        effects: [
+          {
+            type: 'damage',
+            value: 5,
+            notes: text ? [{ type: 'text', text }] : [],
+          },
+        ],
+      })
+      const { attacker, ignored } = forecast(passiveb)
+      return [attacker.aoeDamage, ignored.length]
+    }
+    expect(boosted()).toEqual([25, 0])
+    expect(boosted('excluding area-of-effect Specials')).toEqual([20, 0])
+    expect(boosted('excluding area-of effect Specials')).toEqual([20, 1])
+    expect(boosted('rounded down; except on a Tuesday')).toEqual([20, 1])
   })
 
   it('is reduced by defensive terrain', () => {

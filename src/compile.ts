@@ -1523,7 +1523,8 @@ const ALONE =
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
 
 /** Notes which change an effect: without a typed form, the effect is not executed. */
-const CHANGING_NOTES = /\b(max|min) \d|\b(once|twice) per (combat|turn)/i
+const CHANGING_NOTES =
+  /\b(max|min) \d|\b(once|twice) per (combat|turn)|(^|; )(excluding|excludes|except)\b/i
 
 export function compileSkill(
   raw: RawSkill,
