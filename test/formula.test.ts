@@ -114,6 +114,18 @@ describe('damage reflected by the next attack', () => {
     ])
     expect(hits(guard('all'), sword, 40)).toEqual(['a20', 'd13', 'a27'])
   })
+  it('adds up over the skills', () => {
+    const second = skill('f reflect 2', { category: 'passivea' }, [
+      {
+        scope: 'combat',
+        effects: [{ type: 'reflect_damage', strikes: 'first' }],
+      },
+    ])
+    const d = { passivea: second, passiveb: guard('first') }
+    const f = preview(undefined, sword, 40, d)
+    // the counterattack of d deals 20 + 7 + 7
+    expect(f.sequence.map(({ damage }) => damage)).toEqual([13, 34, 20])
+  })
   it('counts all the damage but 1 when the unit survives', () => {
     const miracle = combat({
       if: { type: 'would_die', who: 'unit' },
@@ -141,8 +153,8 @@ describe('damage reflected by the next attack', () => {
       enemy: [unit('d', 1, { passivea: reflect, passiveb: miracle })],
     })
     const f = engine.preview(state, { type: 'attack', unit: 'a', target: 'd' })
-    // 70 dealt, 1 HP left; then 70 + 69
-    expect(f.sequence.map((s) => s.damage)).toEqual([70, 139])
+    // 70, shown as the 39 HP lost; then 70 + 69
+    expect(f.sequence.map((s) => s.damage)).toEqual([39, 139])
   })
 })
 

@@ -222,6 +222,7 @@ describe.skipIf(!available)('Aether Raids', () => {
       const free = step({ kind: 'Hex', level: 4 })
       expect(result(free.events)).toEqual(['resisted'])
       expect(kinds(free.events)).toContain('combat')
+      expect(free.state.raid!.traps[0]!.spent).toBe(true)
     })
 
     it('Disarm Trap: up to a level, and 10 HP less for Hex Trap', () => {
@@ -254,7 +255,7 @@ describe.skipIf(!available)('Aether Raids', () => {
       expect(step({ kind: 'Bolt' }).state.raid!.traps[0]!.spent).toBe(true)
     })
 
-    it('stops an ally moved onto it, not the unit which moves it', () => {
+    it('does not end the action of an ally moved onto it', () => {
       const { state } = start(
         [unit('a', 2, 2, named('Reposition')), unit('ally', 2, 1)],
         [unit('foe', 5, 7)],
@@ -263,7 +264,8 @@ describe.skipIf(!available)('Aether Raids', () => {
       const use: Action = { type: 'assist', unit: 'a', target: 'ally' }
       const after = engine.apply(state, use).state
       expect(get(after, 'ally').position).toEqual(at)
-      expect(get(after, 'ally').acted).toBe(true)
+      expect(get(after, 'ally').acted).toBe(false)
+      expect(after.raid!.traps[0]!.spent).toBe(true)
     })
 
     it('ends Canto without another action', () => {

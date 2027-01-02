@@ -123,12 +123,12 @@ describe('values', () => {
     expect(engine.preview(state, attack).sequence[0]!.damage).toBe(27)
   })
 
-  // Vital Astra: slower in combat, but faster at the start of combat
+  // Vital Astra: faster at the start of combat, then slower in combat
   // Libération: the same words after "and also, if" are read in combat
   it.each([
-    [{}, [14, 14]],
+    [{}, [14, 20]],
     [{ at: 'combat' }, [14, 20]],
-  ])('reads the difference when its condition does: %j', (at, expected) => {
+  ])('reads the difference in combat to reduce damage: %j', (at, expected) => {
     const passiveb = register([
       {
         timing: 'start_of_combat',

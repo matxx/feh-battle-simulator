@@ -169,11 +169,9 @@ export function createEngine(db: Database): Engine {
     new World(db, state.units, state.turn, state.map, state.veins, state)
   const movement = (state: BattleState) => new Movement(world(state), state.map)
 
-  /** Engage enhances a Special: without one, nothing. */
-  function emblemSkill(skills: SkillSet, { engage }: Build): string | null {
-    if (!skills.special || !engage) return null
-    return db.hero(engage.hero).emblemSkill ?? null
-  }
+  /** Even without a Special to enhance. */
+  const emblemSkill = ({ engage }: Build): string | null =>
+    (engage && db.hero(engage.hero).emblemSkill) ?? null
 
   function stats(
     heroId: string,
@@ -189,7 +187,7 @@ export function createEngine(db: Database): Engine {
     const result = baseStats
       ? { ...baseStats }
       : add(grow(hero, build), ownBoosts(hero, build))
-    const emblem = emblemSkill(skills, build)
+    const emblem = emblemSkill(build)
     for (const id of [...Object.values(skills), ...(emblem ? [emblem] : [])]) {
       const skill = db.skill(id)
       if (skill.slot === 'weapon') result.atk += skill.might
@@ -410,7 +408,7 @@ export function createEngine(db: Database): Engine {
       partner: null,
       partnerRank: null,
       entwined: entwinedOf(db.hero(setup.heroId), setup.build ?? {}),
-      emblemSkill: emblemSkill(skills, setup.build ?? {}),
+      emblemSkill: emblemSkill(setup.build ?? {}),
       chosenPower: false,
       duoSkill: db.hero(setup.heroId).duoSkill ?? null,
       duoUsed: false,
@@ -548,12 +546,13 @@ export function createEngine(db: Database): Engine {
 
   /**
    * The raiders which ended a movement on a trap, since they were at these positions. Returns the kind of the trap for
-   * those whose action it ends.
+   * those it catches. It only ends the action of the unit which acts: an ally it moved can still act (in game).
    */
   function springTraps(
     state: BattleState,
     before: Map<string, Position>,
     events: BattleEvent[],
+    acting: string,
   ): Map<string, TrapKind> {
     const caught = new Map<string, TrapKind>()
     for (const unit of state.units) {
@@ -583,12 +582,15 @@ export function createEngine(db: Database): Engine {
           : kind === 'Hex' && unit.hp > limit
             ? 'resisted'
             : 'triggered'
-      if (result !== 'resisted') trap.spent = true
+      // even by a unit with too many HP for it (in game)
+      trap.spent = true
       events.push({ type: 'trap', unit: id, at: { ...at }, kind, result })
       if (result !== 'triggered') continue
       caught.set(id, kind)
-      if (!unit.acted) finishAction(unit)
-      unit.cantoUsed = true
+      if (id === acting) {
+        if (!unit.acted) finishAction(unit)
+        unit.cantoUsed = true
+      }
       const skillId = `${kind} Trap`
       for (const hit of w.living) {
         if (distance(hit.position, at) > TRAP_REACH[kind]) continue
@@ -627,6 +629,14 @@ export function createEngine(db: Database): Engine {
     return caught
   }
 
+  /** The trap ends the action of the unit, without Canto, but the effects "after unit acts" trigger (in game). */
+  function trapped(state: BattleState, unit: UnitState, events: BattleEvent[]) {
+    if (state.canto?.curbed) uncurbCanto(unit)
+    state.canto = null
+    endStyle(state, unit, events)
+    actionOver(state, unit, events)
+  }
+
   /** The unit moves before it acts: a trap cancels what it was about to do, and its Canto. */
   function isTrapped(
     state: BattleState,
@@ -634,11 +644,10 @@ export function createEngine(db: Database): Engine {
     from: Position,
     events: BattleEvent[],
   ): boolean {
-    if (!springTraps(state, new Map([[unit.id, from]]), events).has(unit.id))
+    const { id } = unit
+    if (!springTraps(state, new Map([[id, from]]), events, id).has(id))
       return false
-    if (state.canto?.curbed) uncurbCanto(unit)
-    state.canto = null
-    endStyle(state, unit, events)
+    trapped(state, unit, events)
     return true
   }
 
@@ -1690,10 +1699,19 @@ export function createEngine(db: Database): Engine {
     }
   }
 
-  /** A vein replaces the one of the space; several at the same moment cancel each other. */
+  /** A vein replaces the one of the space; different ones at the same moment cancel each other. */
   function applyVeins(state: BattleState, veins: VeinSpace[]) {
-    const alone = veins.filter(
-      (v) => !veins.some((o) => o !== v && distance(o.at, v.at) === 0),
+    const isSame = (a: VeinSpace, b: VeinSpace) =>
+      a.vein === b.vein && a.team === b.team
+    const alone = veins.filter((v, i) =>
+      veins.every(
+        (o, j) =>
+          o === v ||
+          distance(o.at, v.at) > 0 ||
+          // one of them is enough: the one which lasts longer, or the first
+          (isSame(o, v) &&
+            (o.turns < v.turns || (o.turns === v.turns && j > i))),
+      ),
     )
     state.veins = [
       ...state.veins.filter(
@@ -2198,8 +2216,8 @@ export function createEngine(db: Database): Engine {
           to: unit.cooldown,
         })
     }
-    if (springTraps(state, before, events).has(unit.id))
-      endStyle(state, unit, events)
+    if (springTraps(state, before, events, unit.id).has(unit.id))
+      trapped(state, unit, events)
     else endAction(state, unit, made, events)
   }
 
@@ -2283,10 +2301,9 @@ export function createEngine(db: Database): Engine {
       events.push({ type: 'another_action', unit: target.id, by, skillId })
     }
     unit.usedThisTurn.push(cantoKey(skillId))
-    if (springTraps(state, before, events).has(unit.id)) {
-      if (state.canto?.curbed) uncurbCanto(unit)
-      state.canto = null
-    } else endCanto(state, unit, events)
+    if (springTraps(state, before, events, unit.id).has(unit.id))
+      trapped(state, unit, events)
+    else endCanto(state, unit, events)
   }
 
   function cantoUnit(state: BattleState, id: string): UnitState {
@@ -2973,6 +2990,7 @@ export function createEngine(db: Database): Engine {
       structuredClone(copy),
       new Map([[unit.id, state.cadenza ? unit.position : made.from]]),
       [],
+      unit.id,
     ).get(unit.id)
     const cancelledBy = sprung ? `${sprung} Trap` : snare(copy, unit, target)
     const { forecast } = fight(copy, aimed, [])
@@ -3032,6 +3050,7 @@ export function createEngine(db: Database): Engine {
             { unit: target, when: 'first_foe_attack', foe: unit },
           ])
           endStyle(state, unit, events)
+          actionOver(state, unit, events)
           break
         }
         const { unit, target, made, spaces, savior, forecast, view, used } =
@@ -3092,7 +3111,7 @@ export function createEngine(db: Database): Engine {
             .filter((u) => before.has(u.id))
             .map((u) => ({ unit: u, when: 'after_team_combat' })),
         )
-        const caught = springTraps(state, before, events)
+        const caught = springTraps(state, before, events, unit.id)
         // after the effects which ask whether this combat was the first
         unit.combats.own++
         target.combats.foe++
@@ -3112,8 +3131,10 @@ export function createEngine(db: Database): Engine {
         const effects = again ?? cadenzas(state, unit, target, view)
         unit.cadenzaActive = false
         endStyle(state, unit, events)
-        if (caught.has(unit.id)) state.cadenza = null
-        else if (
+        if (caught.has(unit.id)) {
+          state.cadenza = null
+          trapped(state, unit, events)
+        } else if (
           !enableCadenza(state, unit, effects, at, { made, spaces }, events)
         )
           endAction(state, unit, made, events)
@@ -3154,7 +3175,7 @@ export function createEngine(db: Database): Engine {
         events.push({ type: 'duo', unit: unit.id, skillId })
         const before = positionsOf(state)
         runMoment(state, events, [{ unit, when: 'duo' }])
-        springTraps(state, before, events)
+        springTraps(state, before, events, unit.id)
         break
       }
       case 'end_phase':

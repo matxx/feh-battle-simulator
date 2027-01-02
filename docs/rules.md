@@ -45,7 +45,7 @@ Then, for every stat unless written otherwise:
 
 - [Engage](https://feheroes.fandom.com/wiki/Engage): one Emblem Hero for a hero, and one hero for an Emblem Hero. Each merge
   of the Emblem Hero gives +1 to one stat, in the order of the Dragonflowers. It also enhances the Special of the hero:
-  its effect is one more skill, here only when the hero has a Special.
+  its effect is one more skill, which the hero has even without a Special (seen in game).
 - Emblem Edelgard: the other skills of the unit no longer give it another action after its combats or once it has acted,
   nor what comes with it (Gravity, Isolation, Canto again). Galeforce, the statuses, and the skills which only ask for
   an Assist still work (description of the skill).
@@ -160,6 +160,10 @@ skill neutralizes it at that moment, only the healing and damage it stopped come
 When it is inflicted at the same moment as these skills trigger, only their healing, damage and Divine Veins are stopped
 (description of Staff of the Saint).
 
+"If unit transforms, grants Atk+2": the game adds it to the stats shown on the map (seen in game), even when the sentence
+goes on with changes "during combat". It is not a bonus. So it counts for area-of-effect Specials and when a skill
+compares Atk outside of combat.
+
 ## Great Talent
 
 [Great Talent](https://feheroes.fandom.com/wiki/Great_Talent) raises the stats of the unit until the end of the battle.
@@ -223,6 +227,8 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
   Panic are not penalties.
 - A staff skill charges the Special of its user by 1, unless its description, or a skill of the user, says otherwise. A Special "when healing an
   ally with a staff" triggers when it is ready.
+- "For allies within X spaces…, ally survives with 1 HP (once per turn)" (Devoted Breath): once for all of them, not for
+  each (seen in game). Same when it reduces their damage (All for One, seen in game).
 - "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
   action.
 - [Galeforce](https://feheroes.fandom.com/wiki/Galeforce) and Njörun's Zeal need a Special which is ready once the other
@@ -243,8 +249,8 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
 [Divine Veins](https://feheroes.fandom.com/wiki/Divine_Vein) are effects on spaces. What each one does is read from its
 definition in the descriptions.
 
-- A space has one vein at most: a new one replaces it. Those applied at the same moment cancel each other out, and the
-  one before stays. Unbreakable walls have none.
+- A space has one vein at most: a new one replaces it. Different ones applied at the same moment cancel each other
+  out, and the one before stays; two of the same kind and team do not (seen in game). Unbreakable walls have none.
 - "For 1 turn": until the start of the next phase of the team which applied it.
 - A vein concerns one team only: Stone the team which applied it, all the others its foes. Its combat effects are for
   whoever fights the unit standing on it.
@@ -284,6 +290,7 @@ say ＨＰ減少量, the amount of HP lost.
   counter follow-up before the follow-up (seen in game); Desperation puts the follow-up right after the first attack;
   "disables skills that change attack priority" cancels both.
 - "Attacks twice" doubles each attack. "First attack" then covers both strikes, also in "unit's first attack deals damage".
+  In "reduces damage from foe's first attack", it does so only when the text says it.
 - Each strike charges the Special of both units by 1, + the highest bonus, − the highest penalty, at least 0. The
   strike that triggers a Special resets it instead.
 - [Potent Follow](https://feheroes.fandom.com/wiki/Potent_Follow): one more strike right after the follow-up, or in its
@@ -293,14 +300,16 @@ say ＨＰ減少量, the amount of HP lost.
   is ready or triggered" is read at that moment, not at the start of combat.
 - "Unit's next attack deals damage = total damage reduced" ([source](https://feheroes.fandom.com/wiki/Reflex)): all
   reductions count, percentages and fixed amounts. It adds up over the attacks received and is used by the next strike.
-  When the unit survives with 1 HP, all the damage but 1 counts as reduced.
+  When the unit survives with 1 HP, all the damage but 1 counts as reduced. Several of these skills add up (seen in game
+  with Aurgelmir and Reflex).
 - "Reduces damage to a maximum of X" comes after every other reduction.
 - "Unit's next attack deals damage = X% of foe's attack damage prior to reductions": the two strikes of a Brave weapon do
-  not add up (seen in game). The strongest strike since the last attack of the unit counts.
+  not add up, and the first strike since the last attack of the unit counts, even when a stronger Special follows (seen
+  in game).
 - "Restores HP = X% of damage dealt": the damage beyond the HP of the foe does not count (seen in game, twice; the
   wiki takes the whole damage).
-- "Calculates damage from foe's attacks at X%" and Potent Follow apply one after the other to the final damage,
-  rounded down (seen in game with 60%).
+- "Calculates damage from foe's attacks at X%" and Potent Follow multiply each other on the final damage, which is
+  rounded down once (seen in game: 23 at 60% and 80% is 11, and 22 at 80% with Potent Follow 40% is 7).
 - A skill that survives a fatal strike is used before the Special Miracle. With several, all those which can work only
   once per map, or not again for 2 turns, count as used, and all of them give what comes after combat.
 - "Will not trigger again for 2 turns after triggering": used on the turn 2, it is back on the turn 4 (seen in game).
@@ -430,9 +439,11 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   (game files). A skill about "defensive structures" does not count the ones which are destroyed.
 - A [trap](https://feheroes.fandom.com/wiki/Traps) triggers when a raider ends a movement on it: its own, or the one an
   Assist, a combat or a skill makes it do, once all the movements are over. A defender never triggers it.
-  - Its action ends, without attack, Assist, Canto or "after unit acts" effect. A trap works once.
+  - Its action ends, without attack, Assist or Canto, but the effects "after unit acts" trigger (seen in game). An ally moved by an Assist has the effect
+    of the trap, but can still act (seen in game). A trap works once.
   - Bolt Trap: damage to both teams within 3 spaces, 1 HP is left. Heavy Trap: Gravity on both teams within 2 spaces,
-    with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65.
+    with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65, but it is
+    used up in any case (seen in game).
   - "Disarm Trap" skills destroy the first two without effect, and lower the HP limit of Hex Trap.
 - The effects "after combat for unit or allies" which destroy the Safety Fence (O) trigger after any combat, since the
   team is always in it, even when the owner is defeated.
@@ -519,7 +530,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays ten battles about actions and turns:
+`test/in-game/actions.test.ts` replays forty-five battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -544,7 +555,96 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - Canto Control does not limit the warps which an ally gives "even if that movement exceeds the Canto distance limit"
   (Salvage), with Range 1;
 - "foes on the enemy team" (Regal Sunshade): the defeated ones do not count;
-- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both.
+- "number of distinct game titles" (Dragon's Fist): a hero from two games counts for both;
+- the "difference between stats" of Foxkit Fang is read at the start of combat;
+- "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonus is turned into a
+  penalty by Panic has none;
+- "nearest ally" (Morph Fimbulvetr): two allies as near are both concerned;
+- the area of Override when the foe is diagonal is a square on its corner, as drawn by the wiki (the map hid its two
+  spaces farthest up);
+- Override gives its other action when one of the two foes hit takes 0 damage;
+- an Emblem Hero does not have its own effect without engaging: Sigurd: Of the Holy War moves 3 spaces;
+- the damage reductions of the other foes hit by an area-of-effect Special count (Close Call 3);
+- "allies that have "effective against dragons"" (Divine Breath): a status is enough (the one of Divine Fang);
+- two skills which deal the damage reduced (Aurgelmir and Reflex) both count;
+- "if unit's attack can trigger unit's Special" is true with an area-of-effect Special (Rally Spectrum), unless the text
+  adds "excluding area-of-effect Specials" (Trample Drift, in Skill Studies 338);
+- "inflicts Atk/Spd/Res-9 on foes" without an area (The Plan: Part II): only the foe which the unit fights;
+- "a bonus granted by a skill like Rally or Hone" (Tropical Treats+): the unit itself has none when Panic turns it into a
+  penalty;
+- "the closest foes in cardinal directions" (Future-Guided): the nearest among the foes in line, even when another foe is
+  nearer;
+- "foes on the enemy team with the lowest Spd" (Argent Aura): two equal foes both have the penalties;
+- Essence Drain: the bonuses of a target defeated in the combat are stolen too;
+- Rally Spectrum still works in the combat right after the area-of-effect Special of the unit triggered;
+- "the ally with the second-lowest current HP" (Ymir, Everliving): with two equal allies, it is this HP itself;
+- the Atk+2 of a transformed beast is a part of the stats shown on the map;
+- an additional bonus "after start-of-turn skills trigger" (Quieting Antler, Delivering Antler) does not see the one of
+  another skill which acts at the same moment: 6 + 3 = 9 for both;
+- "unit and allies with the 【Coax】 effect active" (Maiden of Light): the unit itself does not need the status;
+- "action without entering combat" (Lone Wolf) also counts an action which breaks a structure;
+- the forecast does not show the damage which only the first attack deals (Large War Axe): "12×2" for 22, then 12;
+- "a structure that a foe can destroy" (Charging Horn): in Aether Raids, the ones of the other team do not count;
+- "150% of unit's Def instead of Atk" comes before effectiveness too: both multiply (Tiki: Dragon's Progeny);
+- Petrify, "the foe with the lowest HP": two equal foes both have the penalties;
+- an effect "as combat begins" which does not stack (New Year Fang) is not added to the one of an ally (Flower of
+  Tribute): 16 and 5 deal 16;
+- the "difference between stats" of Vital Astra is read in combat, even if its text starts with "At the start of combat";
+- two Divine Veins of the same kind and team applied at the same moment do not cancel each other out;
+- a hero without a Special also gets the effect of its Emblem Hero: one more space of movement with Sigurd: Of the Holy
+  War;
+- a defensive Special which "triggers twice" (Hardy Fighter) applies its reduction twice, but the damage it adds to the
+  next attack once (Dual Ice Mirrors);
+- Staff of Lilies resets the Special after the other changes of the same moment (Ascending Blade);
+- Emblem Edelgard neutralizes the other action which the weapon of its unit grants after combat (Quietus Gullveig), and
+  the one of a Special "after combat, if unit's Special triggered" (Time Is Light);
+- "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
+  after the Special;
+- "reduces Special damage by 8" (Emblem Marth) lowers what the Special adds: nothing for Noontime, which adds none. It
+  comes before the damage reductions of the foe (Bonfire against Close Call 3);
+- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): the Spd+4 of an ally (Spur Spd 3)
+  counts;
+- an area-of-effect Special leaves the ice in its area;
+- Foresight Snare leaves nothing of the cancelled attack: no area-of-effect Special, and no Canto;
+- "allies closest to the bottom of the map within 3 columns" (New Year's Fan): the lowest ones among those in the columns;
+- "boosts Special damage by X" (Emblem Sigurd) also counts for an area-of-effect Special, unless the text excludes them;
+- En Garde also stops the damage which the unit takes from its own skills (Fury 3);
+- the unit which used Savior is still in the space of its ally for the effects after combat (Savage Blow 3);
+- "reduces damage from foe's first attack" only reduces the first strike of "attacks twice" (Counter Roar 3), unless the
+  text adds that "it means the first and second strikes". The Japanese texts make the same difference;
+- "30% of foe's attack damage prior to reductions" (Counter Roar 3) is about the first strike, even when the second one is
+  a Special;
+- "if unit's Spd > foe's Spd" of Vital Astra is read in combat, as its difference;
+- "the foe with the most Bonus effects" (Thief): when several foes have as many, all of them count. Their stat bonuses are
+  stolen too: "excluding stat bonuses" is only about the number of effects;
+- the effects "after unit acts" trigger after an attack cancelled by Foresight Snare (Gróa), still without Canto;
+- two "calculates damage at X%" (Echo Style of Pious Offering and Veteran's Axe) multiply, and the damage is rounded down
+  once;
+- Perform does not trigger after an action which another effect already renewed (Quietus Gullveig), but it does after the
+  next one: three actions;
+- "neutralizes the unit can move 1 extra space effect of this skill" with Stall (Comrade's Axe): the extra movement given
+  by Emblem Sigurd ends too, so Stall does not limit the unit to 1 space;
+- the other action which a skill gives to an ally after its combat (Glaðsbók) comes before the Canto of this ally, which
+  comes after its next action;
+- when Share Spoils+ gives the other action, the Gravity of Quietus Gullveig does not come, and its own other action can
+  still be used in the next combat of the turn;
+- "allies closest to the bottom of the map" (Mystic Gjallarhorn): when several are equally close, all of them get
+  Foresight Snare;
+- Circlet of Balance saves the unit without using the Special: its cooldown count goes on, even to 0 with the fatal
+  strike;
+- the forecast shows the HP lost for the strike which a unit survives with 1 HP: "32 → 7" for 40 HP;
+- a raider moved onto a trap by an Assist can still act. With Heavy Trap it moves 1 space in this action, not in the one
+  of the next turn, unlike an ally nearby which had already acted;
+- a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped;
+- the effects "after unit acts" trigger after an action ended by a trap (Gróa), after Canto when Canto
+  reaches it, and after an Assist which moves the unit onto it (Pivot);
+- Devoted Breath keeps one ally at 1 HP per turn: the next one is defeated;
+- All for One reduces the damage of one ally per turn when foes initiate combat;
+- Isolation ends with the action, before Canto: the unit can then use Distant Swap;
+- Heavy Trap: a raider which walks onto it still moves 1 space on its next turn;
+- a hero called while a raider stands on the Calling Circle comes on the space above it, rather than on the one to its
+  right;
+- the other action of a called hero comes before its Canto, and a trap leaves it.
 
 ## To confirm in the game
 
@@ -552,22 +652,11 @@ The sources above do not settle these points:
 
 - captain skills: whether "all allies" of Secret Maneuver includes the captain (it does here); whether what disables the
   skills of a unit, such as Feud or False Start, also disables its captain skill (it does here);
-- whether the other effects of a defensive Special also happen twice when it "triggers twice" (only its reduction here);
-- whether an effect "as combat begins" which does not stack replaces the others or is added to those without this note
-  (the highest of the two here);
 - whether "the number of times unit has acted" counts an action ended by a skill of the foe (it does not here);
 - whether copied statuses include those given at the same moment (they do not here);
-- "the closest foes in cardinal directions": the nearest among the foes in line (here), or nobody when the nearest foe is
-  not in line;
 - whether "first combat this turn" against a kind of foe counts apart the combats started by each side (it does here);
 - whether "effect only triggers for player's team once per map" also exists for the enemy team (once for it too here);
 - whether the effects "once per map" of two units with the same skill are counted together (they are here);
-- whether "150% of unit's Res instead of Atk" replaces Atk before effectiveness (it does here, as before the weapon
-  triangle);
-- whether "action without entering combat" (Matchless Wolf) also counts an action which breaks a structure (it does
-  here);
-- whether an additional bonus "after start-of-turn skills trigger" sees the bonuses of the other skills which act at the
-  same moment (it does not here);
 - whether "unit has triggered Cadenza" stays true after the Cadenza combat, for example with another action (it does not
   here);
 - where the area "centered on target" of Cadenza is when the target moved, or took the place of an ally with Savior
@@ -579,52 +668,33 @@ The sources above do not settle these points:
   here);
 - whether a Shrine lowers the stats of all the foes with the same highest total (it does here), and whether this total
   has the bonuses and penalties shown on the map (it does here);
-- whether the other action of a hero called by a Calling Circle comes before Canto (it does here), and whether a trap
-  leaves it (it does here);
-- which free space a called hero takes when several are as near of the Calling Circle;
 - whether a Fortress gives stats when the other team has none (it does not here);
-- whether Share Spoils+ is counted for each team (it is here), and whether the effects written in the same sentence as
-  another action, such as Gravity, are also skipped when Share Spoils comes first (they are here);
+- whether Share Spoils+ is counted for each team (it is here);
 - whether the unit kept at 1 HP by Invincible Sister gets HP, Special cooldown and Great Talent only once per phase, as
   the end of the damage (it does here);
-- whether an area-of-effect Special damages the ice in its area (it does not here, as for the structures);
-- the skills of the other foes hit by an area-of-effect Special: their damage reductions count here, but not what
-  prevents Specials;
+- the skills of the other foes hit by an area-of-effect Special: what prevents Specials does not count here;
 - whether "only applies to first combat per turn" counts the combats without the Style (it does not here);
-- whether "40% of foe's attack damage prior to reductions" is about the strongest strike (it is here) or the last one;
-- whether "unit and allies with 【X】 active" includes the unit without the status (it does here);
 - which penalties Crystalline Water stops: only those of the same start of phase here;
 - "Moves allies adjacent to unit to opposite side": whether two allies face to face swap (neither moves here);
 - whether "action ends immediately" also ends the penalties which last through the next action (it does here);
-- whether Emblem Edelgard also stops the Specials which give another action "after combat, if unit's Special triggered",
-  such as Time and Light (it does here; only those like Galeforce still work);
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
-- whether an Emblem Hero has its own effect without engaging (it does not here), and whether a hero without a Special
-  gets the effect of its Emblem Hero (it does not here, only the stats of the merges);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
-- whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
-- whether "reduces Special damage by 8" (Emblem Marth) comes before the damage reductions of the foe (it does here);
+- whether "reduces Special damage by 8" (Emblem Marth) also lowers the damage which other skills add to the Special (it
+  does not here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
 - whether the bane still counts in the order of the Dragonflowers once a merge has removed it (it does here, as for the
   merges);
-- whether two skills which deal the damage reduced both count (only the highest does here);
 - whether X is rounded down before "X% of" or "X × 5" uses it (it is here);
-- "the foe with the most Bonus effects": when several foes have as many, all of them count here;
 - whether the skill about foes "equipped with a skill that can trigger the Savior effect" needs it for each foe of the
   area (it does here), or only for the nearest one;
 - whether the combats which two units with Loving Nurturer protect count once for both (they do here: the limit is the
   one of the skill), and whether its unit needs a Savior skill to protect itself (it does not here);
-- whether "if unit's attack can trigger unit's Special" is false with an area-of-effect Special (false here);
 - whether Canto Control stops the other Cantos which warp for a unit with Range 1, such as the ones back to the start or
   near an ally (it does here);
-- the area of Override when the foe is diagonal, with a Style of Range 2 (drawn by the wiki, not seen here);
-- whether two veins of the same kind and team applied at the same moment cancel out too (they do here), and whether the
-  vein already there stays (it does here);
+- whether the vein already there stays when two others applied at the same moment cancel out (it does here);
 - when a vein applied after combat during the enemy phase ends (at the start of the player phase here);
-- the rounding of several "calculates damage at X%" (rounded down after each percentage here);
 - what reinforcements do when their space is taken (they wait for the next turn here);
-- that the unit which used Savior goes back to its space once the after-combat effects are applied (it does here);
 - whether after-combat effects which help the protected ally are skipped too (they are here, like the harmful ones);
 - whether a unit from two games has an ally "from a different title" in a hero who only has one of these two (no here);
 - which skills "active on the protected ally" count for the unit which used Savior (only its own and the areas it is in
@@ -633,45 +703,28 @@ The sources above do not settle these points:
 - whether a change of stats after "…, and also, if unit's Spd > foe's Spd" reads the stats from before the combat (so
   here) or those in combat, as the other effects do;
 - whether "any foe within 2 spaces of target" (Total War Tome) counts the target itself (it does not here);
-- "reduces damage from foe's next attack, and unit's next attack deals damage" (Divine Pulse): the first attack of each
-  after the Special here;
 - whether "the first time Special triggers during the current combat" (Time Is Light) counts an area-of-effect Special
   before the combat (it does not here);
-- whether the forecast shows the damage which only the first attack deals (it does not here);
-- "the foe with the lowest Spd", "the foe with the lowest HP" and "the closest ally": when several are equal, all of them
-  count here;
 - Moonlight Drop: its follow-up only comes when unit initiates combat in the Japanese text, always in the English one (as
   here);
-- "the ally with the second-lowest HP" (Ymir) with two equal allies: this HP itself here;
-- Petrify, "the foe with the lowest HP" (or another stat): when several are equal, all of them are inflicted here;
 - "the number of Mythic Hero allies on team" (Wings of Light): the defeated ones do not count here;
-- "a structure that a foe can destroy" (Charging Horn): any breakable space of the map here, not the ice of a Divine Vein;
+- "a structure that a foe can destroy" (Charging Horn), outside Aether Raids: any breakable space of the map here; the
+  ice of a Divine Vein never counts;
 - Life Unending: only its own healing ignores Deep Wounds (so here), not the one other skills give after the same combat;
-- Vital Astra and Foxkit Fang: both the comparison of stats and the "difference between stats" are read at the start of
-  combat here, not in combat;
+- Savage Breath (refined): "if unit's Atk > foe's Res" is read in combat here, as the one of Vital Astra;
 - "number of flying units on team" (Whitedown Spear): the unit counts, the defeated ones do not here;
-- "a bonus granted by a skill like Rally or Hone": a bonus turned into a penalty by Panic does not count here;
 - "when under player's control" (Meisterbogen): the units of the player's team here, those of the enemy team are not;
-- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): read after all the other changes of
-  stats here, for the unit which initiates combat first;
-- "allies that have "effective against dragons"" (Divine Breath): from a skill, whatever its conditions, not from a
-  status;
-- Staff of Lilies: the cooldowns go back to their maximum after all the other changes of the same moment here;
+- "if unit's Spd > foe's Spd at start of combat or during combat" (Guardian's Bow): when both units have
+  it, read for the unit which initiates combat first here;
+- "allies that have "effective against dragons"" (Divine Breath): a skill counts whatever its conditions here;
 - Lyfjaberg: the 4 damage after combat needs HP ≥ 50% at start of combat, as in the Japanese text;
 - "for each magic ally on your team (including unit)" (Missiletainn): the defeated ones do not count here;
-- "a bonus granted by a skill like Rally or Hone is not active on foe" (Sun Dragonstone): a foe whose bonuses are turned
-  into penalties by Panic has none here;
 - Schism which ends with the action of the unit: Triangle Attack, Dual Strike and Pathfinder stay here, they only go when
   a skill neutralizes Schism;
-- Foresight Snare: no Canto and no "after unit acts" effect after the cancelled attack here, its area-of-effect Special
-  does not trigger, and a skill which protects the action of the unit does not prevent it;
-- Essence Drain: the bonuses of a target defeated in the combat are stolen too here;
-- Perform: it does not trigger after an action which another effect already renewed here, it can after the next one;
-- En Garde: it also stops the damage the unit would take from its own skills here;
-- an Assist used with Canto: Isolation does not prevent it here, and Sing/Dance also works on an ally with such a skill;
+- Foresight Snare: a skill which protects the action of the unit does not prevent it here;
+- an Assist used with Canto: Isolation received during the action, or on the ally, does not prevent it here, and
+  Sing/Dance also works on an ally with such a skill;
 - two skills which each enable an Assist with Canto: none of them works here;
-- "neutralizes unit can move 1 extra space" with Stall: the extra movement given by other skills ends too here;
-- another action given after the combat of an ally: it comes after Galeforce and before Canto here;
 - "if ally has entered combat during the current turn" (Shadow Slide): the combats of both
   phases of the turn count here;
 - "cannot be inflicted with any Penalty" (Dew Dragonstone): the penalties of the stats are refused too,
@@ -684,12 +737,10 @@ The sources above do not settle these points:
   here;
 - "foe can make a follow-up attack before unit can counterattack" (Gift of Magic): only with a foe of Range 2 which
   initiates combat, as in the Japanese text;
-- Circlet of Balance: it saves the unit without using the Special, whose cooldown count does not change here;
 - the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
   the traps, resources and ornaments do not;
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
-- Heavy Trap: the Gravity it inflicts on the raider which triggers it lasts through its next action here, not only
-  through the one it has just cancelled;
-- a raider moved onto a trap by an ally or by a combat: its own action, if it still had one, is over too here;
-- a Hex Trap which a raider has too many HP to trigger stays for the next one here;
-- Mystic Gjallarhorn on defense: when several allies are on the lowest row, all of them get Foresight Snare here.
+- the effects "after unit acts" when the trap is reached by the movement after a combat of the unit: they trigger here,
+  as after an Assist;
+- a raider moved onto a trap by the combat of an ally, or by a Duo or Harmonized Skill: it can still act here, as with an
+  Assist, unless it used this skill itself.

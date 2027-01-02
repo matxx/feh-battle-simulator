@@ -558,11 +558,28 @@ export class World {
     }
   }
 
+  /** The Atk+2 of a transformed beast, which the game shows with its stats. */
+  transformation(unit: UnitState, stat: CombatStat): number {
+    if (!unit.transformed) return 0
+    return this.rules(unit).reduce(
+      (sum, { effect, group }) =>
+        !group &&
+        effect.type === 'transformed_stats' &&
+        effect.stats.includes(stat)
+          ? sum + effect.value
+          : sum,
+      0,
+    )
+  }
+
   visibleStats(unit: UnitState): CombatStats {
     const value = (stat: CombatStat) =>
       Math.max(
         0,
-        unit.stats[stat] + this.bonus(unit, stat) - unit.penalties[stat],
+        unit.stats[stat] +
+          this.transformation(unit, stat) +
+          this.bonus(unit, stat) -
+          unit.penalties[stat],
       )
     return {
       atk: value('atk'),
@@ -920,8 +937,11 @@ export class World {
           [target.status].flat().some((name) => this.countsWith(u, name))),
     )
     if (target.closest_to) {
-      const lowest = Math.min(...pool.map((u) => u.position.y))
-      return pool.filter((u) => u.position.y === lowest)
+      const inside = pool.filter((u) =>
+        this.inArea(center.position, u.position, target),
+      )
+      const lowest = Math.min(...inside.map((u) => u.position.y))
+      return inside.filter((u) => u.position.y === lowest)
     }
     if (target.closest_to_foes) {
       const foes = this.foes(owner)
@@ -965,7 +985,7 @@ export class World {
     return found
   }
 
-  /** With a skill effective against this class, whatever its conditions. */
+  /** With a skill or a status effective against this class, whatever its conditions. */
   private slays(unit: UnitState, name: string): boolean {
     return this.rules(unit).some(
       ({ effect, group }) =>
@@ -1536,12 +1556,18 @@ export class World {
       case 'near_structure': {
         const { map } = this
         if (!map) return undefined
+        // those of the foes are for the unit to destroy, not for them
+        const side = subject.team === 'player' ? 'defense' : 'offense'
+        const theirs = (this.history.raid?.structures ?? []).filter(
+          (s) => s.side === side,
+        )
         return (
           spacesOf(
             map,
             (p) =>
               distance(subject.position, p) <= condition.within &&
-              terrainAt(map, p).broken !== undefined,
+              terrainAt(map, p).broken !== undefined &&
+              !theirs.some((s) => distance(s.at, p) === 0),
           ).length > 0
         )
       }
@@ -1570,8 +1596,7 @@ export class World {
         if (special.special !== 'none')
           return (
             special.special === 'offensive' ||
-            // before a combat, the area-of-effect Specials count too
-            (!combat && special.special === 'aoe') ||
+            (special.special === 'aoe' && !condition.notArea) ||
             (condition.who === 'unit_or_foe' && special.special === 'defensive')
           )
         // Miracle; otherwise a Special which is not understood

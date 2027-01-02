@@ -289,6 +289,14 @@ describe('the life of a Divine Vein', () => {
     ])
     expect(spaces(state)).toBe('Stone 0,1 | Haze 2,0 1,1')
   })
+  it('keeps one of two equal ones applied at the same moment', () => {
+    const passiveb = veins('Stone', undefined, { timing: 'start_of_turn' })
+    const state = start([
+      unit('a', 0, 0, { passiveb }),
+      unit('b', 1, 0, { passiveb }),
+    ])
+    expect(spaces(state)).toBe('Stone 0,0 1,0 0,1 2,0 1,1')
+  })
   it('leaves the spaces of the other vein of the same skill', () => {
     const both = passive(
       [

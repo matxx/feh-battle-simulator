@@ -254,6 +254,11 @@ describe('targets', () => {
       'near',
     ])
   })
+  it('are the lowest allies on the map among those in the columns', () => {
+    const others = [unit('out', 5, 0), unit('low', 2, 1), unit('high', 1, 4)]
+    const bottom = { who: 'allies', columns: 3, closest_to: 'bottom_of_map' }
+    expect(helped(bottom, others)).toEqual(['low'])
+  })
   it('are chosen by a percentage of their HP', () => {
     const others = [unit('full', 0, 2), unit('hurt', 0, 0, {}, { hp: 40 })]
     const hp = { op: '≥', value: 50 }

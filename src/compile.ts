@@ -6,8 +6,10 @@
 import { describe } from './describe.js'
 import type { RawSkill, RawSkillEffects } from './data.js'
 import {
+  greater,
   hasUnknown,
   parseValue,
+  readsCompared,
   type Side,
   type Value,
   type ValueReader,
@@ -423,6 +425,8 @@ export type Condition =
   | {
       type: 'can_trigger_special'
       who: Side | 'unit_or_foe'
+      /** "Excluding area-of-effect Specials". */
+      notArea?: true
       /** The Special which reduces the damage of the foe's attacks. */
       on?: 'defense'
     }
@@ -458,7 +462,10 @@ export interface VeinArea {
 
 export type Strikes =
   | 'all'
+  /** The first attack, with both strikes of "attacks twice". */
   | 'first'
+  /** Only the first strike, even of "attacks twice". */
+  | 'first_strike'
   | 'follow_up'
   | 'second_onward'
   /** The second strike of "attacks twice", in the first attack. */
@@ -662,6 +669,8 @@ export type Effect =
       potentFollow?: boolean
       /** Only the damage of the Special before combat. */
       areaOnly?: boolean
+      /** When the Special triggers, "excluding area-of-effect Specials". */
+      notArea?: true
     }
   | { type: 'ignore_reduction'; strikes?: 'follow_up' }
   | { type: 'pierce_reduction'; percent: Value }
@@ -911,6 +920,8 @@ export type Effect =
   | { type: 'destroy_structure'; structure: string }
   /** Without the condition to transform. */
   | { type: 'always_transform' }
+  /** Shown on the map, as a part of the stats: not a bonus. */
+  | { type: 'transformed_stats'; stats: CombatStat[]; value: number }
   // the main effect of a Special
   | { type: 'special_defense_percent'; percent: number }
   | { type: 'special_damage_percent'; percent: number }
@@ -1225,6 +1236,9 @@ const partsOf = (note: Node) => ((note.text ?? '') as string).split('; ')
 const COUNTED_ANYWAY =
   /^this effect is counted as having triggered even if foe does not perform a follow-up attack during combat$/
 
+/** What an effect of the combat says of the area-of-effect Special, which comes before. */
+const NOT_AREA = /^excluding area-of-effect Specials$/i
+
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
   /^also activates if conditions are met due to effects after combat$/,
@@ -1324,7 +1338,6 @@ const HARMLESS_NOTES = [
   // Styles: read as data, or always so here
   /^unit cannot attack (adjacent foes|foes 2 spaces away)$/,
   /^Røkkr take at least 1 damage\.?$/,
-  /^excluding when dealing damage with an area-of-effect Special$/,
   /^This changes unit's and foe's weapon-triangle-advantage state by one stage/,
   /^only applies to first combat per turn when Style is used by unit$/,
   // Savior: see savior.ts; the conditions are read as data
@@ -1338,7 +1351,7 @@ const HARMLESS_NOTES = [
   /^moving over (this|these) spaces? costs \+1 movement$/,
   /^does not apply to "cannot be slowed by terrain" effects$/,
   /^movement cost cannot exceed unit's allowed movement$/,
-  /^(excluding|excludes) area-of-effect Specials$/i,
+  NOT_AREA,
   // see `afterMoves`
   /^If a skill that moves unit after combat is used, references unit's position after that movement occurs$/i,
   /^if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement$/i,
@@ -1425,8 +1438,6 @@ const HARMLESS_NOTES = [
   /^otherwise, targets ally with highest max (HP|Atk|Spd|Def|Res) on player team at start of battle, excluding unit: "at start of battle" excludes increases to/i,
   /^calculates damage from staff after combat damage is added$/i,
   /^for effects that grant "unit attacks twice," it means the first and second strikes$/i,
-  /^except when dealing damage with area-of-effect Specials$/i,
-  /^excluding area-of effect Specials$/i,
   /^treated as Warp movement$/i,
   /^stacks with similar skills$/i,
   /^calculates each stat bonus and penalty independently$/i,
@@ -1458,7 +1469,6 @@ const HARMLESS_NOTES = [
   /^does not trigger when unit is equipped with "Savior" effects other than ?【P Save】$/i,
   /^no effect on Special cooldown counts already at maximum$/i,
   /^does not (apply to|convert|neutralize) ?(【?Bonus】? ?effects|bonuses)( that are)? applied at the same time$/i,
-  /^excluding area of-effect Specials$/i,
   /^"follow-up attack" normally means only the second strike$/i,
   /^for effects that grant "unit attacks twice," it means the third and fourth strikes$/i,
   /^still inflicts penalty on foe even if foe triggers an effect that neutralizes penalties during combat$/i,
@@ -1506,8 +1516,6 @@ const HARMLESS_NOTES = [
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
 ]
 
-/** What an effect of the combat says of the area-of-effect Special, which comes before. */
-const NOT_AREA = /^excluding area-of-effect Specials$/i
 /** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
 const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
 const ALONE =
@@ -1515,7 +1523,8 @@ const ALONE =
 const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
 
 /** Notes which change an effect: without a typed form, the effect is not executed. */
-const CHANGING_NOTES = /\b(max|min) \d|\b(once|twice) per (combat|turn)/i
+const CHANGING_NOTES =
+  /\b(max|min) \d|\b(once|twice) per (combat|turn)|(^|; )(excluding|excludes|except)\b/i
 
 export function compileSkill(
   raw: RawSkill,
@@ -2335,19 +2344,28 @@ class Compiler {
     const comparison = atoms.find(
       (a) => a.type === 'stat_compare' && a.stat !== 'hp' && !a.plus,
     )
+    const atStart = visible && comparison?.at !== 'combat'
     const reader = (changed?: Side): ValueReader => ({
       variables: ctx.variables,
       compared: comparison?.stat,
-      comparedAtStart: visible && comparison?.at !== 'combat',
+      // the changes of stats come before the stats in combat, the other effects read these
+      comparedAtStart: atStart && changed !== undefined,
+      comparedPositive: atStart && comparison ? greater(comparison) : undefined,
       changed,
       target: (t) => target(this.asFoe(t)),
-      condition: (c) =>
+      condition: (c, inCombat) =>
         // "X = 5 when Special triggers"
         c.type === 'special_triggers' && isSide(c.who)
           ? { type: 'special_now', who: c.who }
-          : condition(c, visible, reader()),
+          : condition(inCombat ? readInCombat(c) : c, visible, reader()),
     })
-    const conditions = atoms.map((atom) => condition(atom, visible, reader()))
+    // Vital Astra: compared in combat, as the difference it is about
+    const inCombat =
+      !['grant', 'inflict'].includes(node.type) &&
+      readsCompared(node, ctx.variables)
+    const conditions = atoms.map((atom) =>
+      condition(atom, visible && !(inCombat && atom === comparison), reader()),
+    )
     const told = [...ctx.notes, ...((node.notes ?? []) as Node[])].flatMap(
       partsOf,
     )
@@ -2448,7 +2466,7 @@ class Compiler {
         : (raw.as_special ?? ctx.asSpecial),
       ifAttacks: notes.some((n: Node) => ONLY_ATTACKING.test(n.text ?? '')),
       alone: notes.some((n: Node) => ALONE.test(n.text ?? '')),
-      notArea: notes.some((n: Node) => NOT_AREA.test(n.text ?? '')),
+      notArea: notes.some(notArea),
     })
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
@@ -2478,6 +2496,11 @@ class Compiler {
       (assist === 'assist' &&
         node.type === 'another_action' &&
         node.target?.who !== 'foe')
+    // "for allies within 3 spaces…, ally survives with 1 HP (once per turn)": once for all of them (seen in game)
+    const shared =
+      oncePerTurn &&
+      ctx.group?.who === 'allies' &&
+      !isMapMoment(timing.when[0]!)
     const evenUnused = ctx.notes
       .flatMap(partsOf)
       .some((part) => COUNTED_ANYWAY.test(part))
@@ -2549,7 +2572,7 @@ class Compiler {
           ...(oncePerTurn && { oncePerTurn }),
           ...(twicePerTurn && { timesPerTurn: 2 }),
           ...(perPhase && { perPhase }),
-          ...(perTeam && { perTeam }),
+          ...((perTeam || shared) && { perTeam: true }),
           ...(oncePerTurn && evenUnused && { evenUnused }),
           ...(evenDefeated && { evenDefeated }),
           ...(ctx.afterMoves &&
@@ -2862,6 +2885,8 @@ class Compiler {
           ...(node.on === 'first_follow_up' && { firstFollowUp: true }),
           ...(node.on === 'potent_follow' && { potentFollow: true }),
           ...(node.on === 'area_special' && { areaOnly: true }),
+          ...(ctx.when === 'on_special' &&
+            (ctx.notArea || node.notes?.some(notArea)) && { notArea: true }),
         })
       }
 
@@ -3325,6 +3350,21 @@ class Compiler {
       )
       if (!value || item.stats.includes('hp')) return null
       const formula = typeof item.value === 'object'
+      if (
+        isTransformation(item, conditions) &&
+        node.type === 'grant' &&
+        to.who === 'unit'
+      ) {
+        effects.push({
+          effect: {
+            type: 'transformed_stats',
+            stats: item.stats,
+            value: item.value,
+          },
+          when: 'passive',
+        })
+        continue
+      }
       if (item.type === 'stat_change') {
         effects.push({
           effect: {
@@ -3387,7 +3427,11 @@ class Compiler {
         ? { type: 'special_shield', percent, ...(anyRange && { anyRange }) }
         : null
     }
-    const strikes: Strikes | undefined = node.strikes
+    // the newer texts say that it is about both strikes of "attacks twice"
+    const strikes: Strikes | undefined =
+      node.strikes === 'first' && !node.both_strikes
+        ? 'first_strike'
+        : node.strikes
     if (!strikes || node.strikes === 'adjacent') return null
     // "foe's next attack" from the moment the condition is met, so many times
     if (strikes === 'next' && !ctx.uses && !node.after) return null
@@ -3744,6 +3788,7 @@ function allowed(effect: Effect, when: When): boolean {
     case 'permanent_stats':
     case 'max_cooldown':
     case 'special_aoe':
+    case 'transformed_stats':
       return when === 'passive'
     case 'neutralize':
       return when === (effect.what === 'panic' ? 'passive' : 'combat')
@@ -4179,10 +4224,8 @@ const READ_NOTES = [
 function unreadNote(text: string, limited = false): string | null {
   const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
   if (HARMLESS_NOTES.some((p) => p.test(text))) return null
-  const parts = text
+  const parts = noteParts(text)
     // kept with the amount it limits
-    .split(/; |\. (?=[A-Z])/)
-    .map((part) => part.replace(/\.$/, ''))
     .filter(
       (part) =>
         !HARMLESS_NOTES.some((p) => p.test(part)) &&
@@ -4210,6 +4253,15 @@ function hasLimit(node: Node): boolean {
 function hasNoStack(node: Node): boolean {
   return (node.notes ?? []).some((n: Node) => n.type === 'no_stack')
 }
+
+/** "If unit transforms, grants Atk+2": the one change which every transformed beast has. */
+const isTransformation = (item: Node, conditions: Node[]): boolean =>
+  item.type === 'stat_change' &&
+  item.value === 2 &&
+  item.stats.length === 1 &&
+  item.stats[0] === 'atk' &&
+  conditions.length === 1 &&
+  conditions[0]!.type === 'transforms'
 
 const ALLIES = ['allies', 'support_partner', 'partner_or_ally']
 
@@ -4245,6 +4297,23 @@ function readInCombat(node: Node): Node {
     : node
 }
 
+/** The parts of a note: "rounded down; excluding area-of-effect Specials". */
+const noteParts = (text: string): string[] =>
+  text.split(/; |\. (?=[A-Z])/).map((part) => part.replace(/\.$/, ''))
+
+const notArea = (note: Node | string): boolean =>
+  noteParts(typeof note === 'string' ? note : (note.text ?? '')).some((part) =>
+    NOT_AREA.test(part),
+  )
+
+const withoutAreaSpecials = (node: Node): Node =>
+  node.type === 'can_trigger_special'
+    ? {
+        ...node,
+        notes: [...(node.notes ?? []), 'excluding area-of-effect Specials'],
+      }
+    : node
+
 function condition(
   node: Node,
   visible: boolean,
@@ -4257,6 +4326,9 @@ function condition(
     )
     if (texts.some((t) => !HARMLESS_NOTES.some((p) => p.test(t))))
       return unknown
+    // the note of a whole condition is about the one on the Special
+    if (node.all && texts.some(notArea))
+      node = { ...node, all: node.all.map(withoutAreaSpecials) }
   }
   if (node.any) {
     const items = (node.any as Node[]).map((n) => condition(n, visible, reader))
@@ -4292,7 +4364,12 @@ function condition(
       return isSide(who) ? { type: node.type, who } : unknown
     case 'can_trigger_special':
       return isSide(who) || who === 'unit_or_foe'
-        ? { type: node.type, who, ...(node.on && { on: node.on }) }
+        ? {
+            type: node.type,
+            who,
+            ...(node.on && { on: node.on }),
+            ...(node.notes?.some(notArea) && { notArea: true }),
+          }
         : unknown
     case 'first_special':
       return isSide(who)

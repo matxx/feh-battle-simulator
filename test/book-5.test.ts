@@ -252,4 +252,29 @@ describe('new targets and conditions', () => {
     )
     expect(engine.preview(state, attack).sequence[0]!.damage).toBe(damage)
   })
+
+  it.each([
+    ['offense', 25],
+    ['defense', 20],
+  ] as const)(
+    'only looks for what the foes can destroy in Aether Raids: %s',
+    (side, damage) => {
+      const passiveb = register([
+        {
+          if: { type: 'near_structure', who: 'unit', within: 1 },
+          scope: 'combat',
+          effects: [{ type: 'damage', value: 5 }],
+        },
+      ])
+      const { engine } = engineWith()
+      const { state } = engine.createBattle({
+        player: [unit('a', 2, 3, { skills: { passiveb } })],
+        enemy: [unit('x', 2, 4)],
+        aetherRaids: {
+          structures: [{ name: 'Pots', side, at: { x: 2, y: 2 } }],
+        },
+      })
+      expect(engine.preview(state, attack).sequence[0]!.damage).toBe(damage)
+    },
+  )
 })

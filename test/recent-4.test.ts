@@ -135,7 +135,7 @@ describe('a unit kept at 1 HP', () => {
       2,
       attack('a', 'd'),
     )
-    expect(hits).toEqual(['a20 d20', 'a25 d20'])
+    expect(hits).toEqual(['a20 d14', 'a25 d20'])
   })
 })
 

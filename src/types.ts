@@ -457,6 +457,7 @@ export interface Options {
 
 export interface Strike {
   by: string
+  /** More than the HP left when it defeats the unit hit, but only the HP lost when the unit survives with 1 HP. */
   damage: number
   /** The attacker's Special triggered. */
   special: boolean
@@ -626,7 +627,7 @@ export type BattleEvent =
       name: string
       at: Position
     }
-  /** The unit ended its movement on a trap. `triggered`: its action is over. `resisted`: too many HP for a Hex Trap. */
+  /** The unit ended its movement on a trap. `triggered`: if it was acting, its action is over. `resisted`: too many HP for a Hex Trap. */
   | {
       type: 'trap'
       unit: string

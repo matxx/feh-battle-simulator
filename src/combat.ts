@@ -69,8 +69,8 @@ interface Fighter {
   reducedDamage: { first: number; all: number }
   /** By its Special, from the attacks which triggered it since the last attack of the unit. */
   reducedBySpecial: number
-  /** The strongest strike of the same attacks, before any reduction. */
-  fullDamage: { first: number; all: number }
+  /** The first strike of the same attacks, before any reduction. */
+  fullDamage: { first: number | null; all: number | null }
 }
 
 /** The end of the keys which the next phase clears, not the next turn. */
@@ -81,7 +81,7 @@ export const PER_TEAM = ' team'
 /** What an effect "once per turn" leaves in `usedThisTurn`. */
 export function onceKey({ skillId, when, perPhase, perTeam }: Rule): string {
   // "when this effect triggers, other similar effects granted to unit are considered triggered"
-  const key = when === 'would_die' ? when : `${skillId} ${when}`
+  const key = when === 'would_die' && !perTeam ? when : `${skillId} ${when}`
   return key + (perTeam ? PER_TEAM : '') + (perPhase ? PER_PHASE : '')
 }
 
@@ -273,7 +273,7 @@ class Combat {
       uses: new Map(),
       reducedDamage: { first: 0, all: 0 },
       reducedBySpecial: 0,
-      fullDamage: { first: 0, all: 0 },
+      fullDamage: { first: null, all: null },
     }
   }
 
@@ -574,7 +574,10 @@ class Combat {
 
   private areaDamage(): number {
     this.beforeCombat = true
+    // "X = 5 when Special triggers": the Special is triggering now
+    this.a.usesSpecial = true
     const damage = this.reducedArea()
+    this.a.usesSpecial = false
     this.beforeCombat = false
     return damage
   }
@@ -590,6 +593,10 @@ class Combat {
       if (effect.specialOnly || effect.areaOnly || effect.value.aoe)
         fixed += this.whole(effect.value, a)
     }
+    // "boosts Special damage by X", from another skill
+    for (const { rule, effect } of this.effects(a, 'damage', 'on_special'))
+      if (rule.skillId !== a.unit.skills.special && !effect.notArea)
+        fixed += Math.max(0, this.whole(effect.value, a))
     const reductions = this.effects(d, 'reduce')
       .map(({ effect }) => effect)
       .filter((effect) => effect.aoe)
@@ -734,6 +741,7 @@ class Combat {
         stats[stat] = Math.max(
           0,
           f.unit.stats[stat] +
+            world.transformation(f.unit, stat) +
             bonuses[stat] -
             penalties[stat] +
             changes.get(f)![stat] +
@@ -950,31 +958,42 @@ class Combat {
       potent !== undefined,
     )
     by.usesSpecial = to.usesSpecial = false
-    // percentages of the final damage, one after the other
+    // percentages of the final damage, multiplied together
     const scales = [by, to].flatMap((giver) =>
       this.effects(giver, 'scale_damage')
         .filter(({ effect }) => this.side(giver, effect.who) === by)
         .map(({ effect }) => effect.percent),
     )
     if (potent) scales.push(potent)
-    const damage = scales.reduce(percentOf, reduced)
+    // rounded down once: 23 at 60% and 80% is 11, not 10 (in game)
+    const scaled = (value: number) =>
+      Math.trunc(
+        scales.reduce((product, percent) => product * percent, value) /
+          100 ** scales.length,
+      )
+    const damage = scaled(reduced)
 
     let left = to.hp - damage
-    const before = scales.reduce(percentOf, raw)
+    const before = scaled(raw)
     let kept = before - damage
+    let shown = damage
     if (left <= 0) {
       left = this.survives(to, alone) ? 1 : 0
-      if (left === 1) kept = Math.max(0, before - 1)
+      if (left === 1) {
+        kept = Math.max(0, before - 1)
+        // the game shows the HP lost, but the whole damage when the unit is defeated
+        shown = to.hp - 1
+      }
     }
     by.reducedDamage = { first: 0, all: 0 }
     by.reducedBySpecial = 0
     if (shield) to.reducedBySpecial += kept
-    by.fullDamage = { first: 0, all: 0 }
+    by.fullDamage = { first: null, all: null }
     to.reducedDamage.all += kept
-    to.fullDamage.all = Math.max(to.fullDamage.all, before)
+    to.fullDamage.all ??= before
     if (kind === 'first') {
       to.reducedDamage.first += kept
-      to.fullDamage.first = Math.max(to.fullDamage.first, before)
+      to.fullDamage.first ??= before
     }
     const dealt = to.hp - left
     to.hp = left
@@ -1020,7 +1039,7 @@ class Combat {
     this.lastStriker = by
     this.sequence.push({
       by: by.unit.id,
-      damage,
+      damage: shown,
       special,
       shield,
       potent: potent !== undefined,
@@ -1069,7 +1088,9 @@ class Combat {
       }
       f.survived = true
       f.survivedBy = rule.skillId
-      this.use(f, rule)
+      // "when any other such effect triggers, this effect will trigger too"
+      for (const other of rules)
+        if (other.rule === rule || !other.special) this.use(f, other.rule)
       this.noDamage()
       return true
     }
@@ -1289,6 +1310,7 @@ class Combat {
       const base = Math.max(0, damage)
       const mitigation = this.mitigation(by, to, to.stats!, true)
       let boost = 0
+      let lowered = 0
       for (const { effect } of this.effects(
         by,
         'special_defense_percent',
@@ -1304,9 +1326,11 @@ class Combat {
       for (const { rule, effect } of this.effects(by, 'damage', 'on_special')) {
         const value = this.hundredths(effect.value, by)
         if (rule.skillId === by.unit.skills.special) boost += value
+        // Emblem Marth, "reduces Special damage by 8": nothing for a Special which adds none
+        else if (value < 0) lowered += value
         else fixed += Math.trunc(value / 100)
       }
-      damage += Math.trunc(boost / 100)
+      damage += Math.trunc(Math.max(0, boost + lowered) / 100)
     }
     for (const { effect } of this.effects(by, 'damage')) {
       if (effect.first && kind !== 'first') continue
@@ -1322,13 +1346,17 @@ class Combat {
       if (effect.afterSpecial ? by.afterSpecial.own : by.defended)
         fixed += this.whole(effect.value, by)
     fixed += this.vulnerability(to)
-    // two of these skills do not deal the same damage twice
-    const reflected = this.effects(by, 'reflect').map(({ effect }) =>
-      effect.percent === undefined
-        ? by.reducedDamage[effect.strikes]
-        : percentOf(by.fullDamage[effect.strikes], effect.percent),
-    )
-    fixed += Math.max(0, ...reflected)
+    // the damage reduced adds up over the skills, of a percentage "only highest value applied"
+    let highest = 0
+    for (const { effect } of this.effects(by, 'reflect'))
+      if (effect.percent === undefined)
+        fixed += by.reducedDamage[effect.strikes]
+      else
+        highest = Math.max(
+          highest,
+          percentOf(by.fullDamage[effect.strikes] ?? 0, effect.percent),
+        )
+    fixed += highest
     const total = Math.max(0, damage) + fixed
     // "sets damage before damage reduction as foe's HP - 1"
     const least = [
@@ -1381,6 +1409,11 @@ class Combat {
       if (effect.fromSpecial && !special) continue
       if (effect.afterSpecial && !to.afterSpecial.foe) continue
       if (effect.strikes === 'first' && kind !== 'first') continue
+      if (
+        effect.strikes === 'first_strike' &&
+        (kind !== 'first' || by.strikes > 0)
+      )
+        continue
       if (effect.strikes === 'follow_up' && kind !== 'follow_up') continue
       if (effect.strikes === 'second_onward' && by.strikes === 0) continue
       if (

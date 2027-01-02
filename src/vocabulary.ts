@@ -988,6 +988,7 @@ export const VOCABULARY: Vocabulary = {
     additional: ['boolean'],
     after: ['=own_special'],
     aoe: ['boolean'],
+    both_strikes: ['boolean'],
     consecutive: ['number'],
     from: [
       "=an adjacent foe's attack",

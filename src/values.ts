@@ -31,8 +31,8 @@ export type Formula =
       type: 'difference'
       stat: CombatStat
       start: boolean
-      /** 0 when the foe has more. */
-      positive: boolean
+      /** 0 when this side has less. */
+      positive: Side | false
     }
   /** Rounded down. */
   | { type: 'quotient'; of: Formula; by: number }
@@ -115,10 +115,13 @@ export interface ValueReader {
   compared?: CombatStat
   /** Whether this condition compares the stats of the start of combat. */
   comparedAtStart?: boolean
+  /** The side which has more, when this can change between the condition and the effect: nothing then. */
+  comparedPositive?: Side
   /** Whose stats the effect changes. */
   changed?: Side
   target(node: Raw): Target | null
-  condition(node: Raw): Condition
+  /** `inCombat`: a comparison of stats which is read in combat, whatever the timing. */
+  condition(node: Raw, inCombat?: boolean): Condition
 }
 
 /** Read an amount; null when a part of it is not understood. */
@@ -227,7 +230,11 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
       start:
         node.at === 'start_of_combat' ||
         (node.difference === 'compared' && !!reader.comparedAtStart),
-      positive: node.min === 0,
+      positive:
+        node.min === 0
+          ? 'unit'
+          : (node.difference === 'compared' && reader.comparedPositive) ||
+            false,
     }
   }
   if ('by_giver' in node) {
@@ -358,6 +365,43 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
   return null
 }
 
+/** The side which has more when this comparison is true. */
+export const greater = ({ who, other, op }: Raw): Side =>
+  (['<', '≤'].includes(op as string) ? other : who) === 'foe' ? 'foe' : 'unit'
+
+/** "If unit's Def > foe's Def": what the difference "between stats" which follows is about. */
+const comparesStats = (test?: Raw): boolean =>
+  test?.type === 'stat_compare' && test.stat !== 'hp' && !test.plus
+
+/** Whether an effect uses the difference in combat between the compared stats, itself or through its variables. */
+export function readsCompared(
+  node: unknown,
+  variables: Record<string, unknown>,
+  seen: string[] = [],
+): boolean {
+  // the texts to show are not references
+  const text = JSON.stringify(node, (key, value) =>
+    key === 'expr' ||
+    key === 'text' ||
+    // the one from the start of combat goes with a comparison of that moment
+    (value?.difference === 'compared' && value.at === 'start_of_combat')
+      ? undefined
+      : key === 'cases'
+        ? // the difference of these cases is about their own comparison
+          (value as Raw[]).filter((c) => !comparesStats(c.if as Raw))
+        : value,
+  )
+  return (
+    text.includes('"difference":"compared"') ||
+    Object.entries(variables).some(
+      ([name, value]) =>
+        !seen.includes(name) &&
+        text.includes(`"${name}"`) &&
+        readsCompared(value, variables, [...seen, name]),
+    )
+  )
+}
+
 function variable(name: string, reader: ValueReader): Formula | null {
   const definition = reader.variables[name]
   if (!definition) return null
@@ -374,20 +418,25 @@ function variable(name: string, reader: ValueReader): Formula | null {
     if (raw.for) return null
     // "if unit's Def > foe's Def, X = ... + difference between stats × 4"
     const compare = raw.if as Raw | undefined
-    const compared =
-      compare?.type === 'stat_compare' && compare.stat !== 'hp' && !compare.plus
-        ? (compare.stat as CombatStat)
-        : inner.compared
-    const value = parseValue(raw.value, { ...inner, compared })
+    const own = comparesStats(compare)
+    const value = parseValue(raw.value, {
+      ...inner,
+      ...(own && { compared: compare!.stat as CombatStat }),
+      ...(own &&
+        inner.comparedPositive && { comparedPositive: greater(compare!) }),
+    })
     if (!value) return null
     if (!raw.if) {
       cases.push({ value })
       continue
     }
     const test = raw.if as Raw
+    // compared at the same moment as the difference it is about
+    const inCombat =
+      own && !inner.comparedAtStart && readsCompared(raw.value, others)
     const condition: Condition =
       count === undefined
-        ? inner.condition(test)
+        ? inner.condition(test, inCombat)
         : {
             type: 'value',
             value: { formula: count },
@@ -501,10 +550,9 @@ function run(node: Formula, ctx: ValueContext): number {
     case 'stat':
       return ctx.stat(node.who, node.stat, node.at) * 100
     case 'difference': {
-      const difference = ctx.difference(node.stat, node.start)
-      return (
-        (node.positive ? Math.max(0, difference) : Math.abs(difference)) * 100
-      )
+      const more = ctx.difference(node.stat, node.start)
+      if (!node.positive) return Math.abs(more) * 100
+      return Math.max(0, node.positive === 'unit' ? more : -more) * 100
     }
     case 'distance':
       return ctx.distance() * 100
