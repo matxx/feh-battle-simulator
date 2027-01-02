@@ -369,7 +369,7 @@ function parseFormula(node: unknown, reader: ValueReader): Formula | null {
 export const greater = ({ who, other, op }: Raw): Side =>
   (['<', '≤'].includes(op as string) ? other : who) === 'foe' ? 'foe' : 'unit'
 
-/** Whether an effect uses the difference between the compared stats, itself or through its variables. */
+/** Whether an effect uses the difference in combat between the compared stats, itself or through its variables. */
 export function readsCompared(
   node: unknown,
   variables: Record<string, unknown>,
@@ -377,7 +377,12 @@ export function readsCompared(
 ): boolean {
   // the texts to show are not references
   const text = JSON.stringify(node, (key, value) =>
-    key === 'expr' || key === 'text' ? undefined : value,
+    key === 'expr' ||
+    key === 'text' ||
+    // the one from the start of combat goes with a comparison of that moment
+    (value?.difference === 'compared' && value.at === 'start_of_combat')
+      ? undefined
+      : value,
   )
   return (
     text.includes('"difference":"compared"') ||

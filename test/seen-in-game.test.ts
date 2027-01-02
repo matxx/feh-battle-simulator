@@ -307,6 +307,36 @@ describe('a condition on stats and the difference it is about', () => {
     expect(damage(passivea, 18, faster)).toBe(23)
   })
 
+  it('keeps the comparison at the start of combat when its difference is read there', () => {
+    const value = {
+      expr: '',
+      formula: { difference: 'compared', at: 'start_of_combat' },
+    }
+    const spd = {
+      type: 'stat_compare',
+      who: 'unit',
+      stat: 'spd',
+      op: '>',
+      other: 'foe',
+      other_stat: 'spd',
+    }
+    const zero = { expr: '0', formula: 0 }
+    const passives = [
+      reader('g inline at start', 'unit', 'foe', {
+        effects: [{ type: 'damage', value }],
+      }),
+      reader('g case at start', 'unit', 'foe', {
+        if: undefined,
+        effects: [{ type: 'damage', value: 'X' }],
+        variables: { X: { cases: [{ if: spd, value }, { value: zero }] } },
+      }),
+    ]
+    for (const passive of passives) {
+      expect(damage(passive, 18, faster)).toBe(20)
+      expect(damage(passive, 23, faster)).toBe(23)
+    }
+  })
+
   it('does not take the text of a value for a reference to a variable', () => {
     const passive = reader('g text', 'unit', 'foe', {
       effects: [{ type: 'damage', value: { expr: 'X', formula: 5 } }],
