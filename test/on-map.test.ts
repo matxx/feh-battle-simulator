@@ -16,7 +16,6 @@ const once = {
   uses: 1,
   uses_per: 'turn',
 }
-const note = (text: string) => ({ notes: [{ type: 'text', text }] })
 const whenCanto = (effect: object, more = {}) => ({
   if: { type: 'canto_triggers' },
   effects: [effect],
@@ -153,8 +152,6 @@ describe('after the combat of an ally', () => {
 })
 
 describe('after the movements which follow a combat', () => {
-  const text =
-    "if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement"
   const storm = passive([
     {
       timing: 'after_combat',
@@ -162,7 +159,7 @@ describe('after the movements which follow a combat', () => {
       effects: [again('unit')],
       uses: 1,
       uses_per: 'turn',
-      ...note(`once per turn; ${text}`),
+      notes: [{ type: 'after_movements' }],
     },
   ])
   const hitAndRun = passive(
@@ -196,8 +193,6 @@ describe('after the movements which follow a combat', () => {
 
 describe('Blazing Lion', () => {
   it('applies its Divine Vein even when the unit is defeated, if its Special triggered', () => {
-    const text =
-      'this effect does not trigger if unit has not triggered Special and unit is defeated during combat'
     const special = skill('om blaze', { category: 'special', cd: 2 }, [
       {
         timing: 'special_triggers',
@@ -213,7 +208,7 @@ describe('Blazing Lion', () => {
             turns: 1,
           },
         ],
-        ...note(text),
+        notes: [{ type: 'not_if_defeated_without_special' }],
       },
     ])
     const veins = (hp: number, cooldown: number) => {
@@ -316,11 +311,10 @@ describe('Canto with an Assist', () => {
         keyword('Canto (2)'),
         whenCanto({ type: 'canto_refresh' }, clause),
       ])
-    const text =
-      'can be triggered by any Canto effect other than the Canto effect from this Special; once per turn'
-    const songs = {
-      special: special({ uses: 1, uses_per: 'turn', ...note(text) }),
-    }
+    const song = (note: object) => ({
+      special: special({ uses: 1, uses_per: 'turn', notes: [note] }),
+    })
+    const songs = song({ type: 'other_canto' })
     const after = (skills: object) =>
       run(
         start([unit('a', 2, 2, skills), unit('b', 1, 1)]),
@@ -332,6 +326,12 @@ describe('Canto with an Assist', () => {
     expect(engine.reach(alone, 'a').assists).toEqual([])
     const state = after({ ...songs, passivec: canto })
     expect(get(run(state, help([2, 1])), 'b').acted).toBe(false)
+    // the text of this note, in older data: not executed without its restriction
+    const text =
+      'can be triggered by any Canto effect other than the Canto effect from this Special'
+    const older = after({ ...song({ type: 'text', text }), passivec: canto })
+    expect(older.canto).not.toBeNull()
+    expect(engine.reach(older, 'a').assists).toEqual([])
   })
 })
 

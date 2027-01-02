@@ -98,7 +98,7 @@ describe('Specials', () => {
   })
 
   it('survives with a Special skill which is not ready, as a non-Special effect', () => {
-    const survives = (note: string) => {
+    const survives = (note: object) => {
       const special = skill(
         `remainder circlet ${count++}`,
         { category: 'special', cd: 3 },
@@ -106,7 +106,7 @@ describe('Specials', () => {
           {
             if: { type: 'would_die', who: 'unit' },
             effects: [{ type: 'survive' }],
-            notes: [{ type: 'text', text: note }],
+            notes: [note],
           },
         ],
       )
@@ -117,7 +117,7 @@ describe('Specials', () => {
       )
       return engine.preview(state, attack).defender.hpAfter
     }
-    expect(survives('considered a non-Special effect')).toBe(1)
-    expect(survives('rounded down')).toBe(0)
+    expect(survives({ type: 'non_special' })).toBe(1)
+    expect(survives({ type: 'text', text: 'rounded down' })).toBe(0)
   })
 })

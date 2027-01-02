@@ -126,7 +126,8 @@ The effects of the skills, feh-data and this engine are published separately, in
   with anything else is not executed and goes to `ignored`, with the part which is not known.
 - **Skill without published effects:** it goes to `ignored` too. A skill which has no effect is in the file, with an empty
   `body`.
-- **Engine newer than the effects:** it still reads what it knew before.
+- **Engine newer than the effects:** it still reads what it knew before, except the notes feh-data-builder has typed
+  since: an effect with a note the engine does not know is not executed, and goes to `ignored`.
 
 After a change of feh-data-builder, handle what is new, run `npm run vocabulary` and read the diff: each new line is
 something the engine executes from then on. Never add a line the engine does not handle.

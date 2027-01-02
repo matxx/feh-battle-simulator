@@ -1214,30 +1214,32 @@ const ASSISTS_EQUIPPED: Record<string, 'refresh' | 'exclusive'> = {
 const HEALS = new Set(['staff_heal'])
 const ASSIST_CONDITION_TYPES = new Set(Object.keys(ASSIST_CONDITIONS))
 
-/** "Excluding cavalry allies with Range = 2", about the target of an Assist. */
-const NOT_ON_CAVALRY =
-  /(?:excluding|no effect on) cavalry allies with Range = 2/
+/** The notes which change what an effect does, typed by feh-data-builder: their `text` is never read. */
+type NoteType =
+  | 'excluding_aoe'
+  | 'excluding_ranged_cavalry'
+  | 'even_if_defeated'
+  /** Judged where the units are once the movements after the combat are over. */
+  | 'after_movements'
+  | 'not_if_defeated_without_special'
+  | 'not_while_style_restricted'
+  | 'other_canto'
+  /** A limited effect which is used up by the combat itself. */
+  | 'used_without_follow_up'
+  /** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
+  | 'non_special'
+  | 'no_stack_precombat_damage'
+  | 'only_if_can_attack'
+  | 'after_special_combat'
 
-const EVEN_DEFEATED =
-  /^((HP restored|Bonus granted) to allies|Granted) even if unit's HP reaches 0$/i
+type Note = Node | string
 
-/** Effects judged where the units are once the movements after the combat are over. */
-const AFTER_MOVES =
-  /references unit's position after that movement|based on unit's final placement after that movement|is calculated based on the position (after|of unit after)/i
-const FALLEN_WITHOUT_SPECIAL =
-  /^this effect does not trigger if unit has not triggered Special and unit is defeated during combat$/i
-const STYLE_RESTRICTED =
-  /^does not trigger while restrictions on use of Style remain due to the effects of .+ Style, excluding immediately after using .+ Style$/i
-const OTHER_CANTO =
-  /^can be triggered by any Canto effect other than the Canto effect from this Special$/i
-const partsOf = (note: Node) => ((note.text ?? '') as string).split('; ')
+const hasNote = (notes: Note[] | undefined, type: NoteType): boolean =>
+  (notes ?? []).some((note) => typeof note !== 'string' && note.type === type)
 
-/** A limited effect which is used up by the combat itself. */
-const COUNTED_ANYWAY =
-  /^this effect is counted as having triggered even if foe does not perform a follow-up attack during combat$/
-
-/** What an effect of the combat says of the area-of-effect Special, which comes before. */
-const NOT_AREA = /^excluding area-of-effect Specials$/i
+/** What is left to read of a note: nothing once it is typed. */
+const textOf = (note: Note): string =>
+  typeof note === 'string' ? note : note.type === 'text' ? note.text : ''
 
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
@@ -1261,7 +1263,6 @@ const HARMLESS_NOTES = [
   /^once per turn on player phase and enemy phase$/,
   /^once per turn for the entire map$/,
   /^only twice per turn for player's whole team$/,
-  /^activates after combat where Special is triggered$/,
   // a trap ends the action: nothing comes after
   /^does not trigger when affected by effects of traps in Aether Raids during Canto$/,
   // Share Spoils comes before the others
@@ -1277,7 +1278,6 @@ const HARMLESS_NOTES = [
   /^does not include damage reductions for the "first attack," etc$/,
   /^rounded down$/,
   /^triggers only when X ≥ 1$/,
-  /^considered a non-Special effect$/i,
   /^excluding when deployed as a cohort using Pair Up$/,
   /^including when (unit|unit or ally|they) attacks? twice or performs? a follow-up attack$/,
   /^does not affect skill effects that trigger based on attribute/i,
@@ -1300,7 +1300,6 @@ const HARMLESS_NOTES = [
   // Feud disables the skill itself
   /^when an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
   // Assists: always so here
-  /^(excluding cavalry allies|no effect on cavalry allies) with Range = 2$/,
   /^if another effect that grants action to (unit|ally) has been activated at the same time, this effect is also considered to have been triggered$/,
   /^Additional action granted( and Isolation inflicted)? once per turn only$/,
   /^Neither can go above their max HP$/,
@@ -1351,17 +1350,8 @@ const HARMLESS_NOTES = [
   /^moving over (this|these) spaces? costs \+1 movement$/,
   /^does not apply to "cannot be slowed by terrain" effects$/,
   /^movement cost cannot exceed unit's allowed movement$/,
-  NOT_AREA,
-  // see `afterMoves`
-  /^If a skill that moves unit after combat is used, references unit's position after that movement occurs$/i,
-  /^if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement$/i,
-  /^"within \d+ spaces" is calculated based on the position (after|of unit after)\b/i,
-  // the condition of this effect
-  FALLEN_WITHOUT_SPECIAL,
-  STYLE_RESTRICTED,
   // Canto: see `canto_assist`
   /^this effect is not treated as an Assist skill(, nor is it treated as a Sing or Dance skill)?$/i,
-  OTHER_CANTO,
   /^if similar effects are active, this effect does not trigger$/,
   // what an ally already has is not given again, and the other skills of the moment all count as used
   /^if a skill (not )?belonging to that ally triggers an effect that grants (them|that ally) another action\b/i,
@@ -1423,7 +1413,6 @@ const HARMLESS_NOTES = [
   // Divine Veins: read as data, or always true here
   /^exclud(es|ing) spaces (adjacent to or occupied by unit or target ally, spaces )?(occupied by a foe|(with|that have had) ?【Divine Vein)/,
   /^with 1 HP$/,
-  /^activates only when unit can attack in combat$/,
   /^does not affect units with Pass skills or warp effects from structures like camps and fortresses in Rival Domains$/,
   /^will not reduce foe's HP below 1$/,
   /^effects that reduce damage "during combat" do not apply$/,
@@ -1476,8 +1465,6 @@ const HARMLESS_NOTES = [
   /^does not stack even if effect ranges of unit and target overlap$/i,
   /^including target ally$/i,
   /^excluding stat bonuses$/i,
-  // read with the damage: `alone`
-  /^does not stack with other "deals X damage as combat begins" effects$/i,
   // the strikes, always so here
   /^"follow-up attack" normally means the second strike$/i,
   /^for standard attacks, "first attack" means only the first strike$/i,
@@ -1495,8 +1482,6 @@ const HARMLESS_NOTES = [
   /^does not trigger in Pawns of Loki$/i,
   // neither mode is simulated
   /^except for in Summoner Duels and Pawns of Loki$/,
-  // see `evenUnused`
-  COUNTED_ANYWAY,
   // Feud
   /^excluding unit's$/i,
   /^excluding (bonuses granted|penalties inflicted) at the start of the same turn$/i,
@@ -1508,23 +1493,12 @@ const HARMLESS_NOTES = [
   /^does not include this current combat instance$/i,
   // Aether Raids and the special slot are not simulated
   /^does not neutralize effects from Aether Raid structures or the special slot$/i,
-  // read as data: `evenDefeated`, and one heal for a combat
+  // one heal for a combat
   /^healing does not stack if triggered more than once per combat$/i,
-  EVEN_DEFEATED,
   /^max difference between stats: 10$/i,
   // the skills of the allies are disabled by Feud, this one too
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
 ]
-
-/** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
-const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
-const ALONE =
-  /does not stack with other "deals X damage as combat begins" effects/i
-const ONLY_ATTACKING = /\bactivates only when unit can attack in combat\b/
-
-/** Notes which change an effect: without a typed form, the effect is not executed. */
-const CHANGING_NOTES =
-  /\b(max|min) \d|\b(once|twice) per (combat|turn)|(^|; )(excluding|excludes|except)\b/i
 
 export function compileSkill(
   raw: RawSkill,
@@ -1835,9 +1809,10 @@ class Compiler {
   private inGroup = false
   /** A sentence of its own may tell it of the ones before. */
   private get evenDefeated(): boolean {
-    return /(to allies|"granted) even if unit's HP reaches 0/i.test(
-      JSON.stringify(this.input.body),
-    )
+    const told = (node: Node): boolean =>
+      hasNote(node.notes, 'even_if_defeated') ||
+      [...(node.effects ?? []), ...(node.also ?? [])].some(told)
+    return (this.input.body as Node[][]).flat().some(told)
   }
 
   private clause(node: Node, parent: Context) {
@@ -1883,7 +1858,7 @@ class Compiler {
     )
     const own = ((node.notes ?? []) as Node[]).filter(
       (n) =>
-        !limited || CHANGING_NOTES.test(unreadNote(n.text ?? '', true) ?? ''),
+        !limited || n.type !== 'text' || unreadNote(textOf(n), true) !== null,
     )
     const ctx: Context = {
       timing: node.timing ?? parent.timing,
@@ -1894,11 +1869,7 @@ class Compiler {
         ...exceptions(node),
       ],
       notes: [...parent.notes, ...own],
-      afterMoves:
-        parent.afterMoves ||
-        ((node.notes ?? []) as Node[]).some((n) =>
-          AFTER_MOVES.test(n.text ?? ''),
-        ),
+      afterMoves: parent.afterMoves || hasNote(node.notes, 'after_movements'),
       group: parent.group,
       variables: { ...parent.variables, ...node.variables },
       uses: usesOf(node) ?? parent.uses,
@@ -2052,9 +2023,7 @@ class Compiler {
 
   /** `limited`: the amount this note is about has a limit, read with it. */
   private note(note: Node | string, limited = false) {
-    const text = typeof note === 'string' ? note : note.text
-    if (text === undefined) return
-    const unread = unreadNote(text, limited)
+    const unread = unreadNote(textOf(note), limited)
     if (!unread) return
     this.ignore({ text: unread }, 'note')
   }
@@ -2154,6 +2123,15 @@ class Compiler {
       )
       return
     }
+    // a note the engine does not know may restrict the effect
+    const unread = [...ctx.notes, ...((node.notes ?? []) as Node[])].some(
+      (n) => unreadNote(textOf(n), hasLimit(node)) !== null,
+    )
+    if (unread)
+      return this.ignore(
+        ctx.conditions.length > 0 ? { if: ctx.conditions, effect: node } : node,
+        assist !== null || OUTSIDE_COMBAT.has(node.type) ? 'map' : undefined,
+      )
     if (
       ctx.timing === 'canto_triggers' ||
       ctx.conditions.some((c) => mentions(c, CANTO_TRIGGERS))
@@ -2366,12 +2344,10 @@ class Compiler {
     const conditions = atoms.map((atom) =>
       condition(atom, visible && !(inCombat && atom === comparison), reader()),
     )
-    const told = [...ctx.notes, ...((node.notes ?? []) as Node[])].flatMap(
-      partsOf,
-    )
-    if (told.some((part) => STYLE_RESTRICTED.test(part)))
+    const notes = [...ctx.notes, ...((node.notes ?? []) as Node[])]
+    if (hasNote(notes, 'not_while_style_restricted'))
       conditions.push({ type: 'style_free' })
-    const fallen = told.some((part) => FALLEN_WITHOUT_SPECIAL.test(part))
+    const fallen = hasNote(notes, 'not_if_defeated_without_special')
     if (fallen)
       conditions.push({
         type: 'any',
@@ -2390,13 +2366,7 @@ class Compiler {
         { type: 'special_ready', who: 'unit' },
         { type: 'assist', kinds: ['charge'], received: false },
       )
-    if (
-      assist &&
-      (notOnCavalry ||
-        [...ctx.notes, ...(node.notes ?? [])].some((n: Node) =>
-          NOT_ON_CAVALRY.test(n.text ?? ''),
-        ))
-    )
+    if (assist && (notOnCavalry || hasNote(notes, 'excluding_ranged_cavalry')))
       conditions.push({
         type: 'any',
         items: [
@@ -2449,7 +2419,6 @@ class Compiler {
     if (node.type === 'apply_vein' && timing.when[0] === 'combat')
       return ignore('map')
 
-    const notes = [...ctx.notes, ...((node.notes ?? []) as Node[])]
     const effects = this.translate(node, {
       scope,
       timing: ctx.timing,
@@ -2461,19 +2430,16 @@ class Compiler {
         ctx.uses?.per === 'combat' || node.strikes === 'next'
           ? ctx.uses?.count
           : undefined,
-      asSpecial: notes.some((n: Node) => NON_SPECIAL.test(n.text ?? ''))
+      asSpecial: hasNote(notes, 'non_special')
         ? false
         : (raw.as_special ?? ctx.asSpecial),
-      ifAttacks: notes.some((n: Node) => ONLY_ATTACKING.test(n.text ?? '')),
-      alone: notes.some((n: Node) => ALONE.test(n.text ?? '')),
-      notArea: notes.some(notArea),
+      ifAttacks: hasNote(notes, 'only_if_can_attack'),
+      alone: hasNote(notes, 'no_stack_precombat_damage'),
+      notArea: hasNote(notes, 'excluding_aoe'),
     })
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
     const limited = hasLimit(node)
-    const changes = (n: Node) =>
-      CHANGING_NOTES.test(unreadNote(n.text ?? '', limited) ?? '')
-    if (notes.some(changes)) return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     const capPerTeam =
       node.type === 'damage_cap' && ctx.uses?.per === 'map_turn'
@@ -2501,9 +2467,7 @@ class Compiler {
       oncePerTurn &&
       ctx.group?.who === 'allies' &&
       !isMapMoment(timing.when[0]!)
-    const evenUnused = ctx.notes
-      .flatMap(partsOf)
-      .some((part) => COUNTED_ANYWAY.test(part))
+    const evenUnused = hasNote(ctx.notes, 'used_without_follow_up')
     // what keeps a unit at 1 HP, and what follows
     const rests =
       ctx.uses?.count === 1 &&
@@ -2553,7 +2517,7 @@ class Compiler {
       node.type === 'another_action' &&
       timing.when[0] === 'after_combat' &&
       (!conditions.some((c) => AFTER_SPECIAL.includes(c.type)) ||
-        notes.some((n: Node) => TRIGGERS_AFTER.test(n.text ?? '')))
+        hasNote(notes, 'after_special_combat'))
     const checked = galeforce
       ? conditions.filter((c) => c.type !== 'special_triggered')
       : conditions
@@ -2614,9 +2578,7 @@ class Compiler {
       effect: {
         type: 'canto_assist',
         ...use,
-        ...(ctx.notes
-          .flatMap(partsOf)
-          .some((part) => OTHER_CANTO.test(part)) && { otherCanto: true }),
+        ...(hasNote(ctx.notes, 'other_canto') && { otherCanto: true }),
       },
       ...(ctx.uses?.per === 'turn' && { oncePerTurn: true }),
     })
@@ -2886,7 +2848,9 @@ class Compiler {
           ...(node.on === 'potent_follow' && { potentFollow: true }),
           ...(node.on === 'area_special' && { areaOnly: true }),
           ...(ctx.when === 'on_special' &&
-            (ctx.notArea || node.notes?.some(notArea)) && { notArea: true }),
+            (ctx.notArea || hasNote(node.notes, 'excluding_aoe')) && {
+              notArea: true,
+            }),
         })
       }
 
@@ -3601,10 +3565,6 @@ const TARGET_KEYS = new Set([
   'splash_savior_skill',
 ])
 
-/** A Special which does not trigger during the combat. */
-const TRIGGERS_AFTER =
-  /(^|; )activates after combat where Special is triggered(;|$)/
-
 /** Conditions which tell that the Special of the unit triggered. */
 const AFTER_SPECIAL = ['special_triggered', 'survived', 'special_hits']
 
@@ -4223,9 +4183,11 @@ const READ_NOTES = [
 /** The parts of a note the engine does not know, or null. */
 function unreadNote(text: string, limited = false): string | null {
   const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
-  if (HARMLESS_NOTES.some((p) => p.test(text))) return null
-  const parts = noteParts(text)
+  if (!text || HARMLESS_NOTES.some((p) => p.test(text))) return null
+  const parts = text
     // kept with the amount it limits
+    .split(/; |\. (?=[A-Z])/)
+    .map((part) => part.replace(/\.$/, ''))
     .filter(
       (part) =>
         !HARMLESS_NOTES.some((p) => p.test(part)) &&
@@ -4297,20 +4259,11 @@ function readInCombat(node: Node): Node {
     : node
 }
 
-/** The parts of a note: "rounded down; excluding area-of-effect Specials". */
-const noteParts = (text: string): string[] =>
-  text.split(/; |\. (?=[A-Z])/).map((part) => part.replace(/\.$/, ''))
-
-const notArea = (note: Node | string): boolean =>
-  noteParts(typeof note === 'string' ? note : (note.text ?? '')).some((part) =>
-    NOT_AREA.test(part),
-  )
-
 const withoutAreaSpecials = (node: Node): Node =>
   node.type === 'can_trigger_special'
     ? {
         ...node,
-        notes: [...(node.notes ?? []), 'excluding area-of-effect Specials'],
+        notes: [...(node.notes ?? []), { type: 'excluding_aoe' }],
       }
     : node
 
@@ -4321,13 +4274,13 @@ function condition(
 ): Condition {
   const unknown: Condition = { type: 'unknown' }
   if (node.notes?.length && node.type !== 'potent_check') {
-    const texts = (node.notes as (Node | string)[]).map((n) =>
-      typeof n === 'string' ? n : (n.text ?? ''),
-    )
-    if (texts.some((t) => !HARMLESS_NOTES.some((p) => p.test(t))))
-      return unknown
+    const aoe = hasNote(node.notes, 'excluding_aoe')
+    const read = (note: Note) =>
+      hasNote([note], 'excluding_aoe') ||
+      HARMLESS_NOTES.some((p) => p.test(textOf(note)))
+    if (!(node.notes as Note[]).every(read)) return unknown
     // the note of a whole condition is about the one on the Special
-    if (node.all && texts.some(notArea))
+    if (node.all && aoe)
       node = { ...node, all: node.all.map(withoutAreaSpecials) }
   }
   if (node.any) {
@@ -4368,7 +4321,7 @@ function condition(
             type: node.type,
             who,
             ...(node.on && { on: node.on }),
-            ...(node.notes?.some(notArea) && { notArea: true }),
+            ...(hasNote(node.notes, 'excluding_aoe') && { notArea: true }),
           }
         : unknown
     case 'first_special':

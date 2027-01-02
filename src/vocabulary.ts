@@ -380,7 +380,7 @@ export const VOCABULARY: Vocabulary = {
     all: ['[]', 'object'],
     any: ['[]', 'object'],
     at: ['=combat', '=special_triggers'],
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     op: ['==', '=≤', '=≥'],
     value: ['number'],
   },
@@ -685,6 +685,14 @@ export const VOCABULARY: Vocabulary = {
   aether_raids_defense_transform: {
     type: ['=aether_raids_defense_transform'],
   },
+  after_movements: {
+    text: ['*'],
+    type: ['=after_movements'],
+  },
+  after_special_combat: {
+    text: ['*'],
+    type: ['=after_special_combat'],
+  },
   allies_can_enter: {
     type: ['=allies_can_enter'],
   },
@@ -853,7 +861,7 @@ export const VOCABULARY: Vocabulary = {
     type: ['=can_transform'],
   },
   can_trigger_special: {
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     on: ['=defense'],
     type: ['=can_trigger_special'],
     who: ['=ally', '=foe', '=unit', '=unit_or_ally', '=unit_or_foe'],
@@ -1222,11 +1230,23 @@ export const VOCABULARY: Vocabulary = {
     type: ['=entered_combat_this_turn'],
     who: ['=foe', '=target_ally', '=unit'],
   },
+  even_if_defeated: {
+    text: ['*'],
+    type: ['=even_if_defeated'],
+  },
   even_turn: {
     type: ['=even_turn'],
   },
   excludes_unit: {
     type: ['=excludes_unit'],
+  },
+  excluding_aoe: {
+    text: ['*'],
+    type: ['=excluding_aoe'],
+  },
+  excluding_ranged_cavalry: {
+    text: ['*'],
+    type: ['=excluding_ranged_cavalry'],
   },
   extended_status: {
     status: ['*'],
@@ -1633,17 +1653,33 @@ export const VOCABULARY: Vocabulary = {
   no_stack: {
     type: ['=no_stack'],
   },
+  no_stack_precombat_damage: {
+    text: ['*'],
+    type: ['=no_stack_precombat_damage'],
+  },
   no_vein: {
     type: ['=no_vein'],
     veins: ['=Ice', '=Icicle', '[]'],
+  },
+  non_special: {
+    text: ['*'],
+    type: ['=non_special'],
   },
   not_counted: {
     statuses: ['*', '[]'],
     type: ['=not_counted'],
     who: ['=unit'],
   },
+  not_if_defeated_without_special: {
+    text: ['*'],
+    type: ['=not_if_defeated_without_special'],
+  },
   not_in_pawns_of_loki: {
     type: ['=not_in_pawns_of_loki'],
+  },
+  not_while_style_restricted: {
+    text: ['*'],
+    type: ['=not_while_style_restricted'],
   },
   obstruct: {
     range: ['number'],
@@ -1664,6 +1700,14 @@ export const VOCABULARY: Vocabulary = {
   only_beast_dragon_adjacent: {
     type: ['=only_beast_dragon_adjacent'],
     who: ['=unit'],
+  },
+  only_if_can_attack: {
+    text: ['*'],
+    type: ['=only_if_can_attack'],
+  },
+  other_canto: {
+    text: ['*'],
+    type: ['=other_canto'],
   },
   other_savior_equipped: {
     type: ['=other_savior_equipped'],
@@ -1995,7 +2039,7 @@ export const VOCABULARY: Vocabulary = {
   },
   special_triggers: {
     at: ['=combat'],
-    notes: ['*', '[]'],
+    notes: ['*', '[]', 'object'],
     type: ['=special_triggers'],
     who: ['=ally', '=foe', '=unit', '=unit_or_ally'],
   },
@@ -2200,6 +2244,10 @@ export const VOCABULARY: Vocabulary = {
   },
   used_on_map: {
     type: ['=used_on_map'],
+  },
+  used_without_follow_up: {
+    text: ['*'],
+    type: ['=used_without_follow_up'],
   },
   uses_left: {
     timing: ['=after_canto'],

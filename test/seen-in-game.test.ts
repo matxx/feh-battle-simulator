@@ -14,7 +14,7 @@ const area = skill('g area', { category: 'special', cd: 3, area_shape: 4 }, [
   },
 ])
 const lower = { type: 'lower_def_res' }
-const excluded = [{ type: 'text', text: 'excluding area-of-effect Specials' }]
+const excluded = [{ type: 'excluding_aoe' }]
 const combat = (id: string, sentence: object, slot = 'passiveb') =>
   skill(id, { category: slot }, [{ scope: 'combat', ...sentence }])
 const lowest = combat('g lowest', { effects: [lower] })
@@ -84,27 +84,24 @@ describe('area-of-effect Special', () => {
   })
 
   it('is not boosted by an effect with an exclusion the engine does not know', () => {
-    const boosted = (text?: string) => {
-      const passiveb = combat(`g boost ${text}`, {
+    const text = (text: string) => ({ type: 'text', text })
+    const boosted = (...notes: object[]) => {
+      const passiveb = combat(`g boost ${JSON.stringify(notes)}`, {
         timing: 'special_triggers',
-        effects: [
-          {
-            type: 'damage',
-            value: 5,
-            notes: text ? [{ type: 'text', text }] : [],
-          },
-        ],
+        effects: [{ type: 'damage', value: 5, notes }],
       })
       const { attacker, ignored } = forecast(passiveb)
       return [attacker.aoeDamage, ignored.length]
     }
     expect(boosted()).toEqual([25, 0])
-    expect(boosted('excluding area-of-effect Specials')).toEqual([20, 0])
-    expect(boosted('rounded down; excluding area-of-effect Specials')).toEqual([
-      20, 0,
-    ])
-    expect(boosted('excluding area-of effect Specials')).toEqual([20, 1])
-    expect(boosted('rounded down; except on a Tuesday')).toEqual([20, 1])
+    expect(boosted(...excluded)).toEqual([20, 0])
+    expect(boosted(text('rounded down'), ...excluded)).toEqual([20, 0])
+    // only the type is read
+    expect(boosted(text('excluding area-of-effect Specials'))).toEqual([20, 1])
+    expect(boosted(text('rounded down; except on a Tuesday'))).toEqual([20, 1])
+    // the text of a note which is typed since, in older data
+    expect(boosted(text('only if unit can attack foe'))).toEqual([20, 1])
+    expect(boosted(text('rounded down'))).toEqual([25, 0])
   })
 
   it('is reduced by defensive terrain', () => {
@@ -374,6 +371,48 @@ describe('a condition on stats and the difference it is about', () => {
   })
 })
 
+// Vital Astra against Deadeye: "max 30%" in the same sentence does not hide the other note
+it('lets a foe neutralize the limited reduction of a Special which counts as a non-Special one', () => {
+  const taken = (id: string, notes: object[]) => {
+    const special = skill(id, { category: 'special', cd: 3 }, [
+      {
+        timing: 'start_of_combat',
+        if: {
+          type: 'stat_compare',
+          who: 'unit',
+          stat: 'spd',
+          op: '>',
+          other: 'foe',
+          other_stat: 'spd',
+        },
+        effects: [
+          {
+            type: 'damage_reduction',
+            percent: {
+              expr: 'difference between stats × 3',
+              formula: { product: [{ difference: 'compared' }, 3] },
+              max: 30,
+            },
+            strikes: 'all',
+          },
+        ],
+        notes: [{ type: 'text', text: 'max 30' }, ...notes],
+      },
+    ])
+    const passiveb = combat('g deadeye', {
+      effects: [
+        { type: 'neutralize', what: 'foe_non_special_damage_reduction' },
+      ],
+    })
+    return duel(
+      { skills: { weapon: sword, passiveb }, stats },
+      { skills: { weapon: sword, special }, stats: { ...stats, spd: 40 } },
+    ).forecast.sequence[0]!.damage
+  }
+  expect(taken('g special reduction', [])).toBe(14)
+  expect(taken('g other reduction', [{ type: 'non_special' }])).toBe(20)
+})
+
 it('keeps the unknown notes of a condition under the one about area-of-effect Specials', () => {
   const ignored = (id: string, notes: string[]) =>
     duel(
@@ -386,7 +425,7 @@ it('keeps the unknown notes of a condition under the one about area-of-effect Sp
                 { type: 'can_trigger_special', who: 'unit', notes },
                 { type: 'initiates', who: 'unit' },
               ],
-              notes: ['excluding area-of-effect Specials'],
+              notes: excluded,
             },
             effects: [{ type: 'damage', value: 5 }],
           }),
