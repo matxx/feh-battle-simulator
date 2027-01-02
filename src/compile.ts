@@ -1236,6 +1236,9 @@ const partsOf = (note: Node) => ((note.text ?? '') as string).split('; ')
 const COUNTED_ANYWAY =
   /^this effect is counted as having triggered even if foe does not perform a follow-up attack during combat$/
 
+/** What an effect of the combat says of the area-of-effect Special, which comes before. */
+const NOT_AREA = /^excluding area-of-effect Specials$/i
+
 const HARMLESS_NOTES = [
   // Canto reads the HP once the combat is over
   /^also activates if conditions are met due to effects after combat$/,
@@ -1335,7 +1338,6 @@ const HARMLESS_NOTES = [
   // Styles: read as data, or always so here
   /^unit cannot attack (adjacent foes|foes 2 spaces away)$/,
   /^Røkkr take at least 1 damage\.?$/,
-  /^excluding when dealing damage with an area-of-effect Special$/,
   /^This changes unit's and foe's weapon-triangle-advantage state by one stage/,
   /^only applies to first combat per turn when Style is used by unit$/,
   // Savior: see savior.ts; the conditions are read as data
@@ -1349,7 +1351,7 @@ const HARMLESS_NOTES = [
   /^moving over (this|these) spaces? costs \+1 movement$/,
   /^does not apply to "cannot be slowed by terrain" effects$/,
   /^movement cost cannot exceed unit's allowed movement$/,
-  /^(excluding|excludes) area-of-effect Specials$/i,
+  NOT_AREA,
   // see `afterMoves`
   /^If a skill that moves unit after combat is used, references unit's position after that movement occurs$/i,
   /^if a skill effect moves unit after combat, this effect occurs based on unit's final placement after that movement$/i,
@@ -1436,8 +1438,6 @@ const HARMLESS_NOTES = [
   /^otherwise, targets ally with highest max (HP|Atk|Spd|Def|Res) on player team at start of battle, excluding unit: "at start of battle" excludes increases to/i,
   /^calculates damage from staff after combat damage is added$/i,
   /^for effects that grant "unit attacks twice," it means the first and second strikes$/i,
-  /^except when dealing damage with area-of-effect Specials$/i,
-  /^excluding area-of effect Specials$/i,
   /^treated as Warp movement$/i,
   /^stacks with similar skills$/i,
   /^calculates each stat bonus and penalty independently$/i,
@@ -1469,7 +1469,6 @@ const HARMLESS_NOTES = [
   /^does not trigger when unit is equipped with "Savior" effects other than ?【P Save】$/i,
   /^no effect on Special cooldown counts already at maximum$/i,
   /^does not (apply to|convert|neutralize) ?(【?Bonus】? ?effects|bonuses)( that are)? applied at the same time$/i,
-  /^excluding area of-effect Specials$/i,
   /^"follow-up attack" normally means only the second strike$/i,
   /^for effects that grant "unit attacks twice," it means the third and fourth strikes$/i,
   /^still inflicts penalty on foe even if foe triggers an effect that neutralizes penalties during combat$/i,
@@ -1517,8 +1516,6 @@ const HARMLESS_NOTES = [
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
 ]
 
-/** What an effect of the combat says of the area-of-effect Special, which comes before. */
-const NOT_AREA = /^excluding area-of-effect Specials$/i
 /** Vital Astra, Circlet of Balance: the reductions of a Special skill which other skills can neutralize. */
 const NON_SPECIAL = /(^|; |\. )considered a non-Special effect(; |\. |$)/i
 const ALONE =
