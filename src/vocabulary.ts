@@ -932,7 +932,7 @@ export const VOCABULARY: Vocabulary = {
     scope: ['=before_first_attack', '=combat', '=next_action', '=turn'],
     target: ['object'],
     type: ['=cooldown_count'],
-    value: ['=X', '=Y', '=Z', 'number'],
+    value: ['=X', '=Y', '=Z', 'number', 'object'],
     variables: ['object'],
   },
   cooldown_frozen: {
