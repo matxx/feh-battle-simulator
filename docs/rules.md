@@ -227,6 +227,8 @@ Sources: the pages of the skills on the wiki, such as [Smite](https://feheroes.f
   Panic are not penalties.
 - A staff skill charges the Special of its user by 1, unless its description, or a skill of the user, says otherwise. A Special "when healing an
   ally with a staff" triggers when it is ready.
+- "For allies within X spaces…, ally survives with 1 HP (once per turn)" (Devoted Breath): once for all of them, not for
+  each (seen in game).
 - "Grants another action": the unit can act again. "Once per turn" is counted for each skill. Canto waits for the last
   action.
 - [Galeforce](https://feheroes.fandom.com/wiki/Galeforce) and Njörun's Zeal need a Special which is ready once the other
@@ -528,7 +530,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays forty-three battles about actions and turns:
+`test/in-game/actions.test.ts` replays forty-four battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -634,7 +636,9 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
 - a raider moved onto a trap by an Assist can still act. With Heavy Trap it moves 1 space in this action, not in the one
   of the next turn, unlike an ally nearby which had already acted;
 - a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped;
-- the effects "after unit acts" trigger after an action ended by a trap (Gróa), and after Canto when Canto reaches it;
+- the effects "after unit acts" trigger after an action ended by a trap (Gróa), after Canto when Canto
+  reaches it, and after an Assist which moves the unit onto it (Pivot);
+- Devoted Breath keeps one ally at 1 HP per turn: the next one is defeated;
 - Heavy Trap: a raider which walks onto it still moves 1 space on its next turn;
 - a hero called while a raider stands on the Calling Circle comes on the space above it, rather than on the one to its
   right;
@@ -674,7 +678,8 @@ The sources above do not settle these points:
 - whether the 20 HP of Emblem Micaiah still come once its other action of the turn is used (they do here);
 - whether the stats of two Entwined Heroes, or Bouquets, add up when they are partners (they do here);
 - whether the stats of an Entwined Hero also come with its Summoner Support during combat (they do not here);
-- whether an effect "once per turn" given to several allies is used once for all of them (once for each ally here);
+- whether an effect "once per turn" which reduces the damage of several allies (All for One, Covenant Blast) is used once
+  for all of them (it is here, as for the one which keeps them at 1 HP);
 - whether "reduces Special damage by 8" (Emblem Marth) also lowers the damage which other skills add to the Special (it
   does not here);
 - whether the boosts of two Legendary or Mythic Heroes with the same element add up for a blessed ally (they do here);
@@ -734,7 +739,7 @@ The sources above do not settle these points:
 - the "defensive structures" of the AR-O and AR-D skills: the Fortress counts here (it is one of them in the game files),
   the traps, resources and ornaments do not;
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
-- the effects "after unit acts" when the trap is reached by the movement of an Assist or a combat of the unit: they
-  trigger here, as when it walks onto it;
+- the effects "after unit acts" when the trap is reached by the movement after a combat of the unit: they trigger here,
+  as after an Assist;
 - a raider moved onto a trap by the combat of an ally, or by a Duo or Harmonized Skill: it can still act here, as with an
   Assist, unless it used this skill itself.

@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in forty-three battles.
+ * TESTED IN GAME: what happens around the actions of the units, in forty-four battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -3101,5 +3101,121 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
         "Time's Grip",
       ])
     }
+  })
+
+  it('saves one ally per turn with Devoted Breath, and triggers "after unit acts" on a trap reached with Pivot', () => {
+    const field = map()
+    field.terrain[4]![3] = 'plain' // under the fountain
+    const { state: start } = engine.createBattle({
+      map: field,
+      seasons: ['Light'],
+      aetherRaids: {
+        structures: [
+          {
+            name: 'Fountain',
+            side: 'defense',
+            kind: 'ornament',
+            at: { x: 3, y: 4 },
+          },
+        ],
+        traps: [
+          { kind: 'Heavy', at: { x: 4, y: 4 } },
+          { kind: 'Hex', at: { x: 4, y: 5 } },
+        ],
+      },
+      player: [
+        {
+          id: 'Gullveig',
+          heroId: 'PID_グルヴェイグ味方',
+          skills: { weapon: 'SID_終端グルヴェイグ' },
+          stats: { hp: 38, atk: 60, spd: 50, def: 27, res: 18 },
+          position: { x: 0, y: 6 },
+        },
+        {
+          id: 'Gróa',
+          heroId: 'PID_グロア味方',
+          skills: { weapon: 'SID_グロア', assist: 'SID_回り込み' },
+          stats: { hp: 45, atk: 65, spd: 58, def: 36, res: 25 },
+          position: { x: 2, y: 6 },
+        },
+        {
+          id: 'Rune',
+          heroId: 'PID_ルーン',
+          skills: {},
+          stats: { hp: 48, atk: 52, spd: 39, def: 25, res: 56 },
+          position: { x: 3, y: 6 },
+        },
+        {
+          id: 'Marth',
+          heroId: 'PID_比翼マルス2',
+          skills: { weapon: 'SID_平和の願いの剣' },
+          stats: { hp: 44, atk: 68, spd: 55, def: 39, res: 28 },
+          position: { x: 5, y: 6 },
+        },
+      ],
+      enemy: [
+        at(FAYE, 1, 1),
+        {
+          id: 'Rhea',
+          heroId: 'PID_比翼レア',
+          skills: { weapon: 'SID_永き愛のブレス' },
+          stats: { hp: 50, atk: 68, spd: 19, def: 49, res: 52 },
+          position: { x: 3, y: 0 },
+        },
+        at({ ...DAGR, skills: {} }, 5, 1),
+      ],
+    })
+    let state = start
+    const play = (action: Parameters<typeof engine.apply>[1]) => {
+      state = engine.apply(state, action).state
+    }
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    play({ type: 'move', unit: 'Rune', to: { x: 3, y: 5 } })
+    play({ type: 'assist', unit: 'Gróa', target: 'Rune', to: { x: 2, y: 5 } })
+    expect(find('Gróa')).toMatchObject({
+      position: { x: 4, y: 5 },
+      acted: true,
+    })
+    expect(find('Dagr').penalties).toEqual({ atk: 0, spd: 7, def: 0, res: 7 })
+    expect([...find('Dagr').negativeStatuses].sort()).toEqual([
+      'Exposure',
+      'Sabotage',
+      "Time's Grip",
+    ])
+    play({ type: 'move', unit: 'Gullveig', to: { x: 0, y: 3 } })
+    play({ type: 'move', unit: 'Marth', to: { x: 5, y: 4 } })
+    play({ type: 'end_phase' })
+    play({ type: 'end_phase' })
+    play({ type: 'move', unit: 'Gróa', to: { x: 4, y: 5 } })
+
+    const onFaye = {
+      type: 'attack',
+      unit: 'Gullveig',
+      target: 'Faye',
+      to: { x: 0, y: 2 },
+    } as const
+    const onDagr = {
+      type: 'attack',
+      unit: 'Marth',
+      target: 'Dagr',
+      to: { x: 5, y: 2 },
+    } as const
+    const hits = (action: typeof onFaye | typeof onDagr) => {
+      const { sequence, defender } = engine.preview(state, action)
+      return [sequence.map(({ damage }) => damage), defender.hpAfter]
+    }
+    expect(hits(onFaye)).toEqual([[29, 12], 1])
+    expect(engine.preview(state, onDagr).defender.combatStats).toEqual({
+      atk: 43,
+      spd: 34,
+      def: 39,
+      res: 18,
+    })
+    play(onFaye)
+    expect(find('Faye').hp).toBe(1)
+    // the one who is saved uses the effect for all the allies of Rhea
+    expect(hits(onDagr)).toEqual([[32, 39], 0])
+    play(onDagr)
+    expect(state.units.find((u) => u.id === 'Dagr')?.hp ?? 0).toBe(0)
   })
 })
