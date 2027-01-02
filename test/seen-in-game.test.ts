@@ -99,6 +99,9 @@ describe('area-of-effect Special', () => {
     // only the type is read
     expect(boosted(text('excluding area-of-effect Specials'))).toEqual([20, 1])
     expect(boosted(text('rounded down; except on a Tuesday'))).toEqual([20, 1])
+    // the text of a note which is typed since, in older data
+    expect(boosted(text('only if unit can attack foe'))).toEqual([20, 1])
+    expect(boosted(text('rounded down'))).toEqual([25, 0])
   })
 
   it('is reduced by defensive terrain', () => {

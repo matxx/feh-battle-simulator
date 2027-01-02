@@ -398,6 +398,36 @@ describe('Specials', () => {
     expect(run(2, 40)('b').hp).toBe(30)
   })
 
+  it('heal the team even when the unit is defeated, told in an "also" clause', () => {
+    const special = glow(2, {
+      scope: 'after_combat',
+      effects: [{ type: 'heal', value: 10, target: { who: 'unit' } }],
+      also: [
+        {
+          scope: 'after_combat',
+          effects: [
+            {
+              type: 'heal',
+              value: 10,
+              target: { who: 'unit_and_allies' },
+              notes: [{ type: 'even_if_defeated' }],
+            },
+          ],
+        },
+      ],
+    })
+    const after = play(
+      [
+        unit('a', 0, 0, { hp: 5, cooldown: 0, skills: { special } }),
+        unit('b', 5, 0, { hp: 30 }),
+      ],
+      [unit('x', 0, 1)],
+      attack('a', 'x'),
+    )
+    expect(after('a').hp).toBe(0)
+    expect(after('b').hp).toBe(40)
+  })
+
   // https://feheroes.fandom.com/wiki/Template:Wrath
   it('Wrath reads the HP when the Special triggers', () => {
     const wrath = register([

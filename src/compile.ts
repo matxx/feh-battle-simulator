@@ -1500,10 +1500,6 @@ const HARMLESS_NOTES = [
   /^When an effect such as ?【Feud】 ?is triggered for allies, excluding unit, that effect will also neutralize this skill's/,
 ]
 
-/** Notes which change an effect: without a typed form, the effect is not executed. */
-const CHANGING_NOTES =
-  /\b(max|min) \d|\b(once|twice) per (combat|turn)|(^|; )(excluding|excludes|except)\b/i
-
 export function compileSkill(
   raw: RawSkill,
   entry: RawSkillEffects | undefined,
@@ -1813,13 +1809,10 @@ class Compiler {
   private inGroup = false
   /** A sentence of its own may tell it of the ones before. */
   private get evenDefeated(): boolean {
-    return (this.input.body as Node[][])
-      .flat()
-      .some(
-        (node) =>
-          hasNote(node.notes, 'even_if_defeated') ||
-          node.effects?.some((e: Node) => hasNote(e.notes, 'even_if_defeated')),
-      )
+    const told = (node: Node): boolean =>
+      hasNote(node.notes, 'even_if_defeated') ||
+      [...(node.effects ?? []), ...(node.also ?? [])].some(told)
+    return (this.input.body as Node[][]).flat().some(told)
   }
 
   private clause(node: Node, parent: Context) {
@@ -1865,9 +1858,7 @@ class Compiler {
     )
     const own = ((node.notes ?? []) as Node[]).filter(
       (n) =>
-        !limited ||
-        n.type !== 'text' ||
-        CHANGING_NOTES.test(unreadNote(textOf(n), true) ?? ''),
+        !limited || n.type !== 'text' || unreadNote(textOf(n), true) !== null,
     )
     const ctx: Context = {
       timing: node.timing ?? parent.timing,
@@ -2440,9 +2431,9 @@ class Compiler {
     if (!effects) return ignore(isMovementOnly(node) ? 'map' : undefined)
     // a limit is read with the amount it follows
     const limited = hasLimit(node)
-    const changes = (n: Node) =>
-      CHANGING_NOTES.test(unreadNote(textOf(n), limited) ?? '')
-    if (notes.some(changes)) return ignore()
+    // a note the engine does not know may restrict the effect
+    if (notes.some((n) => unreadNote(textOf(n), limited) !== null))
+      return ignore()
     // "once per combat" is only followed by the reductions; a unit never survives twice in a combat
     const capPerTeam =
       node.type === 'damage_cap' && ctx.uses?.per === 'map_turn'
@@ -4186,7 +4177,7 @@ const READ_NOTES = [
 /** The parts of a note the engine does not know, or null. */
 function unreadNote(text: string, limited = false): string | null {
   const defines = READ_NOTES[0]!.test(text) || READ_NOTES[1]!.test(text)
-  if (HARMLESS_NOTES.some((p) => p.test(text))) return null
+  if (!text || HARMLESS_NOTES.some((p) => p.test(text))) return null
   const parts = text
     // kept with the amount it limits
     .split(/; |\. (?=[A-Z])/)
