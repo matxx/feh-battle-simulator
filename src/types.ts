@@ -627,7 +627,7 @@ export type BattleEvent =
       name: string
       at: Position
     }
-  /** The unit ended its movement on a trap. `triggered`: its action is over. `resisted`: too many HP for a Hex Trap. */
+  /** The unit ended its movement on a trap. `triggered`: if it was acting, its action is over. `resisted`: too many HP for a Hex Trap. */
   | {
       type: 'trap'
       unit: string
