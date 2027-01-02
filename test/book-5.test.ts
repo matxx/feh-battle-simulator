@@ -37,7 +37,6 @@ function start(player: UnitSetup[], enemy: UnitSetup[], map?: BattleMap) {
 }
 const attack = { type: 'attack', unit: 'a', target: 'x' } as const
 const once = { uses: 1, uses_per: 'turn' }
-const note = (text: string) => ({ notes: [{ type: 'text', text }] })
 
 describe('a Special which gives an action after combat', () => {
   const gravity = (target: object) => ({ type: 'gravity', target })
@@ -107,9 +106,7 @@ describe('a Special which gives an action after combat', () => {
         },
         scope: 'after_combat',
         effects: [{ type: 'another_action', target: { who: 'unit' } }],
-        ...note(
-          'activates after combat where Special is triggered; once per turn',
-        ),
+        notes: [{ type: 'after_special_combat' }],
         ...once,
       },
       {

@@ -41,8 +41,9 @@ describe('the protection of the units with Savior', () => {
         notes: [
           {
             type: 'text',
-            text: "only twice per turn for player's whole team; this effect is counted as having triggered even if foe does not perform a follow-up attack during combat",
+            text: "only twice per turn for player's whole team",
           },
+          { type: 'used_without_follow_up' },
         ],
       },
     ],

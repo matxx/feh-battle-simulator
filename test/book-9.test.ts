@@ -159,10 +159,8 @@ it('does not add up the damage before combat which does not stack', () => {
           ],
           ...(alone && {
             notes: [
-              {
-                type: 'text',
-                text: 'only highest value applied; does not stack with other "deals X damage as combat begins" effects',
-              },
+              { type: 'text', text: 'only highest value applied' },
+              { type: 'no_stack_precombat_damage' },
             ],
           }),
         },

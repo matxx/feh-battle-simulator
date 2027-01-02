@@ -381,12 +381,7 @@ describe('Specials', () => {
         ],
       },
       {
-        notes: [
-          {
-            type: 'text',
-            text: "HP restored to allies even if unit's HP reaches 0",
-          },
-        ],
+        notes: [{ type: 'even_if_defeated' }],
       },
     )
     const run = (cooldown: number, hp: number) =>
