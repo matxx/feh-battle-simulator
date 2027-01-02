@@ -437,9 +437,11 @@ Sources: [Style](https://feheroes.fandom.com/wiki/Style),
   (game files). A skill about "defensive structures" does not count the ones which are destroyed.
 - A [trap](https://feheroes.fandom.com/wiki/Traps) triggers when a raider ends a movement on it: its own, or the one an
   Assist, a combat or a skill makes it do, once all the movements are over. A defender never triggers it.
-  - Its action ends, without attack, Assist, Canto or "after unit acts" effect. A trap works once.
+  - Its action ends, without attack, Assist, Canto or "after unit acts" effect. An ally moved by an Assist has the effect
+    of the trap, but can still act (seen in game). A trap works once.
   - Bolt Trap: damage to both teams within 3 spaces, 1 HP is left. Heavy Trap: Gravity on both teams within 2 spaces,
-    with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65.
+    with HP ≤ 40 to 60. Hex Trap: only when the HP of the raider ≤ 40 to 65, but it is
+    used up in any case (seen in game).
   - "Disarm Trap" skills destroy the first two without effect, and lower the HP limit of Hex Trap.
 - The effects "after combat for unit or allies" which destroy the Safety Fence (O) trigger after any combat, since the
   team is always in it, even when the owner is defeated.
@@ -526,7 +528,7 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   the Spd+5 of the same skill;
 - a staff halves "foe suffers +X damage" like other fixed damage.
 
-`test/in-game/actions.test.ts` replays thirty-eight battles about actions and turns:
+`test/in-game/actions.test.ts` replays thirty-nine battles about actions and turns:
 
 - infantry cannot enter a forest with 1 space of Canto, unlike with Gravity;
 - a skill "after unit acts" also triggers before another action (from Share Spoils+);
@@ -628,7 +630,10 @@ reductions: the same attack with one then two effects "X% of unit's Spd".
   Foresight Snare;
 - Circlet of Balance saves the unit without using the Special: its cooldown count goes on, even to 0 with the fatal
   strike;
-- the forecast shows the HP lost for the strike which a unit survives with 1 HP: "32 → 7" for 40 HP.
+- the forecast shows the HP lost for the strike which a unit survives with 1 HP: "32 → 7" for 40 HP;
+- a raider moved onto a trap by an Assist can still act. With Heavy Trap it moves 1 space in this action, not in the one
+  of the next turn, unlike an ally nearby which had already acted;
+- a Hex Trap is used up by a raider with too many HP for it: the next one is not stopped.
 
 ## To confirm in the game
 
@@ -730,5 +735,5 @@ The sources above do not settle these points:
 - Upheaval+, "nearest offensive structure": when several are equally near, all of them are destroyed here;
 - Heavy Trap: the Gravity it inflicts on the raider which triggers it lasts through its next action here, not only
   through the one it has just cancelled;
-- a raider moved onto a trap by an ally or by a combat: its own action, if it still had one, is over too here;
-- a Hex Trap which a raider has too many HP to trigger stays for the next one here.
+- a raider moved onto a trap by the combat of an ally, or by a Duo or Harmonized Skill: it can still act here, as with an
+  Assist, unless it used this skill itself.

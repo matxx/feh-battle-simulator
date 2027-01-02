@@ -1,5 +1,5 @@
 /**
- * TESTED IN GAME: what happens around the actions of the units, in thirty-eight battles.
+ * TESTED IN GAME: what happens around the actions of the units, in thirty-nine battles.
  *
  * Played on 2027-01-01 on a test of Aether Raids defenses. Everything expected here was seen in the game. When this file
  * fails, the simulator is wrong, not the expectations. The units start each test where they stood on its turn.
@@ -2733,5 +2733,126 @@ describe.skipIf(!available)('TESTED IN GAME: who is concerned', () => {
       cooldown: 0,
     })
     expect(state.units.find((u) => u.id === 'Chrom')!.cooldown).toBe(1)
+  })
+
+  it('lets a raider act after an ally moved it onto a trap, and uses up a Hex Trap', () => {
+    const hero = (
+      id: string,
+      heroId: string,
+      stats: UnitSetup['stats'],
+      skills: UnitSetup['skills'] = {},
+    ) => ({ id, heroId, skills, stats })
+    let { state } = engine.createBattle({
+      map: map(),
+      aetherRaids: {
+        traps: [
+          { kind: 'Heavy', level: 5, at: { x: 4, y: 4 } },
+          { kind: 'Hex', level: 6, at: { x: 0, y: 4 } },
+        ],
+      },
+      player: [
+        at(
+          hero('Gullveig', 'PID_グルヴェイグ味方', {
+            hp: 38,
+            atk: 46,
+            spd: 50,
+            def: 27,
+            res: 18,
+          }),
+          4,
+          6,
+        ),
+        at(
+          hero(
+            'Peony',
+            'PID_神階ピアニー',
+            { hp: 49, atk: 42, spd: 50, def: 27, res: 35 },
+            { assist: 'SID_引き戻し' },
+          ),
+          5,
+          6,
+        ),
+        at(
+          hero('Raphael', 'PID_ラファエル', {
+            hp: 73,
+            atk: 62,
+            spd: 40,
+            def: 62,
+            res: 33,
+          }),
+          0,
+          6,
+        ),
+        at(
+          hero('Mareeta', 'PID_開花マリータ', {
+            hp: 40,
+            atk: 37,
+            spd: 43,
+            def: 37,
+            res: 25,
+          }),
+          1,
+          6,
+        ),
+      ],
+      enemy: [at(FAYE, 3, 1), at({ ...DAGR, skills: {} }, 5, 1)],
+    })
+    const find = (id: string) => state.units.find((u) => u.id === id)!
+    const spaces = (id: string) =>
+      keys(engine.reach(state, id).moves.map(({ to }) => to))
+    const move = (unit: string, x: number, y: number) => {
+      const result = engine.apply(state, { type: 'move', unit, to: { x, y } })
+      state = result.state
+      return result.events.flatMap((e) => (e.type === 'trap' ? [e.result] : []))
+    }
+    const nextTurn = () => {
+      state = engine.apply(state, { type: 'end_phase' }).state
+      state = engine.apply(state, { type: 'end_phase' }).state
+    }
+
+    move('Raphael', 0, 5)
+    state = engine.apply(state, {
+      type: 'assist',
+      unit: 'Peony',
+      target: 'Gullveig',
+      to: { x: 4, y: 5 },
+    }).state
+    expect(find('Gullveig')).toMatchObject({
+      position: { x: 4, y: 4 },
+      acted: false,
+      negativeStatuses: ['Gravity'],
+    })
+    expect(find('Peony')).toMatchObject({
+      acted: true,
+      negativeStatuses: ['Gravity'],
+    })
+    expect(spaces('Gullveig')).toEqual(['4,3', '4,4', '5,4'])
+
+    nextTurn()
+    expect(find('Gullveig').negativeStatuses).toEqual([])
+    expect(spaces('Gullveig')).toEqual([
+      '2,5',
+      '3,5',
+      '3,6',
+      '4,3',
+      '4,4',
+      '4,6',
+      '4,7',
+      '5,2',
+      '5,3',
+      '5,4',
+      '5,5',
+      '5,6',
+    ])
+    expect(find('Peony').negativeStatuses).toEqual(['Gravity'])
+    expect(spaces('Peony')).toEqual(['3,5', '4,5', '4,6', '5,5'])
+    expect(move('Raphael', 0, 4)).toEqual(['resisted'])
+    move('Mareeta', 1, 5)
+
+    nextTurn()
+    expect(find('Peony').negativeStatuses).toEqual([])
+    move('Raphael', 0, 3)
+    // the trap is not there anymore
+    expect(move('Mareeta', 0, 4)).toEqual([])
   })
 })
